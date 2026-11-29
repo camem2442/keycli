@@ -88,20 +88,8 @@ func (r D1RuntimeReleaseResource) ResourceDigest() (string, error) {
 	if err := r.Validate(); err != nil {
 		return "", err
 	}
-	// Sorted-key compact JSON matches Python json.dumps(..., sort_keys=True, separators=(",", ":")).
-	encoded, err := json.Marshal(struct {
-		AccountID   string `json:"account_id"`
-		DatabaseID  string `json:"database_id"`
-		Environment string `json:"environment"`
-		Feature     string `json:"feature"`
-		Provider    string `json:"provider"`
-	}{
-		AccountID:   r.AccountID,
-		DatabaseID:  r.DatabaseID,
-		Environment: r.Environment,
-		Feature:     r.Feature,
-		Provider:    r.Provider,
-	})
+	// Field order matches RESOURCE_FIELDS["cloudflare-d1"] in workspace-infra.
+	encoded, err := json.Marshal(r)
 	if err != nil {
 		return "", err
 	}

@@ -38,6 +38,12 @@ func TestD1RuntimeReleaseResourceAndTargets(t *testing.T) {
 	if storeTarget == activateTarget || storeTarget == resDigest || activateTarget == resDigest {
 		t.Fatalf("expected distinct digests: res=%s store=%s activate=%s", resDigest, storeTarget, activateTarget)
 	}
+	// Cross-language parity with workspace-infra keycli_gateway_authority.
+	if resDigest != "835165d37c99b733e3e8a4e94422dc3c5e1508390a38af955648b585ae4cf6fd" ||
+		storeTarget != "bf0d4b806fef210e062d8fe030f63bd8d6e074f03e8f53d89fbe141cf2baf323" ||
+		activateTarget != "47949c9a098fe797c4f2fd97ffc10eb8bf7c7a70df0b09f03ce7b6f338e5fef3" {
+		t.Fatalf("digest parity mismatch: res=%s store=%s activate=%s", resDigest, storeTarget, activateTarget)
+	}
 
 	badEnv := res
 	badEnv.Environment = "production"
