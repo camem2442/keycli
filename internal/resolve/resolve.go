@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/camem2442/keycli/internal/backend"
-	"github.com/camem2442/keycli/internal/backend/file"
 	"github.com/camem2442/keycli/internal/config"
 	"github.com/camem2442/keycli/internal/kcerrors"
 	"github.com/camem2442/keycli/internal/middleware"
@@ -352,11 +351,13 @@ func isNotFound(err error) bool {
 	return kcerrors.Code(err) == kcerrors.ExitNotFound
 }
 
-// FileStore returns the first file backend in the resolver chain, if any.
-func (r *Resolver) FileStore() *file.Store {
+// FileStore returns the first backend that can act as a local transfer store,
+// if any. The concrete backend stays behind backend.TransferStore so this
+// package does not depend on a specific store implementation.
+func (r *Resolver) FileStore() backend.TransferStore {
 	for _, b := range r.backends {
-		if fs, ok := b.(*file.Store); ok {
-			return fs
+		if store, ok := b.(backend.TransferStore); ok {
+			return store
 		}
 	}
 	return nil

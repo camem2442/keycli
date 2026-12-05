@@ -2,7 +2,9 @@ package app
 
 import (
 	"context"
+	"errors"
 
+	"github.com/camem2442/keycli/internal/backend"
 	"github.com/camem2442/keycli/internal/backend/file"
 	"github.com/camem2442/keycli/internal/ledger"
 )
@@ -13,7 +15,17 @@ func (a *App) LedgerHMACKey(ctx context.Context) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return file.OpenStoreForLedger(store)
+	ok, reason, err := store.Available(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		if reason != "" {
+			return nil, errors.New(reason)
+		}
+		return nil, file.ErrNoStoreIdentity
+	}
+	return store.LedgerHMACKey()
 }
 
 // LedgerFile returns the ledger at ~/.kc/ledger.json.
@@ -21,8 +33,8 @@ func (a *App) LedgerFile() ledger.File {
 	return ledger.File{Path: ledger.Path(a.Home)}
 }
 
-// FileStore returns the configured file backend instance.
-func (a *App) FileStore(ctx context.Context) (*file.Store, error) {
+// FileStore returns the configured transfer store instance.
+func (a *App) FileStore(ctx context.Context) (backend.TransferStore, error) {
 	fs := a.Resolver.FileStore()
 	if fs == nil {
 		return nil, file.ErrNoStoreIdentity

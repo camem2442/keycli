@@ -3,6 +3,8 @@ package backend
 import (
 	"context"
 	"time"
+
+	"filippo.io/age"
 )
 
 // Capabilities describes backend behavior.
@@ -63,6 +65,18 @@ type SourceProvider interface {
 // name (for `ls`), where the value itself is not read.
 type SourceNamer interface {
 	SourceFor(name string) string
+}
+
+// TransferStore is an optional backend capability for local commands that
+// need the store's age identity (import/export) or its ledger HMAC key.
+// Only the encrypted file store implements it; Resolver exposes it without
+// naming a concrete backend type.
+type TransferStore interface {
+	Backend
+	LoadIdentityForImport() (age.Identity, error)
+	LedgerHMACKey() ([]byte, error)
+	// SetIfAbsent writes only when the canonical name is not already stored.
+	SetIfAbsent(ctx context.Context, name string, value []byte, meta Meta) error
 }
 
 // Factory builds a backend from config.
