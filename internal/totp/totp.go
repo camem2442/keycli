@@ -278,29 +278,24 @@ func unescape(value string) string {
 	return value
 }
 
-// decodeSteamSecret accepts the Base64 shared secret Steam uses, falling back
-// to Base32 for exports that rewrote it.
+// decodeSteamSecret accepts the Base64 shared secret that Steam issues.
+//
+// There is deliberately no Base32 fallback: a Base32 value is also valid
+// Base64, so guessing would sometimes decode to different bytes without an
+// error and produce codes that silently do not work.
 func decodeSteamSecret(value string) ([]byte, error) {
 	clean := strings.Join(strings.Fields(value), "")
 	if clean == "" {
 		return nil, errors.New("otp secret is empty")
 	}
-	looksBase64 := strings.ContainsAny(clean, "abcdefghijklmnopqrstuvwxyz+/=")
-	if looksBase64 {
-		if raw, err := base64.StdEncoding.DecodeString(clean); err == nil && len(raw) > 0 {
+	for _, enc := range []*base64.Encoding{
+		base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding,
+	} {
+		if raw, err := enc.DecodeString(clean); err == nil && len(raw) > 0 {
 			return raw, nil
 		}
-		if raw, err := base64.RawStdEncoding.DecodeString(clean); err == nil && len(raw) > 0 {
-			return raw, nil
-		}
 	}
-	if raw, err := decodeBase32(clean); err == nil {
-		return raw, nil
-	}
-	if raw, err := base64.StdEncoding.DecodeString(clean); err == nil && len(raw) > 0 {
-		return raw, nil
-	}
-	return nil, errors.New("otp secret is neither Base64 nor Base32")
+	return nil, errors.New("Steam secret is not valid Base64")
 }
 
 func decodeBase32(value string) ([]byte, error) {

@@ -20,8 +20,8 @@ scope: OTP generation contract (TOTP, HOTP, Steam); no provider acceptance
 | bare Base32 | TOTP 기본값(SHA1, 6자, 30초) |
 
 - query 값은 `%XX`를 디코딩하되 `+`는 그대로 둔다(Base64 secret).
-- Steam secret은 소문자·`+`·`/`·`=`가 있으면 Base64로, 없으면 Base32로 먼저
-  해석하고 실패 시 다른 쪽을 시도한다. Steam의 실제 secret은 Base64다.
+- Steam secret은 **Base64 전용**이다. Base32 폴백을 두지 않는다. Base32
+  문자열도 Base64로 유효하게 디코딩되어 조용히 다른 키가 될 수 있기 때문이다.
 - 오류 메시지는 seed를 반복하지 않는다.
 
 ## 2. HOTP 카운터
@@ -34,6 +34,8 @@ HOTP는 카운터를 재사용하면 같은 코드가 반복되므로, 코드를
 - 사용 카운터 = `max(저장된 counter, URI counter)`. URI가 앞서면 건너뛰고,
   URI가 뒤처져도 되감지 않는다.
 - 손상되었거나 버전이 다르면 **덮어쓰지 않고** 실패한다.
+- 코드를 내보내는 단계(클립보드·자식 프로세스·브라우저 입력)가 실패해도 카운터는
+  이미 소비된다. 코드를 건너뛰는 방향이라 재사용보다 안전하다.
 - 상태 파일을 백업에서 되돌리면 카운터도 되돌아간다. 이는 서버가 최종
   판정자이며, keycli는 같은 파일 안에서 단조 증가만 보장한다.
 
@@ -47,6 +49,7 @@ TOTP는 서버가 재사용을 거부하는 것이 최종 방어선이다. keycl
 - 기본값은 off다. 사람이 같은 코드를 다시 보는 것은 정상이다.
 - `kc login`은 실행마다 코드를 새로 계산하며, HOTP면 카운터를 전진시킨다.
 - `--at`은 TOTP/Steam에만 적용되고 HOTP에서는 usage 오류다.
+- `--fresh`와 `--at`은 함께 쓸 수 없다(미래 step을 예약하면 현재 step이 막힌다).
 
 ## 4. 출력 경계
 

@@ -154,6 +154,9 @@ func TestSteamGuardVectors(t *testing.T) {
 	if _, err := Parse("otpauth://hotp/Steam:me?secret=MTIzNDU2Nzg5MDEyMzQ1Njc4OTA%3D&counter=1&encoder=steam"); err == nil {
 		t.Fatal("steam encoding accepted for HOTP")
 	}
+	if _, err := Parse("otpauth://totp/Steam:me?secret=!!!notbase64!!!&encoder=steam"); err == nil {
+		t.Fatal("invalid Steam secret accepted")
+	}
 }
 
 func TestParseErrorsDoNotRepeatTheSeed(t *testing.T) {

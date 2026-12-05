@@ -44,6 +44,9 @@ func newOtpCmd(a *app.App) *cobra.Command {
 				// totp errors never repeat the seed; name the entry instead.
 				return fmt.Errorf("%s: %w", name, err)
 			}
+			if fresh && at != "" {
+				return fmt.Errorf("--fresh applies to live codes; do not combine it with --at: %w", kcerrors.ErrUsage)
+			}
 			now := time.Now()
 			if at != "" {
 				if cfg.Kind() == totp.KindHOTP {
@@ -58,7 +61,7 @@ func newOtpCmd(a *app.App) *cobra.Command {
 			if !allowStdout && !term.IsTerminal(int(os.Stdout.Fd())) {
 				return fmt.Errorf("refusing to print a one-time code to a pipe; use --stdout or 'kc cp --otp %s'", name)
 			}
-			code, err := otpCodeFor(a.Home, name, cfg, now, fresh)
+			code, err := otpCodeFor(a.Home, a.Resolver.CanonicalName(name), cfg, now, fresh)
 			if err != nil {
 				return err
 			}
@@ -84,7 +87,7 @@ func otpCode(ctx context.Context, a *app.App, command, name string, now time.Tim
 	if err != nil {
 		return totp.Config{}, "", fmt.Errorf("%s: %w", name, err)
 	}
-	code, err := otpCodeFor(a.Home, name, cfg, now, false)
+	code, err := otpCodeFor(a.Home, a.Resolver.CanonicalName(name), cfg, now, false)
 	if err != nil {
 		return totp.Config{}, "", err
 	}

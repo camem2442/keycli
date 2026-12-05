@@ -1,10 +1,16 @@
 package cli
 
 import (
+	"bytes"
+	"context"
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/camem2442/keycli/internal/app"
+	"github.com/camem2442/keycli/internal/config"
 
 	"github.com/camem2442/keycli/internal/kcerrors"
 	"github.com/camem2442/keycli/internal/otpstate"
@@ -43,6 +49,54 @@ func TestOTPCodeForHOTPUsesFreshCounters(t *testing.T) {
 	}
 }
 
+func TestOTPStateIsSharedAcrossAliases(t *testing.T) {
+	home := t.TempDir()
+	cfg := config.Default(home)
+	cfg.Alias["bankotp"] = []string{"bank"}
+	path := filepath.Join(home, "config.toml")
+	if err := config.Save(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("KC_CONFIG", path)
+	t.Setenv("BANKOTP", "otpauth://hotp/Bank?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&counter=0")
+	run := func(args ...string) (int, string) {
+		t.Helper()
+		a, err := app.New(context.Background())
+		if err != nil {
+			t.Fatalf("app.New: %v", err)
+		}
+		root := newRoot(func(context.Context) (*app.App, error) { return a, nil })
+		var buf bytes.Buffer
+		root.SetOut(&buf)
+		root.SetErr(&buf)
+		root.SetArgs(args)
+		return runRoot(root), buf.String()
+	}
+
+	code, out := run("otp", "bank", "--stdout")
+	if code != 0 {
+		t.Fatalf("alias run = %d: %s", code, out)
+	}
+	if got := strings.TrimSpace(out); got != "755224" {
+		t.Fatalf("alias code = %q", got)
+	}
+	code, out = run("otp", "bankotp", "--stdout")
+	if code != 0 {
+		t.Fatalf("canonical run = %d: %s", code, out)
+	}
+	if got := strings.TrimSpace(out); got != "287082" {
+		t.Fatalf("canonical code = %q; the alias did not share the counter", got)
+	}
+	state, err := otpstate.Load(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(state.Entries) != 1 || state.Entries["bankotp"].Counter != 2 {
+		t.Fatalf("state = %+v", state.Entries)
+	}
+}
+
 func TestOTPCodeForFreshRefusesReusedStep(t *testing.T) {
 	home := t.TempDir()
 	cfg := parseOTP(t, "otpauth://totp/GitHub?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&period=30")
@@ -74,12 +128,18 @@ func TestOTPCodeForSteam(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if code != "PV9M4" {
-		t.Fatalf("steam code = %q", code)
+	// The exact vector is asserted once, in internal/totp.
+	if len(code) != 5 {
+		t.Fatalf("steam code = %q, want five characters", code)
+	}
+	for _, r := range code {
+		if !strings.ContainsRune("23456789BCDFGHJKMNPQRTVWXY", r) {
+			t.Fatalf("steam code %q uses a character outside the Steam alphabet", code)
+		}
 	}
 }
 
-func TestOTPCodeForFreshRejectsHOTPWithTime(t *testing.T) {
+func TestOTPCodeForHOTPIgnoresFresh(t *testing.T) {
 	home := t.TempDir()
 	cfg := parseOTP(t, "otpauth://hotp/Bank?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&counter=1")
 	if _, err := cfg.Code(time.Now()); err == nil {
