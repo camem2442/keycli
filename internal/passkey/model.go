@@ -92,13 +92,17 @@ func (c Credential) Validate() error {
 // both become a-b), so the full RP ID and the credential ID contribute their
 // own hashes. Two different relying parties can never share a secret name.
 func SecretName(rpID, credentialID string) (string, error) {
-	rp := sanitizeRP(rpID)
-	if rp == "" {
-		return "", errors.New("passkey: rp_id has no usable characters")
-	}
 	raw, err := decodeCredentialID(credentialID)
 	if err != nil {
 		raw = []byte(credentialID)
+	}
+	return secretNameFromBytes(rpID, raw)
+}
+
+func secretNameFromBytes(rpID string, raw []byte) (string, error) {
+	rp := sanitizeRP(rpID)
+	if rp == "" {
+		return "", errors.New("passkey: rp_id has no usable characters")
 	}
 	rpSum := sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(rpID))))
 	credSum := sha256.Sum256(raw)

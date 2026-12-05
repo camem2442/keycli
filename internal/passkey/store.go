@@ -84,6 +84,16 @@ func Save(home string, f File) error {
 	if f.V == 0 {
 		f.V = FileVersion
 	}
+	// Never write an id in a second spelling, even for callers that skipped
+	// Load/Upsert. Copy the slice so the caller's values are not mutated.
+	creds := make([]Credential, len(f.Credentials))
+	copy(creds, f.Credentials)
+	for i := range creds {
+		if id, err := canonicalCredentialID(creds[i].CredentialID); err == nil {
+			creds[i].CredentialID = id
+		}
+	}
+	f.Credentials = creds
 	raw, err := json.MarshalIndent(f, "", "  ")
 	if err != nil {
 		return fmt.Errorf("passkey: encode metadata: %w", err)

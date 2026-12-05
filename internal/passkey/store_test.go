@@ -2,6 +2,7 @@ package passkey
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -159,17 +160,26 @@ func TestFindPrefersUsableMatchForTheSameUser(t *testing.T) {
 
 func TestLoadCanonicalizesLegacyCredentialIDs(t *testing.T) {
 	home := t.TempDir()
-	raw := []byte{0xfb, 0xff, 0xbf, 0x01}
-	std := base64.StdEncoding.EncodeToString(raw) // what an older build stored
-	canonical := base64.RawURLEncoding.EncodeToString(raw)
+	rawID := []byte{0xfb, 0xff, 0xbf, 0x01}
+	std := base64.StdEncoding.EncodeToString(rawID) // Chrome's CDP spelling
+	canonical := base64.RawURLEncoding.EncodeToString(rawID)
 	legacy := cred("legacy", "octocat")
 	legacy.CredentialID = std
-	name, err := SecretName("github.com", legacy.CredentialID)
+	// Save is bypassed on purpose: it canonicalises, and this test needs a file
+	// that still contains the older spelling.
+	name, err := SecretName("github.com", std)
 	if err != nil {
 		t.Fatal(err)
 	}
 	legacy.Secret = name
-	if err := Save(home, File{V: FileVersion, Credentials: []Credential{legacy}}); err != nil {
+	if err := os.MkdirAll(filepath.Dir(Path(home)), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(File{V: FileVersion, Credentials: []Credential{legacy}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(Path(home), raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	loaded, err := Load(home)
@@ -183,5 +193,56 @@ func TestLoadCanonicalizesLegacyCredentialIDs(t *testing.T) {
 	loaded.Upsert(loaded.Credentials[0])
 	if len(loaded.Credentials) != 1 {
 		t.Fatalf("upsert appended a duplicate: %d rows", len(loaded.Credentials))
+	}
+}
+
+func TestSaveCanonicalizesIDsForDirectCallers(t *testing.T) {
+	home := t.TempDir()
+	rawID := []byte{0xfb, 0xff, 0xbf, 0x01}
+	std := base64.StdEncoding.EncodeToString(rawID)
+	canonical := base64.RawURLEncoding.EncodeToString(rawID)
+	c := cred("save", "octocat")
+	c.CredentialID = std
+	name, err := SecretName("github.com", std)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Secret = name
+	if err := Save(home, File{V: FileVersion, Credentials: []Credential{c}}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(Path(home))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var onDisk File
+	if err := json.Unmarshal(raw, &onDisk); err != nil {
+		t.Fatal(err)
+	}
+	if got := onDisk.Credentials[0].CredentialID; got != canonical {
+		t.Fatalf("stored id = %q, want %q", got, canonical)
+	}
+}
+
+func TestValidateRejectsSecretDerivedFromRawSpelling(t *testing.T) {
+	rawID := []byte{0xfb, 0xff, 0xbf, 0x01}
+	std := base64.StdEncoding.EncodeToString(rawID)
+	// This is what a hypothetical pre-normalisation build wrote: the secret
+	// name hashed the literal Base64 text. Such a row must fail closed instead
+	// of silently pointing at a different key.
+	legacy, err := secretNameFromBytes("github.com", []byte(std))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := Credential{
+		RPID:          "github.com",
+		CredentialID:  std,
+		UserName:      "octocat",
+		Alg:           AlgES256,
+		PublicKeyCOSE: base64.RawURLEncoding.EncodeToString([]byte("cose")),
+		Secret:        legacy,
+	}
+	if err := c.Validate(); err == nil {
+		t.Fatal("secret derived from the raw spelling was accepted")
 	}
 }

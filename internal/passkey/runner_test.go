@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -301,6 +303,75 @@ func TestLoginAssertsAndAdvancesSignCount(t *testing.T) {
 	}
 	if len(f.added) != 1 || f.added[0].CredentialID != credID {
 		t.Fatalf("credential was not injected: %+v", f.added)
+	}
+	file, err := Load(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if file.Credentials[0].SignCount != 4 {
+		t.Fatalf("sign count = %d, want 4", file.Credentials[0].SignCount)
+	}
+}
+
+func TestLoginMatchesCredentialStoredInStandardBase64(t *testing.T) {
+	key, cose := genKey(t)
+	rawID := []byte{0xfb, 0xff, 0xbf, 0x01}
+	canonical := base64.RawURLEncoding.EncodeToString(rawID)
+	std := base64.StdEncoding.EncodeToString(rawID) // Chrome's CDP spelling
+	if !strings.Contains(std, "+") || !strings.Contains(std, "/") {
+		t.Fatalf("test id does not exercise the standard alphabet: %q", std)
+	}
+	name, err := SecretName("github.com", canonical)
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := t.TempDir()
+	// Write the older spelling straight to disk; Save would canonicalise it.
+	stored := Credential{
+		RPID:          "github.com",
+		CredentialID:  std,
+		UserName:      "octocat",
+		Alg:           AlgES256,
+		PublicKeyCOSE: cose,
+		Secret:        name,
+		SignCount:     3,
+	}
+	if err := os.MkdirAll(filepath.Dir(Path(home)), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(File{V: FileVersion, Credentials: []Credential{stored}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(Path(home), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeBrowser{origin: "https://github.com", href: "https://github.com/login"}
+	f.onClick = func(f *fakeBrowser) {
+		for i := range f.creds {
+			f.creds[i].SignCount++
+		}
+	}
+	client, done := dialFake(t, f)
+	defer done()
+	secrets := &memSecrets{values: map[string][]byte{name: key}}
+
+	res, err := Login(context.Background(), client, Options{Site: "github.com"}, Deps{
+		Home:      home,
+		Secrets:   secrets,
+		Origin:    "https://github.com",
+		Authorize: func() error { return nil },
+		Poll:      time.Millisecond,
+		Timeout:   time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != StatusAsserted {
+		t.Fatalf("status = %s (%s)", res.Status, res.Reason)
+	}
+	if len(f.added) != 1 || f.added[0].CredentialID != canonical {
+		t.Fatalf("credential was not injected canonically: %+v", f.added)
 	}
 	file, err := Load(home)
 	if err != nil {
