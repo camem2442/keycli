@@ -294,3 +294,24 @@ func TestEffectiveRulesSource(t *testing.T) {
 		t.Fatalf("none expected, got %s", src)
 	}
 }
+
+func TestPolicyDerivedSecretNamesFollowTheAllowlist(t *testing.T) {
+	cfg := config.Default(t.TempDir())
+	cfg.Policy.Agent = map[string]config.PolicyAgentSettings{
+		"codex": {Allow: []string{"gh-login", "gh-login.otp"}},
+	}
+	p := middleware.NewPolicy(cfg, "codex")
+	for _, name := range []string{"gh-login", "gh-login.otp"} {
+		if !p.Allowed(name) {
+			t.Fatalf("%s should be allowed", name)
+		}
+	}
+	if p.Allowed("passkey-github-com-1234-5678") {
+		t.Fatal("a passkey key must have its own allow entry")
+	}
+	cfg.Policy.Agent["codex"] = config.PolicyAgentSettings{Allow: []string{"passkey-*"}}
+	p = middleware.NewPolicy(cfg, "codex")
+	if !p.Allowed("passkey-github-com-1234-5678") {
+		t.Fatal("passkey glob should allow the derived key name")
+	}
+}

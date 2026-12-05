@@ -65,7 +65,7 @@ kc import --format 1password-csv --input-file 1password.csv --allow-plaintext --
 
 ## 언어·의존성
 
-순수 Go(`CGO_ENABLED=0`). 값 조회는 네트워크 불필요. 네트워크는 `internal/target/`의 `push`와 `export --to-github`만 사용. cobra, filippo.io/age, BurntSushi/toml, atotto/clipboard. macOS 키체인은 `/usr/bin/security` 직접 호출.
+순수 Go(`CGO_ENABLED=0`). 값 조회 경로(`get`/`exec`/`cp`/`export`)는 네트워크를 쓰지 않는다. 네트워크는 `target` push, `set` 시점 provider 검증, `auth`·`rotation`·`effectgateway`처럼 별도 계약을 가진 명령에만 있다. cobra, filippo.io/age, BurntSushi/toml, atotto/clipboard. macOS 키체인은 `/usr/bin/security` 직접 호출.
 
 ## 설치
 

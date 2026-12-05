@@ -37,6 +37,29 @@ auto = true                 # false면 매 실행마다 사람 승인 필요
   `needs_approval`(exit 3)로 끝난다.
 - `auto = false`는 "최초 1회"가 아니라 **매 실행** 사람 확인을 요구한다.
 
+## 파생 secret 이름과 정책
+
+`kc login`이 읽는 이름은 승인 항목에서 유도된다.
+
+| 읽기 | 이름 | 예 |
+|---|---|---|
+| 비밀번호 | `credential` | `gh-login` |
+| OTP seed | `otp` 또는 `<canonical credential>.otp` | `gh-login.otp` |
+
+`middleware = ["audit", "policy"]`에서 정책은 **실제 조회 이름**으로 평가된다.
+에이전트 allowlist가 `github` 같은 별칭만 허용하면 승인 게이트를 통과해도
+자격증명 읽기에서 `denied`(exit 5)가 된다. 자격증명과 파생 이름을 함께
+허용한다.
+
+```toml
+[policy.agent.codex]
+allow = ["gh-login", "gh-login.otp"]
+```
+
+`kc login approve`/`revoke`는 config를 쓰는 사람 명령이며 정책 읽기 경로가
+아니다. 정책은 **읽기 가드레일**이지 쓰기·승인 권한이 아니다. 결정 배경은
+[ADR 0009](../decisions/0009-derived-secret-policy.md)에 있다.
+
 ## origin 검증
 
 에이전트가 준 URL은 신뢰하지 않는다. `kc login`은 CDP로 브라우저의 실제
@@ -157,7 +180,11 @@ origin 검증은 `kc login`과 동일하며, 승인 목록에 없는 사이트�
   에이전트의 **도구 출력**에 들어가지 않게 할 뿐, 신뢰된 에이전트의 DOM
   접근을 막는 보안 경계가 아니다. 더 강한 격리는 전용 브라우저 인스턴스와
   제한된 CDP 노출로만 가능하다(미구현).
-- **패스키**: 내보내기·자동화가 불가능하다. `needs_user`로 인계한다.
+- **패스키**: `kc login`은 패스키 화면을 자동 우회하지 않고
+  `needs_user:passkey`로 넘긴다. 별도 계약 [passkey-v1.md](passkey-v1.md)의
+  `kc passkey`는 승인된 RP에서 가상 authenticator로 등록·assertion을
+  수행하지만, provider가 요구하는 user verification·하드웨어 키·CAPTCHA는
+  사람이 끝내야 한다.
 - **CAPTCHA·푸시 2FA·신규 기기 확인**: 사람이 끝내야 한다.
 - **Apple Passwords**: Data Protection keychain/서명 entitlement/헬퍼 실행
   제약 때문에 에이전트가 직접 읽을 수 없다. keycli는 CSV 왕복만 지원한다.

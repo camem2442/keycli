@@ -1,5 +1,27 @@
 # HANDOFF — keycli (`kc`)
 
+## 2026-12-05 — 아키텍처 감사 후속 (#122~#126)
+
+- 감사 기록: [reviews/2026-12-05-architecture-audit.md](docs/reviews/2026-12-05-architecture-audit.md)
+- **#122** `fix(file)`: 새 값을 `value_b64`로 저장하고 기존 `value` 텍스트는
+  호환 읽기. 비UTF-8 DER 손상 클래스를 제거했다([ADR 0007](docs/decisions/0007-file-store-opaque-bytes.md)).
+- **#123** `fix(state)`: `internal/statefile`의 temp+fsync+rename+sidecar flock을
+  `config.Save`, `passkey.Save`, `otpstate.Save`에 적용([ADR 0008](docs/decisions/0008-atomic-state-writes.md)).
+- **#124** `fix(passkey)`: 동시 로그인의 out-of-order 쓰기에서도 저장 signCount가
+  역행하지 않도록 최댓값을 유지한다.
+- **#125** `refactor`: `internal/site` 추출로 `passkey → login` 의존을 제거하고,
+  `secretmeta`가 `*app.App` 대신 `*resolve.Resolver`를 받는다.
+- **#126** `docs`: PR 검증 증거 템플릿, 파생 secret 이름 정책
+  ([ADR 0009](docs/decisions/0009-derived-secret-policy.md)), architecture.md
+  재작성, README 네트워크 문장 정정, 감사 기록.
+- 검증: `go test -tags=kc_testhooks ./...`, `./verify.sh --suite docs`,
+  `GOOS=linux GOARCH=arm64 go build ./...`.
+- **남음**: F1 실제 required check/runner(현재는 PR 템플릿 규약만), F4 CLI 명령
+  그룹 분리, F7 Resolver의 구체 타입 switch, F10 로그 회전, F11 dead code,
+  F12 `interactive`/`cdp` 테스트.
+- **NOT VERIFIED**: 실제 provider(GitHub 등) 로그인, Linux CI 전체 suite,
+  Safari/iPhone, Credential Provider.
+
 ## 2026-12-05 — 패스키 P1 + 2FA P2, 실제 Chrome 검증
 
 - **패스키 P1** (#116, #117): `internal/cdp`(최소 CDP), `internal/passkey`

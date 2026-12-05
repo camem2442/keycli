@@ -32,14 +32,19 @@ scope: passkey approval, storage and browser sequence; no real-provider acceptan
 메타데이터는 `~/.kc/passkeys.json`(0600)에 있고 개인키는 secret backend에 있다.
 파일을 읽을 수 있다는 사실만으로 키 참조를 신뢰하지 않는다.
 
-- 개인키는 PKCS#8 DER을 **base64 텍스트**로 저장한다. 파일 backend가 값을
-  JSON 문자열로 보관하므로 DER을 그대로 넣으면 유효하지 않은 UTF-8 바이트가
-  U+FFFD로 바뀌어 키가 손상된다. base64 텍스트는 이 경로에서 손실 없이
-  왕복하며, 키체인 backend도 값을 hex로 전송하므로 안전하다.
+- 개인키는 PKCS#8 DER을 **base64 텍스트**로 저장한다. 파일 backend는 이제
+  값을 불투명 바이트(`value_b64`)로 저장하므로([ADR 0007](../decisions/0007-file-store-opaque-bytes.md))
+  DER 손상은 저장소 수준에서 막혔지만, 기존 항목·키체인 경로와의 호환을 위해
+  애플리케이션 계층의 base64 표기를 유지한다. base64 텍스트는 어떤 backend에서도
+  손실 없이 왕복한다.
 - secret 이름은 `passkey-<rp>-<rp해시8>-<cred해시8>` 형식으로 유도하며,
   `SecretName(rp_id, credential_id)` 값과 **정확히** 일치해야 한다. 다르면
   로드 단계에서 거부한다(다른 credential·일반 비밀 참조 차단). 정규화가
   손실되는 RP(`a.b`와 `a-b`)도 RP 해시가 달라 이름이 겹치지 않는다.
+- 정책 미들웨어는 키를 읽을 때 이 **유도된 이름**으로 평가한다. 좁은
+  allowlist는 `passkey-*` 또는 해당 이름을 포함해야 하며, `kc passkey
+  approve|remove`는 config를 쓰는 사람 명령이라 정책 읽기 경로가 아니다
+  ([ADR 0009](../decisions/0009-derived-secret-policy.md)).
 - `public_key_cose`는 **필수**다. 비어 있거나 base64url이 아니면 로드 단계에서
   거부한다.
 - 로그인 시 저장된 개인키에서 공개키(COSE)를 유도해 `public_key_cose`와
@@ -79,6 +84,10 @@ CDP가 붙어 있는 동안만 유효하며, 브라우저 재시작 뒤에는 `a
 카운터가 있는 credential은 **증가**만 성공으로 본다. 페이지 전환만으로는
 서명을 증명하지 못한다. 카운터가 줄거나 사라지면 credential을 `suspect`로
 표시하고 다시 등록할 때까지 사용하지 않는다.
+
+동시 로그인이 카운터 6과 7을 관찰하고 쓰기 순서가 뒤집혀도 저장 값은
+**최댓값**을 유지한다. 늦게 끝난 쓰기가 더 작은 값을 덮어써 다음 로그인이
+회귀처럼 보이는 것을 막는다(`advanceSignCount`).
 
 같은 RP에 **사용 가능한** credential이 여럿이면 `--user-name`이 필요하다
 (`needs_user`/`ambiguous_credential`). `suspect` credential은 사용 가능한
