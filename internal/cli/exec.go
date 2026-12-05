@@ -86,7 +86,7 @@ func newExecCmd(a *app.App) *cobra.Command {
 					}
 					return err
 				}
-				env = append(env, otpEnvKey(name)+"="+code)
+				env = append(env, otpEnvKey(a.Resolver.CanonicalName(name))+"="+code)
 			}
 			c := exec.Command(args[0], args[1:]...)
 			c.Env = env

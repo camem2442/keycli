@@ -1,7 +1,8 @@
-// Package totp derives six-digit one-time codes from an otpauth URI.
+// Package totp derives one-time codes from an otpauth URI.
 //
-// It implements the generator side of RFC 6238. The seed is a secret: no error
-// returned here repeats it, and Config is not printable.
+// It implements the generator side of RFC 6238 (TOTP), RFC 4226 (HOTP) and the
+// Steam Guard variant. The seed is a secret: no error returned here repeats
+// it, and Config is not printable.
 package totp
 
 import (
@@ -10,22 +11,45 @@ import (
 	"crypto/sha256"
 	"crypto/sha512"
 	"encoding/base32"
+	"encoding/base64"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"hash"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
 )
 
-// Config is one TOTP entry.
+// Kind is the code family of one entry.
+type Kind string
+
+const (
+	// KindTOTP is the RFC 6238 time-based code.
+	KindTOTP Kind = "totp"
+	// KindHOTP is the RFC 4226 counter-based code. Its counter must be
+	// persisted between uses or the same code repeats.
+	KindHOTP Kind = "hotp"
+	// KindSteam is Steam Guard: five characters from a custom alphabet.
+	KindSteam Kind = "steam"
+)
+
+// Config is one one-time-code entry.
 type Config struct {
+	kind      Kind
 	secret    []byte
 	algorithm string
 	digits    int
 	period    int
+	counter   int64
 }
+
+// Kind reports the code family.
+func (c Config) Kind() Kind { return c.kind }
+
+// Counter is the counter embedded in a HOTP URI (0 when absent).
+func (c Config) Counter() int64 { return c.counter }
 
 // String keeps a Config out of logs and error messages.
 func (Config) String() string { return "totp.Config{redacted}" }
@@ -60,10 +84,10 @@ func Parse(value string) (Config, error) {
 	if !strings.HasPrefix(lower, "otpauth://") {
 		return Config{}, errors.New("unsupported otp URI scheme")
 	}
-	if strings.HasPrefix(lower, "otpauth://hotp") {
-		return Config{}, errors.New("HOTP is not supported; only time-based codes are")
-	}
-	if !strings.HasPrefix(lower, "otpauth://totp") {
+	switch {
+	case strings.HasPrefix(lower, "otpauth://totp"):
+	case strings.HasPrefix(lower, "otpauth://hotp"):
+	default:
 		return Config{}, errors.New("unsupported otp URI type")
 	}
 
@@ -77,19 +101,49 @@ func Parse(value string) (Config, error) {
 			continue
 		}
 		key, val, _ := strings.Cut(pair, "=")
-		params[strings.ToLower(key)] = val
+		params[strings.ToLower(unescape(key))] = unescape(val)
 	}
 
 	secretRaw := params["secret"]
 	if secretRaw == "" {
 		return Config{}, errors.New("otp URI has no secret parameter")
 	}
-	secret, err := decodeBase32(secretRaw)
+
+	// Steam Guard stores the shared secret as Base64; everything else uses
+	// Base32. The encoder parameter is the only signal we trust.
+	steam := strings.EqualFold(params["encoder"], "steam")
+	var secret []byte
+	var err error
+	if steam {
+		secret, err = decodeSteamSecret(secretRaw)
+	} else {
+		secret, err = decodeBase32(secretRaw)
+	}
 	if err != nil {
 		return Config{}, err
 	}
 
-	cfg := Config{secret: secret, algorithm: "SHA1", digits: 6, period: 30}
+	cfg := Config{kind: KindTOTP, secret: secret, algorithm: "SHA1", digits: 6, period: 30}
+	if strings.HasPrefix(lower, "otpauth://hotp") {
+		cfg.kind = KindHOTP
+		if raw := params["counter"]; raw != "" {
+			n, err := strconv.ParseInt(raw, 10, 64)
+			if err != nil || n < 0 {
+				return Config{}, errors.New("otp counter must be a non-negative integer")
+			}
+			cfg.counter = n
+		}
+	}
+	if steam {
+		if cfg.kind != KindTOTP {
+			return Config{}, errors.New("Steam encoding is only supported for time-based codes")
+		}
+		// Steam Guard is fixed to HMAC-SHA1, 30 seconds, five characters.
+		cfg.kind = KindSteam
+		cfg.algorithm = "SHA1"
+		cfg.period = 30
+		return cfg, nil
+	}
 	if alg := strings.ToUpper(params["algorithm"]); alg != "" {
 		switch alg {
 		case "SHA1", "SHA256", "SHA512":
@@ -115,17 +169,50 @@ func Parse(value string) (Config, error) {
 	return cfg, nil
 }
 
-// Code returns the code for the step that contains t.
-func (c Config) Code(t time.Time) (string, error) {
+// Step is the time step that contains t.
+func (c Config) Step(t time.Time) (int64, error) {
+	if c.kind == KindHOTP {
+		return 0, errors.New("HOTP uses a counter, not a time step")
+	}
 	if c.period <= 0 || len(c.secret) == 0 {
+		return 0, errors.New("otp config is not initialised")
+	}
+	step := t.Unix() / int64(c.period)
+	if step < 0 {
+		return 0, errors.New("time before the unix epoch")
+	}
+	return step, nil
+}
+
+// Code returns the code for the step that contains t. HOTP has no time step
+// and returns an error; use CounterCode with a reserved counter.
+func (c Config) Code(t time.Time) (string, error) {
+	step, err := c.Step(t)
+	if err != nil {
+		return "", err
+	}
+	if c.kind == KindSteam {
+		return c.steamCode(step)
+	}
+	return c.truncate(step)
+}
+
+// CounterCode returns the HOTP code for an explicitly reserved counter.
+func (c Config) CounterCode(counter int64) (string, error) {
+	if c.kind != KindHOTP {
+		return "", errors.New("this entry is not counter-based")
+	}
+	if counter < 0 {
+		return "", errors.New("otp counter must be non-negative")
+	}
+	return c.truncate(counter)
+}
+
+func (c Config) truncate(counter int64) (string, error) {
+	if len(c.secret) == 0 {
 		return "", errors.New("otp config is not initialised")
 	}
-	counter := t.Unix() / int64(c.period)
-	if counter < 0 {
-		return "", errors.New("time before the unix epoch")
-	}
-	var msg [8]byte
-	binary.BigEndian.PutUint64(msg[:], uint64(counter))
+	msg := counterBytes(counter)
 	mac := hmac.New(c.hash, c.secret)
 	mac.Write(msg[:])
 	sum := mac.Sum(nil)
@@ -141,6 +228,36 @@ func (c Config) Code(t time.Time) (string, error) {
 	return fmt.Sprintf("%0*d", c.digits, binary32%mod), nil
 }
 
+// steamAlphabet is the Steam Guard character set.
+const steamAlphabet = "23456789BCDFGHJKMNPQRTVWXY"
+
+func (c Config) steamCode(counter int64) (string, error) {
+	if len(c.secret) == 0 {
+		return "", errors.New("otp config is not initialised")
+	}
+	msg := counterBytes(counter)
+	mac := hmac.New(sha1.New, c.secret)
+	mac.Write(msg[:])
+	sum := mac.Sum(nil)
+	offset := sum[len(sum)-1] & 0x0f
+	value := (uint32(sum[offset]&0x7f) << 24) |
+		(uint32(sum[offset+1]) << 16) |
+		(uint32(sum[offset+2]) << 8) |
+		uint32(sum[offset+3])
+	out := make([]byte, 5)
+	for i := range out {
+		out[i] = steamAlphabet[value%uint32(len(steamAlphabet))]
+		value /= uint32(len(steamAlphabet))
+	}
+	return string(out), nil
+}
+
+func counterBytes(counter int64) [8]byte {
+	var msg [8]byte
+	binary.BigEndian.PutUint64(msg[:], uint64(counter))
+	return msg
+}
+
 func (c Config) hash() hash.Hash {
 	switch c.algorithm {
 	case "SHA256":
@@ -150,6 +267,35 @@ func (c Config) hash() hash.Hash {
 	default:
 		return sha1.New()
 	}
+}
+
+// unescape decodes %XX in a query component and leaves '+' alone, because a
+// Base64 secret can contain a literal plus.
+func unescape(value string) string {
+	if decoded, err := url.PathUnescape(value); err == nil {
+		return decoded
+	}
+	return value
+}
+
+// decodeSteamSecret accepts the Base64 shared secret that Steam issues.
+//
+// There is deliberately no Base32 fallback: a Base32 value is also valid
+// Base64, so guessing would sometimes decode to different bytes without an
+// error and produce codes that silently do not work.
+func decodeSteamSecret(value string) ([]byte, error) {
+	clean := strings.Join(strings.Fields(value), "")
+	if clean == "" {
+		return nil, errors.New("otp secret is empty")
+	}
+	for _, enc := range []*base64.Encoding{
+		base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding,
+	} {
+		if raw, err := enc.DecodeString(clean); err == nil && len(raw) > 0 {
+			return raw, nil
+		}
+	}
+	return nil, errors.New("Steam secret is not valid Base64")
 }
 
 func decodeBase32(value string) ([]byte, error) {

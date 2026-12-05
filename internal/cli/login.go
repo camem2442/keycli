@@ -90,9 +90,11 @@ func newLoginCmd(a *app.App) *cobra.Command {
 				}
 			}
 
+			otpEntryName := loginOTPEntryName(a, entry)
+
 			waitOTP := entry.OTP != "" || otpName != ""
 			if !waitOTP {
-				if _, ok, err := secretmeta.Stored(ctx, a, entry.OTPName()); err == nil && ok {
+				if _, ok, err := secretmeta.Stored(ctx, a, otpEntryName); err == nil && ok {
 					waitOTP = true
 				}
 			}
@@ -119,7 +121,7 @@ func newLoginCmd(a *app.App) *cobra.Command {
 			defer login.Zero(value)
 
 			otpFn := func(otpCtx context.Context) (string, bool, error) {
-				seed, _, err := a.Resolver.Get(middleware.WithCommand(otpCtx, "login"), entry.OTPName())
+				seed, _, err := a.Resolver.Get(middleware.WithCommand(otpCtx, "login"), otpEntryName)
 				if err != nil {
 					if kcerrors.Code(err) == kcerrors.ExitNotFound {
 						return "", false, nil
@@ -131,7 +133,7 @@ func newLoginCmd(a *app.App) *cobra.Command {
 				if err != nil {
 					return "", false, fmt.Errorf("one-time code entry is not a valid seed")
 				}
-				code, err := cfg.Code(time.Now())
+				code, err := otpCodeFor(a.Home, otpStateKey(a, otpEntryName), cfg, time.Now(), false)
 				if err != nil {
 					return "", false, err
 				}
@@ -462,6 +464,17 @@ func printLoginResult(cmd *cobra.Command, res login.Result, asJSON bool) {
 		return
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "%s %s\n", res.Status, res.Site)
+}
+
+// loginOTPEntryName resolves the seed entry for a site. The default is
+// derived from the canonical credential so an alias and its canonical name
+// share one seed; an explicit --otp/site.OTP value is canonicalised too.
+func loginOTPEntryName(a *app.App, site login.Site) string {
+	name := site.OTP
+	if name == "" {
+		name = a.Resolver.CanonicalName(site.Credential) + ".otp"
+	}
+	return a.Resolver.CanonicalName(name)
 }
 
 func printLoginPlan(cmd *cobra.Command, site login.Site, username string, waitOTP, asJSON bool) {
