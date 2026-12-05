@@ -19,7 +19,9 @@ const DefaultMaxBytes int64 = 5 * 1024 * 1024
 // when it is at least maxBytes. A missing trailing newline is added.
 //
 // Append and rotation run under the same sidecar flock as other state writers,
-// so two processes cannot rotate the file while the other is appending.
+// so two processes cannot rotate the file while the other is appending. A
+// process running an older keycli that appends without this lock is outside
+// that guarantee.
 func AppendLine(path string, line []byte, maxBytes int64, perm os.FileMode) error {
 	if maxBytes <= 0 {
 		maxBytes = DefaultMaxBytes
@@ -64,9 +66,8 @@ func rotate(path string, maxBytes int64) error {
 	if info.Size() < maxBytes {
 		return nil
 	}
-	rotated := path + ".1"
-	if err := os.Remove(rotated); err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	return os.Rename(path, rotated)
+	// os.Rename replaces the previous archive atomically on the platforms
+	// keycli ships (macOS, Linux). A failed rename leaves both the current log
+	// and the previous archive intact, so there is no destructive fallback.
+	return os.Rename(path, path+".1")
 }
