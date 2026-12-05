@@ -1,5 +1,28 @@
 # HANDOFF — keycli (`kc`)
 
+## 2026-12-05 — 패스키 P1 + 2FA P2, 실제 Chrome 검증
+
+- **패스키 P1** (#116, #117): `internal/cdp`(최소 CDP), `internal/passkey`
+  (모델·저장·승인·`Authorize`·가상 authenticator·runner),
+  `kc passkey register|login|approve|list|remove`. PKCS#8 키는 secret backend,
+  메타데이터는 `~/.kc/passkeys.json`(0600). 승인 origin 재확인, COSE 공개키
+  바인딩, signCount 단조 증가, suspect 처리, 실패 시 차단.
+- **2FA P2** (#118): `internal/totp`(RFC 4226/6238, Steam Guard), `internal/otpstate`
+  (0600, temp+rename, flock), `kc otp`, `cp --otp`, `exec --otp`, `login` OTP.
+  `--fresh` 재사용 차단, Steam secret은 Base64 전용, 상태 키는 canonical 소문자.
+- **실제 Chrome 검증** (#119): headless Chrome 158 + 로컬 RP(`localhost`)에서
+  등록→리로드→assertion **PASS**(`KC_CHROME_SMOKE=1`, CI는 skip). 이 과정에서
+  Chrome CDP가 `credentialId`를 표준 Base64(padding)로 주고받는 반면 메타데이터는
+  base64url을 가정하던 불일치를 찾아 수정했다. `Load`·`Upsert`·`Save`가 표기를
+  정규화하고, strict Base64만 받으며, suspect/signCount 대조는 `rp_id`까지 본다.
+- **결정**: P2 Touch ID는 보류한다(Developer ID/App ID 없음, CDP는 키 반출 필요).
+  P1 승인 게이트를 일상 경로로 유지하고, P3 Credential Provider는 사람이
+  Safari/Chrome에서 직접 쓰는 용도로 분리한다.
+- 검증: 전체 `go test -tags=kc_testhooks ./...`, `-race`(otpstate/totp/cli),
+  `verify.sh --suite docs|policy`, Linux build, 실제 Chrome 로컬 RP **PASS**.
+- **NOT VERIFIED**: 실제 provider(GitHub 등) 등록·로그인, Linux CI 전체 suite,
+  Safari/iPhone, Credential Provider.
+
 ## 2026-12-05 — 1Password CSV 이전 마무리 (`--report`)
 
 P1(#108)의 1Password 대체 경로를 마무리했다.
