@@ -40,7 +40,12 @@ keycli와는 CSV 왕복만 한다. 1Password는 **대체 대상**이다 — `op`
   `auto=false` 보존, 1Password 비밀번호/OTP 공백 보존, 죽은 `window.top` 검사
   제거(iframe 미지원 명시). `docs/contracts/cli.md` 표·오래된 서술 수정.
 - 브랜치: `feat/agent-login-cdp-20261205` (로컬 6커밋: feat login, feat import,
-  docs, late-document fix, review hardening, docs 기록). push/PR/merge 없음.
+  docs, late-document fix, review hardening, docs 기록). 작업 트리 clean.
+  **PR #108로 `main`에 병합 완료**(`23eda48`, 32파일, `+3097 / −29`). 위 브랜치
+  서술은 병합 전 작성 시점의 상태이며, 남은 일은 코드가 아니라 아래 인수 검증이다.
+- 병합 후 잔여 인수: 실제 provider 스모크(일회용 계정+사용자 승인), Linux CI
+  `verify.sh --suite all`, 실제 1Password 내보내기 파일 검증, `browser-console`
+  재설치 확인(workspace-infra #1369 병합 뒤).
 - **NOT VERIFIED**: 실제 provider 사이트 로그인(일회용 계정 필요), Linux CI `verify.sh --suite all`,
   Safari 27 MCP, computer-use(AX) 어댑터, 1Password 연동(대체 대상이라 비목표),
   Apple Passwords
