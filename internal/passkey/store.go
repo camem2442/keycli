@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 
 	"github.com/gofrs/flock"
+
+	"github.com/camem2442/keycli/internal/statefile"
 )
 
 // FileVersion is the on-disk schema for ~/.kc/passkeys.json.
@@ -97,32 +99,7 @@ func Save(home string, f File) error {
 		return fmt.Errorf("passkey: encode metadata: %w", err)
 	}
 	raw = append(raw, '\n')
-	dir := filepath.Dir(Path(home))
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("passkey: create metadata dir: %w", err)
-	}
-	tmp, err := os.CreateTemp(dir, "passkeys-*.tmp")
-	if err != nil {
-		return fmt.Errorf("passkey: temp metadata: %w", err)
-	}
-	name := tmp.Name()
-	defer func() { _ = os.Remove(name) }()
-	if err := tmp.Chmod(0o600); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("passkey: chmod metadata: %w", err)
-	}
-	if _, err := tmp.Write(raw); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("passkey: write metadata: %w", err)
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("passkey: sync metadata: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("passkey: close metadata: %w", err)
-	}
-	if err := os.Rename(name, Path(home)); err != nil {
+	if err := statefile.WriteAtomic(Path(home), raw, 0o600); err != nil {
 		return fmt.Errorf("passkey: replace metadata: %w", err)
 	}
 	return nil

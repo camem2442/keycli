@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/camem2442/keycli/internal/statefile"
 )
 
 // BackendSpec configures one named backend instance.
@@ -229,15 +231,21 @@ func Load(home string) (Config, string, error) {
 }
 
 // Save writes config to path (0600).
+//
+// config.toml is a human-owned trust input: a partial write can remove
+// approvals or change which commands are executable. The write therefore goes
+// through the atomic temp+fsync+rename path and takes the same sidecar lock
+// used by other state writers. Save still rewrites the caller's whole document;
+// callers that read-modify-write should keep their read and Save close
+// together, because the lock covers the write, not the caller's earlier read.
 func Save(path string, c Config) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
 	var buf strings.Builder
 	if err := toml.NewEncoder(&buf).Encode(c); err != nil {
 		return err
 	}
-	return os.WriteFile(path, []byte(buf.String()), 0o600)
+	return statefile.WithLock(path, func() error {
+		return statefile.WriteAtomicString(path, buf.String(), 0o600)
+	})
 }
 
 // EnsureLinkBackend adds the link backend to order when links exist.
