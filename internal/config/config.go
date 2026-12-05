@@ -115,6 +115,7 @@ type Config struct {
 	Link           map[string]LinkTarget  `toml:"link"`
 	Git            map[string]GitHostSpec `toml:"git"`
 	Login          map[string]LoginSite   `toml:"login"`
+	Passkey        map[string]PasskeySite `toml:"passkey"`
 	AllowTestHooks bool                   `toml:"allow_test_hooks"`
 }
 
@@ -187,6 +188,19 @@ func Load(home string) (Config, string, error) {
 	}
 	if c.Login == nil {
 		c.Login = map[string]LoginSite{}
+	}
+	if c.Passkey == nil {
+		c.Passkey = map[string]PasskeySite{}
+	}
+	if len(c.Passkey) > 0 {
+		normalized := make(map[string]PasskeySite, len(c.Passkey))
+		for host, site := range c.Passkey {
+			key := strings.ToLower(strings.TrimSpace(host))
+			if key != "" {
+				normalized[key] = site
+			}
+		}
+		c.Passkey = normalized
 	}
 	if len(c.Login) > 0 {
 		normalized := make(map[string]LoginSite, len(c.Login))
