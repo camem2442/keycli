@@ -85,7 +85,7 @@ func newLoginCmd(a *app.App) *cobra.Command {
 				resolvedUser = entry.Username
 			}
 			if resolvedUser == "" {
-				if item, ok, err := secretmeta.Stored(ctx, a, entry.Credential); err == nil && ok {
+				if item, ok, err := secretmeta.Stored(ctx, a.Resolver, entry.Credential); err == nil && ok {
 					resolvedUser = item.Username
 				}
 			}
@@ -94,7 +94,7 @@ func newLoginCmd(a *app.App) *cobra.Command {
 
 			waitOTP := entry.OTP != "" || otpName != ""
 			if !waitOTP {
-				if _, ok, err := secretmeta.Stored(ctx, a, otpEntryName); err == nil && ok {
+				if _, ok, err := secretmeta.Stored(ctx, a.Resolver, otpEntryName); err == nil && ok {
 					waitOTP = true
 				}
 			}

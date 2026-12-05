@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/camem2442/keycli/internal/config"
-	"github.com/camem2442/keycli/internal/login"
+	"github.com/camem2442/keycli/internal/site"
 )
 
 // NormalizeRP validates a relying party key.
@@ -15,7 +15,7 @@ import (
 // A passkey is scoped to a registrable domain (the RP ID), not to a URL or a
 // subdomain, so the same rule as `kc login approve` applies.
 func NormalizeRP(raw string) (string, error) {
-	return login.NormalizeHost(raw)
+	return site.NormalizeHost(raw)
 }
 
 // OriginFor returns the approved origin, defaulting to https on the RP host.
@@ -29,7 +29,7 @@ func OriginFor(host, origin string) string {
 // SetApproval writes one approved relying party into cfg.
 func SetApproval(cfg *config.Config, host, origin, userName string, auto *bool, allowHTTP bool) (config.PasskeySite, error) {
 	origin = OriginFor(host, origin)
-	if err := login.MatchOrigin(host, origin, allowHTTP); err != nil {
+	if err := site.MatchOrigin(host, origin, allowHTTP); err != nil {
 		return config.PasskeySite{}, fmt.Errorf("origin %q does not belong to %s: %w", origin, host, err)
 	}
 	if cfg.Passkey == nil {
@@ -63,8 +63,8 @@ func Revoke(cfg *config.Config, host string) bool {
 
 // CheckOrigin verifies that the browser's actual origin is the approved one.
 // The caller must pass the URL read from the browser, never an agent argument.
-func CheckOrigin(host string, site config.PasskeySite, browserOrigin string, allowHTTP bool) error {
-	approved := site.Origin
+func CheckOrigin(host string, approvedSite config.PasskeySite, browserOrigin string, allowHTTP bool) error {
+	approved := approvedSite.Origin
 	if approved == "" {
 		approved = "https://" + host
 	}
@@ -74,7 +74,7 @@ func CheckOrigin(host string, site config.PasskeySite, browserOrigin string, all
 	if !strings.EqualFold(strings.TrimRight(browserOrigin, "/"), strings.TrimRight(approved, "/")) {
 		return fmt.Errorf("browser origin %q is not the approved origin %q", browserOrigin, approved)
 	}
-	if err := login.MatchOrigin(host, approved, allowHTTP); err != nil {
+	if err := site.MatchOrigin(host, approved, allowHTTP); err != nil {
 		return err
 	}
 	return nil
