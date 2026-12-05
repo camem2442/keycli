@@ -1,4 +1,4 @@
-package cli
+package deliverycmd
 
 import (
 	"encoding/json"
@@ -17,7 +17,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func newDeliveryCmd() *cobra.Command {
+// NewDeliveryCmd builds the offline delivery command group.
+func NewDeliveryCmd() *cobra.Command {
 	group := &cobra.Command{
 		Use:   "delivery",
 		Short: "Plan scoped credential delivery and inspect operations",
@@ -110,14 +111,17 @@ func loadDeliveryProfiles(path string) (delivery.Profiles, error) {
 		}
 		path = filepath.Join(home, ".config", "kc", "delivery.toml")
 	}
-	data, err := readPrivateDeliveryInput(path, "delivery configuration")
+	data, err := ReadPrivateDeliveryInput(path, "delivery configuration")
 	if err != nil {
 		return delivery.Profiles{}, err
 	}
 	return delivery.ParseProfiles(data)
 }
 
-func readPrivateDeliveryInput(path, description string) ([]byte, error) {
+// ReadPrivateDeliveryInput reads a 0600 regular file, rejecting symlinks and
+// non-regular files so an offline command never consumes a shared or linked
+// input.
+func ReadPrivateDeliveryInput(path, description string) ([]byte, error) {
 	const maxBytes = 1 << 20
 	// Opening a named pipe must not block before we can reject its type.
 	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)

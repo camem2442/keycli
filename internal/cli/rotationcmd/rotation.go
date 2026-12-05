@@ -1,4 +1,4 @@
-package cli
+package rotationcmd
 
 import (
 	"encoding/json"
@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/camem2442/keycli/internal/cli/cliutil"
 	"github.com/camem2442/keycli/internal/delivery/journal"
 	"github.com/camem2442/keycli/internal/effectclient"
 	"github.com/camem2442/keycli/internal/effectgateway"
@@ -60,7 +61,8 @@ type rotationEffectOutput struct {
 	AuthoritySettlement string `json:"authority_settlement,omitempty"`
 }
 
-func newRotationCmd() *cobra.Command {
+// NewRotationCmd builds the credential rotation command group.
+func NewRotationCmd() *cobra.Command {
 	group := &cobra.Command{
 		Use: "rotation", Short: "Plan, inspect and submit registered credential rotations",
 		SilenceErrors: true,
@@ -157,10 +159,10 @@ func rotationFailure(cmd *cobra.Command, code int, reason string) error {
 func writeRotation(cmd *cobra.Command, output rotationOutput, code int) error {
 	output.Version, output.Command = 1, cmd.Name()
 	if err := json.NewEncoder(cmd.OutOrStdout()).Encode(output); err != nil {
-		return ExitCodeError{Code: rotationUnconfirmedExit}
+		return cliutil.ExitCodeError{Code: rotationUnconfirmedExit}
 	}
 	if code != 0 {
-		return ExitCodeError{Code: code}
+		return cliutil.ExitCodeError{Code: code}
 	}
 	return nil
 }

@@ -1,4 +1,4 @@
-package cli
+package deliverycmd
 
 import (
 	"encoding/json"

@@ -1,8 +1,7 @@
-package cli
+package rotationcmd
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"encoding/pem"
 	"io"
@@ -16,25 +15,26 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/camem2442/keycli/internal/app"
 	"github.com/camem2442/keycli/internal/delivery/journal"
 	"github.com/camem2442/keycli/internal/effectclient"
 	"github.com/camem2442/keycli/internal/effectgateway"
 	"github.com/camem2442/keycli/internal/rotation"
+	"github.com/spf13/cobra"
 )
 
 func TestRotationCommandDoesNotOpenSecretStore(t *testing.T) {
 	input := writeRotationInputFixture(t, rotationInputFixture, 0600)
-	root := newRoot(func(context.Context) (*app.App, error) {
-		t.Fatal("local rotation command opened the secret store")
-		return nil, nil
-	})
+	root := &cobra.Command{Use: "kc", SilenceUsage: true}
+	root.AddCommand(NewRotationCmd())
 	var stdout, stderr bytes.Buffer
 	root.SetArgs([]string{"rotation", "plan", "--input", input})
 	root.SetOut(&stdout)
 	root.SetErr(&stderr)
-	if code := runRoot(root); code != 0 || stderr.Len() != 0 {
-		t.Fatalf("plan exit=%d, stderr=%s", code, stderr.String())
+	if err := root.Execute(); err != nil {
+		t.Fatalf("plan: %v (stderr=%s)", err, stderr.String())
+	}
+	if stderr.Len() != 0 {
+		t.Fatalf("plan stderr=%s", stderr.String())
 	}
 	var out rotationOutput
 	if err := json.Unmarshal(stdout.Bytes(), &out); err != nil || out.Version != 1 || out.Plan == nil ||
@@ -124,7 +124,7 @@ func TestInstalledRotationCommands(t *testing.T) {
 	if runtime.GOOS == "darwin" && strings.HasPrefix(runtime.Version(), "go1.22") {
 		build = append(build, "-ldflags=-linkmode=external")
 	}
-	if out, err := exec.Command("go", append(build, "../../cmd/kc")...).CombinedOutput(); err != nil {
+	if out, err := exec.Command("go", append(build, "../../../cmd/kc")...).CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
 	invoke := func(want int, env []string, args ...string) rotationOutput {

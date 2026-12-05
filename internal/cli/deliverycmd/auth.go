@@ -1,4 +1,4 @@
-package cli
+package deliverycmd
 
 import (
 	"encoding/json"
@@ -11,7 +11,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func newAuthCmd() *cobra.Command {
+// NewAuthCmd builds the offline authentication inspection group.
+func NewAuthCmd() *cobra.Command {
 	group := &cobra.Command{
 		Use:   "auth",
 		Short: "Inspect authentication contracts",
@@ -37,7 +38,7 @@ func newAuthCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			data, err := readPrivateDeliveryInput(claimsPath, "synthetic claims file")
+			data, err := ReadPrivateDeliveryInput(claimsPath, "synthetic claims file")
 			if err != nil {
 				return err
 			}
