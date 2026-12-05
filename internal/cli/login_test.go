@@ -173,3 +173,28 @@ func TestLoginApproveRequiresForceToChange(t *testing.T) {
 		t.Fatal("--force without --no-auto reset auto=false")
 	}
 }
+
+func TestLoginStatusChecksApprovalBeforeConnecting(t *testing.T) {
+	home := t.TempDir()
+	run := loginCLI(t, home)
+	code, out := run("login", "status", "--site", "example.com",
+		"--cdp", "ws://127.0.0.1:9222/devtools/page/X", "--json")
+	if code != 3 {
+		t.Fatalf("code = %d, want 3; output = %s", code, out)
+	}
+	if !bytes.Contains([]byte(out), []byte("needs_approval")) {
+		t.Fatalf("output = %s", out)
+	}
+}
+
+func TestLoginStatusRequiresCDP(t *testing.T) {
+	home := t.TempDir()
+	run := loginCLI(t, home)
+	if code, out := run("login", "approve", "example.com", "--credential", "demo", "--yes"); code != 0 {
+		t.Fatalf("approve code = %d output = %s", code, out)
+	}
+	code, out := run("login", "status", "--site", "example.com")
+	if code != 64 {
+		t.Fatalf("code = %d, want 64; output = %s", code, out)
+	}
+}

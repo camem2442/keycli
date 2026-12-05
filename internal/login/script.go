@@ -1,89 +1,232 @@
 package login
 
 // Page scripts used by the CDP fill. Each expression is a self-contained IIFE
-// and returns only booleans (or the URL string), never page text or field
-// values. The leading markers let tests recognise the call without running a
-// browser.
+// and returns only booleans, status flags or the URL string, never page text or
+// field values. The leading markers let tests recognise the call without
+// running a browser.
+
+// jsFrames walks the top document and same-origin child frames (depth 3).
+// Cross-origin frames are opaque to script, so they are only counted by
+// crossFrame; their contents are never inspected.
+const jsFrames = `
+  const DOCS = (function () {
+    const out = [];
+    const walk = function (doc, depth) {
+      if (!doc || depth > 3) return;
+      for (let i = 0; i < out.length; i++) if (out[i] === doc) return;
+      out.push(doc);
+      let frames = [];
+      try { frames = Array.prototype.slice.call(doc.querySelectorAll('iframe,frame')); } catch (e) { return; }
+      for (let i = 0; i < frames.length; i++) {
+        let child = null;
+        try { child = frames[i].contentDocument; } catch (e) { child = null; }
+        if (child) walk(child, depth + 1);
+      }
+    };
+    walk(document, 0);
+    return out;
+  })();
+  const isVisible = function (el) {
+    if (!el || !el.ownerDocument || !el.ownerDocument.defaultView) return false;
+    if (el.disabled || el.readOnly) return false;
+    const s = el.ownerDocument.defaultView.getComputedStyle(el);
+    if (s.display === 'none' || s.visibility === 'hidden' || Number(s.opacity) === 0) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  };
+  const crossFrame = function () {
+    let cross = false;
+    const walk = function (doc, depth) {
+      if (!doc || depth > 3 || cross) return;
+      let frames = [];
+      try { frames = Array.prototype.slice.call(doc.querySelectorAll('iframe,frame')); } catch (e) { return; }
+      for (let i = 0; i < frames.length; i++) {
+        let child = null;
+        try { child = frames[i].contentDocument; } catch (e) { child = null; }
+        if (child) { walk(child, depth + 1); continue; }
+        let src = '';
+        try { src = frames[i].src || ''; } catch (e) { src = ''; }
+        if (src && src !== 'about:blank') cross = true;
+      }
+    };
+    walk(document, 0);
+    return cross;
+  };
+`
 
 const (
 	exprLocation = `/*KC_LOGIN_LOCATION*/ (() => location.href)()`
 
 	exprDetect = `/*KC_LOGIN_DETECT*/ (() => {
-  const KEY = 'data-kc-login';
-  const visible = (el) => {
-    if (!(el instanceof HTMLElement)) return false;
-    if (el.disabled || el.readOnly) return false;
-    const s = getComputedStyle(el);
-    if (s.display === 'none' || s.visibility === 'hidden' || Number(s.opacity) === 0) return false;
-    const r = el.getBoundingClientRect();
-    return r.width > 0 && r.height > 0;
+` + jsFrames + `
+  const hint = function (el) {
+    return [el.name, el.id, el.placeholder, el.autocomplete, el.getAttribute('aria-label')].join(' ');
   };
-  const inputs = Array.from(document.querySelectorAll('input')).filter(visible);
-  const pass = inputs.find((el) => el.type === 'password') || null;
-  const hint = (el) => [el.name, el.id, el.placeholder, el.autocomplete, el.getAttribute('aria-label')].join(' ');
-  const userOf = (list) => list.find((el) =>
-    el.type === 'email' || el.autocomplete === 'username' ||
-    /user|email|login|account|identifier/i.test(hint(el))
-  ) || null;
-  let user;
-  if (pass) {
-    const i = inputs.indexOf(pass);
-    user = userOf(inputs.slice(0, i >= 0 ? i : inputs.length).reverse());
-  } else {
-    user = userOf(inputs);
-  }
-  const otp = inputs.find((el) => {
+  const userOf = function (list) {
+    return list.find(function (el) {
+      return el.type === 'email' || el.autocomplete === 'username' || /user|email|login|account|identifier/i.test(hint(el));
+    }) || null;
+  };
+  const isOTP = function (el) {
     const h = hint(el);
     if (/otp|totp|2fa|two.?factor|one.?time|verif/i.test(h)) return true;
     return /(^|\b)code(\b|$)/i.test(h) && (el.inputMode === 'numeric' || el.type === 'tel' || (el.maxLength > 0 && el.maxLength <= 8));
-  }) || null;
-  if (pass) pass.setAttribute(KEY, 'password');
-  if (user) user.setAttribute(KEY, 'username');
-  if (otp) otp.setAttribute(KEY, 'otp');
-  const captcha = !!document.querySelector('iframe[src*="captcha" i], .g-recaptcha, .h-captcha, [data-sitekey], [id*="turnstile" i], [class*="turnstile" i]');
-  const passkey = !pass && !!document.querySelector('[data-passkey], [autocomplete="webauthn"], button[data-testid*="passkey" i], a[href*="passkey" i]');
-  return { user: !!user, pass: !!pass, otp: !!otp, captcha, passkey };
+  };
+  const perDoc = [];
+  for (let d = 0; d < DOCS.length; d++) {
+    let inputs = [];
+    try { inputs = Array.prototype.slice.call(DOCS[d].querySelectorAll('input')).filter(isVisible); } catch (e) { inputs = []; }
+    const local = { pass: null, user: null, otp: null };
+    for (let i = 0; i < inputs.length; i++) {
+      const el = inputs[i];
+      if (!local.pass && el.type === 'password') local.pass = el;
+      if (!local.otp && isOTP(el)) local.otp = el;
+    }
+    if (local.pass) {
+      const i = inputs.indexOf(local.pass);
+      local.user = userOf(inputs.slice(0, i >= 0 ? i : inputs.length).reverse());
+    }
+    perDoc.push(local);
+  }
+  let pick = null;
+  for (let i = 0; i < perDoc.length; i++) if (perDoc[i].pass) { pick = perDoc[i]; break; }
+  if (!pick) for (let i = 0; i < perDoc.length; i++) if (perDoc[i].user) { pick = perDoc[i]; break; }
+  const pass = pick ? pick.pass : null;
+  const user = pick ? pick.user : null;
+  let otp = pick ? pick.otp : null;
+  if (!otp) for (let i = 0; i < perDoc.length; i++) if (perDoc[i].otp) { otp = perDoc[i].otp; break; }
+  if (pass) pass.setAttribute('data-kc-login', 'password');
+  if (user) user.setAttribute('data-kc-login', 'username');
+  if (otp) otp.setAttribute('data-kc-login', 'otp');
+  let captcha = false;
+  for (let i = 0; i < DOCS.length && !captcha; i++) {
+    try {
+      captcha = !!DOCS[i].querySelector('iframe[src*="captcha" i], .g-recaptcha, .h-captcha, [data-sitekey], [id*="turnstile" i], [class*="turnstile" i]');
+    } catch (e) { captcha = false; }
+  }
+  let passkey = false;
+  if (!pass) {
+    for (let i = 0; i < DOCS.length && !passkey; i++) {
+      try {
+        passkey = !!DOCS[i].querySelector('[data-passkey], [autocomplete="webauthn"], button[data-testid*="passkey" i], a[href*="passkey" i]');
+      } catch (e) { passkey = false; }
+    }
+  }
+  return { user: !!user, pass: !!pass, otp: !!otp, captcha: captcha, passkey: passkey, cross: crossFrame() };
 })()`
 
-	exprFocusUsername = `/*KC_LOGIN_FOCUS:username*/ (() => {
-  const el = document.querySelector('[data-kc-login="username"]');
+	// exprOutcome reports what the page shows after a submit. It reads visible
+	// alert text inside the page but returns only booleans: no text, URL or
+	// value leaves the browser.
+	exprOutcome = `/*KC_LOGIN_OUTCOME*/ (() => {
+` + jsFrames + `
+  let error = false;
+  for (let i = 0; i < DOCS.length && !error; i++) {
+    let nodes = [];
+    try {
+      nodes = Array.prototype.slice.call(DOCS[i].querySelectorAll('[role="alert"], [aria-live], [class*="error" i], [id*="error" i], [class*="alert" i], [data-error]'));
+    } catch (e) { nodes = []; }
+    for (let j = 0; j < nodes.length; j++) {
+      if (!isVisible(nodes[j])) continue;
+      let text = '';
+      try { text = (nodes[j].innerText || nodes[j].textContent || '').slice(0, 500); } catch (e) { text = ''; }
+      if (!text.trim()) continue;
+      if (/(incorrect|invalid|wrong|failed|failure|not match|does not match|try again|unable to sign|denied|잘못|틀렸|실패)/i.test(text)) { error = true; break; }
+    }
+  }
+  let session = false;
+  for (let i = 0; i < DOCS.length && !session; i++) {
+    let nodes = [];
+    try { nodes = Array.prototype.slice.call(DOCS[i].querySelectorAll('a,button,[role="button"]')); } catch (e) { nodes = []; }
+    for (let j = 0; j < nodes.length; j++) {
+      if (!isVisible(nodes[j])) continue;
+      let text = '';
+      try { text = [nodes[j].innerText, nodes[j].getAttribute('aria-label'), nodes[j].getAttribute('href'), nodes[j].getAttribute('data-testid')].join(' ').slice(0, 300); } catch (e) { text = ''; }
+      if (/(log\s*out|sign\s*out|logout|signout)/i.test(text)) { session = true; break; }
+    }
+  }
+  return { error: error, session: session };
+})()`
+
+	// exprSubmit clicks the login form's submit control (or requests a form
+	// submit) so a form inside a same-origin frame is submitted even when a key
+	// event would be routed to the top document. It returns false when no form
+	// holds the tagged field, leaving the caller to press Enter.
+	exprSubmit = `/*KC_LOGIN_SUBMIT*/ (() => {
+` + jsFrames + `
+  const pick = function (kind) {
+    for (let i = 0; i < DOCS.length; i++) {
+      const el = DOCS[i].querySelector('[data-kc-login="' + kind + '"]');
+      if (el) return el;
+    }
+    return null;
+  };
+  const el = pick('otp') || pick('password');
   if (!el) return false;
-  el.focus();
-  if (el.select) el.select();
-  return document.activeElement === el;
+  const form = el.form || (el.closest ? el.closest('form') : null);
+  if (!form) return false;
+  let buttons = [];
+  try {
+    buttons = Array.prototype.slice.call(form.querySelectorAll('button, input[type="submit"], input[type="image"]'));
+  } catch (e) { buttons = []; }
+  const usable = buttons.filter(function (b) { return isVisible(b) && !b.disabled; });
+  const intent = function (b) {
+    const text = [b.innerText, b.value, b.getAttribute('aria-label')].join(' ').toLowerCase();
+    return /(sign\s*in|log\s*in|login|continue|next|submit|verify|확인|로그인|계속|다음)/.test(text);
+  };
+  const target = usable.find(intent) || null;
+  if (target) {
+    try { target.click(); return true; } catch (e) {}
+  }
+  if (form.requestSubmit) {
+    try { form.requestSubmit(); return true; } catch (e) {}
+  }
+  if (usable.length > 0) {
+    try { usable[0].click(); return true; } catch (e) {}
+  }
+  try { form.submit(); return true; } catch (e) {}
+  return false;
 })()`
+)
 
-	exprFocusPassword = `/*KC_LOGIN_FOCUS:password*/ (() => {
-  const el = document.querySelector('[data-kc-login="password"]');
-  if (!el) return false;
-  el.focus();
-  if (el.select) el.select();
-  return document.activeElement === el;
+// focusExpr returns a focus script for a tagged field. Focus is checked inside
+// the element's own document so a field in a same-origin frame counts.
+func focusExpr(kind string) string {
+	return `/*KC_LOGIN_FOCUS:` + kind + `*/ (() => {
+` + jsFrames + `
+  for (let i = 0; i < DOCS.length; i++) {
+    const el = DOCS[i].querySelector('[data-kc-login="` + kind + `"]');
+    if (!el) continue;
+    try { el.scrollIntoView({ block: 'center' }); } catch (e) {}
+    el.focus();
+    if (el.select) el.select();
+    return el.ownerDocument.activeElement === el;
+  }
+  return false;
 })()`
+}
 
-	exprFocusOTP = `/*KC_LOGIN_FOCUS:otp*/ (() => {
-  const el = document.querySelector('[data-kc-login="otp"]');
-  if (!el) return false;
-  el.focus();
-  if (el.select) el.select();
-  return document.activeElement === el;
+// changeExpr dispatches input/change events so client-side validation runs.
+func changeExpr(kind string) string {
+	return `/*KC_LOGIN_CHANGE:` + kind + `*/ (() => {
+` + jsFrames + `
+  for (let i = 0; i < DOCS.length; i++) {
+    const el = DOCS[i].querySelector('[data-kc-login="` + kind + `"]');
+    if (el) {
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    }
+  }
+  return false;
 })()`
+}
 
-	exprChangeUsername = `/*KC_LOGIN_CHANGE:username*/ (() => {
-  const el = document.querySelector('[data-kc-login="username"]');
-  if (el) { el.dispatchEvent(new Event('input', {bubbles: true})); el.dispatchEvent(new Event('change', {bubbles: true})); }
-  return true;
-})()`
-
-	exprChangePassword = `/*KC_LOGIN_CHANGE:password*/ (() => {
-  const el = document.querySelector('[data-kc-login="password"]');
-  if (el) { el.dispatchEvent(new Event('input', {bubbles: true})); el.dispatchEvent(new Event('change', {bubbles: true})); }
-  return true;
-})()`
-
-	exprChangeOTP = `/*KC_LOGIN_CHANGE:otp*/ (() => {
-  const el = document.querySelector('[data-kc-login="otp"]');
-  if (el) { el.dispatchEvent(new Event('input', {bubbles: true})); el.dispatchEvent(new Event('change', {bubbles: true})); }
-  return true;
-})()`
+var (
+	exprFocusUsername  = focusExpr("username")
+	exprFocusPassword  = focusExpr("password")
+	exprFocusOTP       = focusExpr("otp")
+	exprChangeUsername = changeExpr("username")
+	exprChangePassword = changeExpr("password")
+	exprChangeOTP      = changeExpr("otp")
 )

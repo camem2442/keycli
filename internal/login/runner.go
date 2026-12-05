@@ -26,6 +26,8 @@ type Options struct {
 	PageWait time.Duration
 	// FieldWait bounds how long Run waits for a late-rendered form.
 	FieldWait time.Duration
+	// OutcomeWait bounds how long Run looks for a post-submit verdict.
+	OutcomeWait time.Duration
 	// Step is an optional observer for audit/test; it receives step names only.
 	Step func(string)
 }
@@ -36,13 +38,20 @@ type pageFields struct {
 	OTP     bool `json:"otp"`
 	Captcha bool `json:"captcha"`
 	Passkey bool `json:"passkey"`
+	Cross   bool `json:"cross"`
+}
+
+// pageOutcome is the post-submit verdict evidence. It carries no text.
+type pageOutcome struct {
+	Error   bool `json:"error"`
+	Session bool `json:"session"`
 }
 
 // Run fills one approved login page.
 //
-// It returns a Result for every ordinary outcome (filled / needs_user /
-// failed with a reason) and an error only when the browser could not be
-// driven. A Result never contains a secret value, URL or page text.
+// It returns a Result for every ordinary outcome (ok / filled / rejected /
+// needs_user / failed with a reason) and an error only when the browser could
+// not be driven. A Result never contains a secret value, URL or page text.
 func Run(ctx context.Context, opt Options) (Result, error) {
 	defer Zero(opt.Password)
 	if opt.OTPWait <= 0 {
@@ -53,6 +62,9 @@ func Run(ctx context.Context, opt Options) (Result, error) {
 	}
 	if opt.FieldWait <= 0 {
 		opt.FieldWait = 2 * time.Second
+	}
+	if opt.OutcomeWait <= 0 {
+		opt.OutcomeWait = 2 * time.Second
 	}
 	if opt.Step == nil {
 		opt.Step = func(string) {}
@@ -93,9 +105,12 @@ func Run(ctx context.Context, opt Options) (Result, error) {
 	}
 	if !fields.Pass {
 		res.Status = StatusNeedsUser
-		if fields.Passkey {
+		switch {
+		case fields.Passkey:
 			res.Reason = ReasonPasskey
-		} else {
+		case fields.Cross:
+			res.Reason = ReasonIframeCrossOrigin
+		default:
 			res.Reason = ReasonNoPassword
 		}
 		return res, nil
@@ -132,8 +147,8 @@ func Run(ctx context.Context, opt Options) (Result, error) {
 	}
 	opt.Step("password")
 
-	samePageOTP := fields.OTP
-	if samePageOTP {
+	enteredOTP := false
+	if fields.OTP {
 		code, ok, err := otpCode(ctx, opt)
 		if err != nil {
 			res.Status, res.Reason = StatusFailed, "otp_failed"
@@ -148,59 +163,156 @@ func Run(ctx context.Context, opt Options) (Result, error) {
 			return res, err
 		}
 		opt.Step("otp")
+		enteredOTP = true
 	}
 
-	if err := callEnter(ctx, client); err != nil {
+	if err := submit(ctx, client); err != nil {
 		res.Status, res.Reason = StatusFailed, "submit_failed"
 		return res, err
 	}
 	opt.Step("submitted")
 	res.Status = StatusFilled
 
-	if samePageOTP || !opt.WaitForOTP {
-		return res, nil
+	if !fields.OTP && opt.WaitForOTP {
+		next, done, entered := secondStepOTP(ctx, client, opt, res)
+		if done {
+			return next, nil
+		}
+		res = next
+		enteredOTP = entered
 	}
+	return waitOutcome(ctx, client, opt, res, origin, enteredOTP), nil
+}
 
+// secondStepOTP waits for a code prompt after the password step and fills it
+// once. done means the attempt already has its final result.
+func secondStepOTP(ctx context.Context, c *cdp, opt Options, res Result) (Result, bool, bool) {
 	deadline := time.Now().Add(opt.OTPWait)
-	for time.Now().Before(deadline) {
-		fields, err = detect(ctx, client)
+	for {
+		fields, err := detect(ctx, c)
 		if err == nil {
 			if fields.Captcha {
 				res.Status, res.Reason = StatusNeedsUser, ReasonCaptcha
-				return res, nil
+				return res, true, false
+			}
+			if fields.Passkey && !fields.Pass {
+				res.Status, res.Reason = StatusNeedsUser, ReasonPasskey
+				return res, true, false
 			}
 			if fields.OTP {
 				code, ok, err := otpCode(ctx, opt)
 				if err != nil {
 					res.Status, res.Reason = StatusFailed, "otp_failed"
-					return res, err
+					return res, true, false
 				}
 				if !ok {
 					res.Status, res.Reason = StatusNeedsUser, ReasonOTPMissing
-					return res, nil
+					return res, true, false
 				}
-				if err := typeInto(ctx, client, "otp", code); err != nil {
+				if err := typeInto(ctx, c, "otp", code); err != nil {
 					res.Status, res.Reason = StatusFailed, "otp_failed"
-					return res, err
+					return res, true, false
 				}
-				if err := callEnter(ctx, client); err != nil {
+				if err := submit(ctx, c); err != nil {
 					res.Status, res.Reason = StatusFailed, "submit_failed"
-					return res, err
+					return res, true, false
 				}
 				opt.Step("otp")
-				res.Status, res.Reason = StatusFilled, ""
-				return res, nil
+				return res, false, true
 			}
 			if !fields.Pass && !fields.User {
 				// The page moved on without asking for a code.
-				return res, nil
+				return res, false, false
+			}
+			if fields.Cross && !fields.Pass {
+				res.Status, res.Reason = StatusNeedsUser, ReasonIframeCrossOrigin
+				return res, true, false
 			}
 		}
+		if time.Now().After(deadline) {
+			return res, false, false
+		}
 		if err := sleep(ctx, 300*time.Millisecond); err != nil {
-			return res, err
+			return res, true, false
 		}
 	}
-	return res, nil
+}
+
+// waitOutcome looks for evidence of a completed or rejected login. The verdict
+// is conservative: "ok" needs a session marker and a URL change, "rejected"
+// needs a visible error alert. Anything else stays "filled" with a reason that
+// says the outcome was not confirmed.
+func waitOutcome(ctx context.Context, c *cdp, opt Options, res Result, before string, otpEntered bool) Result {
+	deadline := time.Now().Add(opt.OutcomeWait)
+	var (
+		fields  pageFields
+		have    bool
+		last    string
+		stable  int
+		verdict = ""
+	)
+	for {
+		f, err := detect(ctx, c)
+		if err == nil {
+			have = true
+			fields = f
+			if fields.Captcha {
+				res.Status, res.Reason = StatusNeedsUser, ReasonCaptcha
+				return res
+			}
+			if fields.Passkey && !fields.Pass {
+				res.Status, res.Reason = StatusNeedsUser, ReasonPasskey
+				return res
+			}
+			obs, oerr := observePage(ctx, c)
+			if oerr == nil {
+				if obs.Error {
+					res.Status, res.Reason = StatusRejected, ReasonLoginError
+					return res
+				}
+				if !fields.Pass && obs.Session {
+					if hrefChanged(ctx, c, before) {
+						res.Status, res.Reason = StatusOK, ""
+						return res
+					}
+					verdict = ReasonUnconfirmed
+				}
+			}
+			if fields.OTP && !otpEntered && opt.OTP == nil {
+				res.Status, res.Reason = StatusNeedsUser, ReasonOTPMissing
+				return res
+			}
+			sig := fmt.Sprintf("%t/%t/%t/%t", fields.Pass, fields.User, fields.OTP, fields.Cross)
+			if sig == last {
+				stable++
+			} else {
+				last, stable = sig, 0
+			}
+			if !fields.Pass && stable >= 4 {
+				break
+			}
+		}
+		if time.Now().After(deadline) {
+			break
+		}
+		if err := sleep(ctx, 250*time.Millisecond); err != nil {
+			return res
+		}
+	}
+	switch {
+	case have && fields.Pass:
+		res.Reason = ReasonStillOnForm
+	case have && fields.OTP && !otpEntered:
+		res.Reason = ReasonOTPMissing
+		res.Status = StatusNeedsUser
+	default:
+		if verdict != "" {
+			res.Reason = verdict
+		} else {
+			res.Reason = ReasonUnconfirmed
+		}
+	}
+	return res
 }
 
 // waitForDocument waits for the page target to hold a real document. Chrome's
@@ -228,7 +340,7 @@ func waitForDocument(ctx context.Context, c *cdp, wait time.Duration) (string, e
 
 // waitForFields gives a single-page app a short window to render its form.
 func waitForFields(ctx context.Context, c *cdp, f pageFields, wait time.Duration) pageFields {
-	if f.Pass || f.Captcha || f.Passkey {
+	if f.Pass || f.Captcha || f.Passkey || f.Cross {
 		return f
 	}
 	deadline := time.Now().Add(wait)
@@ -241,11 +353,26 @@ func waitForFields(ctx context.Context, c *cdp, f pageFields, wait time.Duration
 			continue
 		}
 		f = g
-		if f.Pass || f.Captcha || f.Passkey {
+		if f.Pass || f.Captcha || f.Passkey || f.Cross {
 			return f
 		}
 	}
 	return f
+}
+
+func hrefChanged(ctx context.Context, c *cdp, before string) bool {
+	now, err := callString(ctx, c, exprLocation)
+	if err != nil {
+		return false
+	}
+	return stripFragment(now) != stripFragment(before)
+}
+
+func stripFragment(raw string) string {
+	if i := strings.IndexByte(raw, '#'); i >= 0 {
+		return raw[:i]
+	}
+	return raw
 }
 
 // verifyOrigin applies the exact approved origin when one is configured and
@@ -267,6 +394,18 @@ func detect(ctx context.Context, c *cdp) (pageFields, error) {
 		return pageFields{}, fmt.Errorf("page fields were not understood")
 	}
 	return f, nil
+}
+
+func observePage(ctx context.Context, c *cdp) (pageOutcome, error) {
+	raw, err := callRaw(ctx, c, exprOutcome)
+	if err != nil {
+		return pageOutcome{}, err
+	}
+	var o pageOutcome
+	if err := json.Unmarshal(raw, &o); err != nil {
+		return pageOutcome{}, fmt.Errorf("page outcome was not understood")
+	}
+	return o, nil
 }
 
 func typeInto(ctx context.Context, c *cdp, field, value string) error {
@@ -344,4 +483,15 @@ func callEnter(ctx context.Context, c *cdp) error {
 	cctx, cancel := context.WithTimeout(ctx, cdpCallTimeout)
 	defer cancel()
 	return c.pressEnter(cctx)
+}
+
+// submit uses the form's own submit control first: a key event is routed to the
+// focused top document, so Enter does not reliably submit a form inside a
+// same-origin frame. Enter stays as the fallback for pages without a form.
+func submit(ctx context.Context, c *cdp) error {
+	ok, err := callBool(ctx, c, exprSubmit)
+	if err == nil && ok {
+		return nil
+	}
+	return callEnter(ctx, c)
 }

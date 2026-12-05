@@ -17,9 +17,13 @@ type fakePage struct {
 	mu          sync.Mutex
 	typed       []string
 	enters      int
+	submits     int
+	noSubmit    bool
 	detectCalls int
 	origin      string
 	origins     []string
+	afterOrigin string
+	outcome     map[string]any
 	first       map[string]any
 	afterSubmit map[string]any
 	detects     []map[string]any
@@ -58,7 +62,9 @@ func (f *fakePage) handler(t *testing.T) http.HandlerFunc {
 				case strings.Contains(p.Expression, "KC_LOGIN_LOCATION"):
 					f.mu.Lock()
 					value = f.origin
-					if len(f.origins) > 0 {
+					if f.afterOrigin != "" && (f.enters > 0 || f.submits > 0) {
+						value = f.afterOrigin
+					} else if len(f.origins) > 0 {
 						value = f.origins[0]
 						if len(f.origins) > 1 {
 							f.origins = f.origins[1:]
@@ -68,6 +74,15 @@ func (f *fakePage) handler(t *testing.T) http.HandlerFunc {
 					if value == "" {
 						value = "https://github.com/login"
 					}
+				case strings.Contains(p.Expression, "KC_LOGIN_OUTCOME"):
+					f.mu.Lock()
+					value = f.outcome
+					f.mu.Unlock()
+				case strings.Contains(p.Expression, "KC_LOGIN_SUBMIT"):
+					f.mu.Lock()
+					f.submits++
+					value = !f.noSubmit
+					f.mu.Unlock()
 				case strings.Contains(p.Expression, "KC_LOGIN_DETECT"):
 					f.mu.Lock()
 					f.detectCalls++
@@ -159,14 +174,14 @@ func TestRunFillsPasswordAndSecondStepOTP(t *testing.T) {
 	}
 	page.mu.Lock()
 	typed := append([]string(nil), page.typed...)
-	enters := page.enters
+	submits := page.submits
 	page.mu.Unlock()
 	want := []string{"octocat", "synthetic-password", "123456"}
 	if strings.Join(typed, "|") != strings.Join(want, "|") {
 		t.Fatalf("typed = %v, want %v", typed, want)
 	}
-	if enters != 2 {
-		t.Fatalf("enters = %d, want 2", enters)
+	if submits != 2 {
+		t.Fatalf("submits = %d, want 2", submits)
 	}
 	if otpCalls != 1 {
 		t.Fatalf("otp calls = %d, want 1", otpCalls)
@@ -401,5 +416,178 @@ func TestRunFillsPasswordOnlyForm(t *testing.T) {
 	defer page.mu.Unlock()
 	if strings.Join(page.typed, "|") != "synthetic-password" {
 		t.Fatalf("typed = %v", page.typed)
+	}
+}
+
+func TestRunReportsSignedInAfterSubmit(t *testing.T) {
+	page := &fakePage{
+		origin:      "https://github.com/login",
+		afterOrigin: "https://github.com/dashboard",
+		first:       fields(true, true, false, false, false),
+		afterSubmit: fields(false, false, false, false, false),
+		outcome:     map[string]any{"error": false, "session": true},
+	}
+	url := startFakePage(t, page)
+	res, err := Run(context.Background(), Options{
+		Site:        Site{Host: "github.com", Credential: "demo"},
+		CDPURL:      url,
+		Username:    "octocat",
+		Password:    []byte("synthetic-password"),
+		OutcomeWait: 2 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.Status != StatusOK || res.Reason != "" {
+		t.Fatalf("result = %+v", res)
+	}
+}
+
+func TestRunReportsRejectedOnVisibleError(t *testing.T) {
+	page := &fakePage{
+		origin:      "https://github.com/login",
+		first:       fields(true, true, false, false, false),
+		afterSubmit: fields(true, true, false, false, false),
+		outcome:     map[string]any{"error": true, "session": false},
+	}
+	url := startFakePage(t, page)
+	res, err := Run(context.Background(), Options{
+		Site:     Site{Host: "github.com", Credential: "demo"},
+		CDPURL:   url,
+		Username: "octocat",
+		Password: []byte("synthetic-password"),
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.Status != StatusRejected || res.Reason != ReasonLoginError {
+		t.Fatalf("result = %+v", res)
+	}
+}
+
+func TestRunDoesNotCallSessionMarkerASuccessWithoutURLChange(t *testing.T) {
+	page := &fakePage{
+		origin:      "https://github.com/login",
+		first:       fields(true, true, false, false, false),
+		afterSubmit: fields(false, false, false, false, false),
+		outcome:     map[string]any{"error": false, "session": true},
+	}
+	url := startFakePage(t, page)
+	res, err := Run(context.Background(), Options{
+		Site:        Site{Host: "github.com", Credential: "demo"},
+		CDPURL:      url,
+		Username:    "octocat",
+		Password:    []byte("synthetic-password"),
+		OutcomeWait: time.Second,
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.Status != StatusFilled || res.Reason != ReasonUnconfirmed {
+		t.Fatalf("result = %+v", res)
+	}
+}
+
+func TestRunHandsOffCrossOriginFrame(t *testing.T) {
+	page := &fakePage{
+		first: map[string]any{
+			"user": false, "pass": false, "otp": false,
+			"captcha": false, "passkey": false, "cross": true,
+		},
+	}
+	url := startFakePage(t, page)
+	res, err := Run(context.Background(), Options{
+		Site:      Site{Host: "github.com", Credential: "demo"},
+		CDPURL:    url,
+		Username:  "octocat",
+		Password:  []byte("synthetic-password"),
+		FieldWait: 200 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.Status != StatusNeedsUser || res.Reason != ReasonIframeCrossOrigin {
+		t.Fatalf("result = %+v", res)
+	}
+	page.mu.Lock()
+	defer page.mu.Unlock()
+	if len(page.typed) != 0 {
+		t.Fatalf("typed into a cross-origin handoff: %v", page.typed)
+	}
+}
+
+func TestObserveReportsSessionStates(t *testing.T) {
+	cases := []struct {
+		name string
+		page *fakePage
+		want SessionState
+	}{
+		{"signed out", &fakePage{first: fields(false, true, false, false, false)}, SessionSignedOut},
+		{"mfa prompt", &fakePage{
+			first:       fields(false, false, true, false, false),
+			afterSubmit: fields(false, false, true, false, false),
+		}, SessionMFAPrompt},
+		{"captcha", &fakePage{first: fields(true, true, false, true, false)}, SessionCaptcha},
+		{
+			"signed in",
+			&fakePage{
+				first:   fields(false, false, false, false, false),
+				outcome: map[string]any{"error": false, "session": true},
+			},
+			SessionSignedIn,
+		},
+		{"unknown", &fakePage{first: fields(false, false, false, false, false)}, SessionUnknown},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			url := startFakePage(t, tc.page)
+			got, err := Observe(context.Background(), Options{
+				Site:      Site{Host: "github.com"},
+				CDPURL:    url,
+				FieldWait: 200 * time.Millisecond,
+			})
+			if err != nil {
+				t.Fatalf("Observe: %v", err)
+			}
+			if got.State != tc.want {
+				t.Fatalf("state = %q, want %q", got.State, tc.want)
+			}
+		})
+	}
+}
+
+func TestObserveRejectsForeignOrigin(t *testing.T) {
+	page := &fakePage{
+		origin: "https://github.com.evil.example/login",
+		first:  fields(false, true, false, false, false),
+	}
+	url := startFakePage(t, page)
+	if _, err := Observe(context.Background(), Options{
+		Site:   Site{Host: "github.com", Origin: "https://github.com"},
+		CDPURL: url,
+	}); err == nil {
+		t.Fatal("Observe accepted a foreign origin")
+	}
+}
+
+func TestRunFallsBackToEnterWithoutAForm(t *testing.T) {
+	page := &fakePage{
+		first:       fields(false, true, false, false, false),
+		afterSubmit: fields(false, false, false, false, false),
+		noSubmit:    true,
+	}
+	url := startFakePage(t, page)
+	if _, err := Run(context.Background(), Options{
+		Site:        Site{Host: "github.com", Credential: "demo"},
+		CDPURL:      url,
+		Password:    []byte("synthetic-password"),
+		OutcomeWait: time.Second,
+	}); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	page.mu.Lock()
+	defer page.mu.Unlock()
+	if page.submits != 1 || page.enters != 1 {
+		t.Fatalf("submits = %d enters = %d, want 1/1", page.submits, page.enters)
 	}
 }

@@ -1,14 +1,19 @@
 package login
 
-// Status is the machine-readable result of one fill attempt. It never claims
-// that a login succeeded: "filled" means the credential was typed and the form
-// was submitted.
+// Status is the machine-readable result of one fill attempt. "ok" and
+// "rejected" are post-submit verdicts; "filled" still means only that the
+// credential was typed and the form was submitted.
 type Status string
 
 const (
 	// StatusFilled means the password (and OTP when present) was typed and the
-	// form was submitted. Authentication itself is not verified.
+	// form was submitted, but no verdict could be confirmed.
 	StatusFilled Status = "filled"
+	// StatusOK means the page left the login form, changed URL and showed a
+	// session marker (for example a sign-out control) on the approved origin.
+	StatusOK Status = "ok"
+	// StatusRejected means the page showed a visible authentication error.
+	StatusRejected Status = "rejected"
 	// StatusNeedsApproval means the site is not in the human-approved list.
 	StatusNeedsApproval Status = "needs_approval"
 	// StatusNeedsUser means a human must finish (CAPTCHA, passkey, 2FA push).
@@ -28,6 +33,17 @@ const (
 	ReasonOTPMissing     = "otp_missing"
 	ReasonOriginChanged  = "origin_changed"
 	ReasonOTPUnavailable = "otp_unavailable"
+	// ReasonIframeCrossOrigin means the form may live in a cross-origin frame,
+	// whose contents this version does not inspect.
+	ReasonIframeCrossOrigin = "iframe_cross_origin"
+	// ReasonLoginError means the page displayed an authentication error.
+	ReasonLoginError = "login_error"
+	// ReasonUnconfirmed means the form was submitted but the page showed no
+	// usable verdict (no error, no session marker, or no URL change).
+	ReasonUnconfirmed = "login_unconfirmed"
+	// ReasonStillOnForm means the login form was still present when the
+	// outcome window closed.
+	ReasonStillOnForm = "still_on_form"
 )
 
 // Result is the only thing a caller prints. It carries no secret values.

@@ -50,13 +50,31 @@ kc login --site github.com --cdp 'ws://127.0.0.1:9222/devtools/page/ABC…' --js
 
 에이전트 처리 규칙:
 
-- `filled`: 제출 완료. 로그인 성공 여부는 페이지에서 별도로 확인한다.
+- `ok`: 페이지가 폼을 벗어나고 세션 표시를 보여 로그인 완료를 확인했다.
+- `filled`: 제출은 완료됐지만 verdict가 없다(`login_unconfirmed`/`still_on_form`).
+  성공으로 단정하지 말고 `kc login status`로 확인한다.
+- `rejected`: 페이지가 인증 실패를 표시했다(exit 1). 같은 값으로 재시도하지
+  말고 사용자에게 자격증명을 확인받는다.
 - `needs_user`: 브라우저를 사용자에게 보여주고 이유를 전달한다.
-  `passkey`/`captcha`/`otp_missing`은 자동 우회하지 않는다.
+  `passkey`/`captcha`/`otp_missing`/`iframe_cross_origin`은 자동 우회하지 않는다.
 - `needs_approval`: 사용자에게 `kc login approve …`를 요청한다.
 - `denied`: 정책 변경 없이 재시도하지 않는다.
 
-## 3. 확인과 문제 해결
+## 3. 세션 상태 확인
+
+```bash
+kc login status --site github.com --cdp 'ws://127.0.0.1:9222/devtools/page/ABC…' --json
+```
+
+```json
+{"v":1,"status":"signed_in","site":"github.com"}
+```
+
+`signed_in`/`signed_out`/`mfa_prompt`/`captcha`/`unknown` 중 하나를 보고한다.
+이 명령은 **자격증명을 읽지 않고** 페이지에 입력·클릭·전송을 하지 않는다.
+`filled` 뒤 확인, 로그인 전 상태 점검에 쓴다.
+
+## 4. 확인과 문제 해결
 
 ```bash
 kc login --site github.com --dry-run --json   # 값 읽기·CDP 연결 없음
@@ -70,13 +88,16 @@ kc audit --since 1h                           # 자격증명 읽기 감사
 | `needs_approval` | 사이트 미승인 또는 `auto=false` |
 | `failed` + `origin_mismatch` | 브라우저가 승인된 **정확한** origin이 아님 |
 | `needs_user` + `origin_changed` | 비밀번호 입력 직전에 페이지가 다른 origin으로 이동 |
-| `needs_user` + `no_password` | 로그인 폼이 iframe 안에 있거나 아직 렌더링되지 않음 |
+| `needs_user` + `no_password` | 같은 origin 문서에도 로그인 폼이 없음 |
+| `needs_user` + `iframe_cross_origin` | 로그인 폼이 cross-origin iframe 안에 있음(사람이 처리) |
 | `failed` + `cdp_unreachable` | `--cdp`가 loopback 페이지 대상이 아님 |
 | `needs_user` + `no_username` | `--username` 또는 `kind=login` 메타데이터 필요 |
 | `needs_user` + `otp_missing` | OTP seed 항목이 없음 (`--otp`로 지정) |
-| `filled`인데 로그인 안 됨 | 사이트 검증·리다이렉트·2단계 정책 차이 |
+| `filled` + `login_unconfirmed` | 제출 후 세션 표시·URL 변경 근거를 못 찾음 → `kc login status`로 확인 |
+| `filled` + `still_on_form` | 제출 후에도 비밀번호 필드가 보임(검증 실패·JS 지연) |
+| `rejected` | 페이지가 인증 실패를 표시 → 자격증명 수정 후 재시도 |
 
-## 4. 하지 않는 것
+## 5. 하지 않는 것
 
 - Apple Passwords 직접 읽기: macOS의 Data Protection keychain과 서명
   entitlement, Safari 자동화 창 격리 때문에 불가능하다. CSV 왕복을 쓴다.

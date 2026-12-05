@@ -1,5 +1,29 @@
 # HANDOFF — keycli (`kc`)
 
+## 2026-12-05 — 에이전트 브라우저 로그인 P2 (결과 판정·세션 상태·iframe)
+
+P1(#108) 후속. `kc login`이 제출 후 verdict를 판정하고, `kc login status`가
+자격증명 읽기 없이 세션 상태를 보고한다. 같은 origin iframe 폼을 지원한다.
+
+- 결과 판정: `ok`(세션 표시+URL 변경), `rejected`(보이는 오류 alert, exit 1),
+  그 외 `filled`+`reason`(`login_unconfirmed`/`still_on_form`).
+  `--outcome-wait`(기본 2초). 오류 문구는 브라우저 안에서만 불리언으로 평가하고
+  출력·로그에 남기지 않는다.
+- `kc login status --site --cdp [--json]`:
+  `signed_in|signed_out|mfa_prompt|captcha|unknown`. 입력·클릭·전송 없음,
+  자격증명 접근 없음. 감사는 `login.status` 이벤트.
+- iframe: top + same-origin frame(깊이 3)에서 필드 탐색. cross-origin iframe은
+  검사하지 않고 `needs_user:iframe_cross_origin`으로 인계. 제출은 폼 submit
+  컨트롤 클릭 → `requestSubmit` → `Enter` 순(Enter만 쓰면 iframe 폼 제출이
+  top 문서로 라우팅되는 것을 실제 Chrome에서 확인했다).
+- 검증: `go test -tags=kc_testhooks ./internal/login ./internal/cli` **PASS**,
+  `verify.sh --suite docs`·`policy` **PASS**, headless Chrome 158 + 로컬 합성
+  서버(same-origin iframe 로그인 → 303 → sign-out 링크)에서 `kc login` **`ok`**,
+  서버 POST 수신, `login status` **`signed_in`**, `~/.kc/login.log`에 값 0건.
+  실제 provider 사이트 로그인은 **NOT VERIFIED**.
+- 계약·가이드: [agent-login-v1.md](docs/contracts/agent-login-v1.md),
+  [agent-login.md](docs/guides/agent-login.md), [cli.md](docs/contracts/cli.md).
+
 ## 2026-12-05 — 에이전트 브라우저 로그인 P1 (Chrome CDP)
 
 사용자 결정(2026-12-05): **Chrome CDP 먼저**, **사이트별 최초 1회 사람 승인 +
