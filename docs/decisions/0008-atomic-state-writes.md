@@ -14,11 +14,12 @@ date: 2026-12-05
 
 1. `internal/statefile`에 `WriteAtomic`(temp → chmod → fsync → rename → best-effort 디렉터리 fsync)과 `WithLock`(sidecar `path+".lock"`에 `flock`)을 둔다.
 2. `config.Save`, `passkey.Save`, `otpstate.Save`는 이 헬퍼를 사용한다.
-3. 잠금은 **쓰기 구간**을 직렬화한다. 호출자가 더 일찍 읽은 내용을 기준으로 전체 문서를 다시 쓰는 경우, 잠금만으로 lost update가 사라지지는 않는다. 이 한계는 `config.Save` 주석과 이 ADR에 명시한다.
+3. 잠금은 **쓰기 구간**을 직렬화한다. 승인처럼 읽고-수정-쓰는 명령은 `config.Update(home, fn)`을 쓴다. `Update`는 잠금 안에서 현재 파일을 다시 읽고 `fn`을 적용한 뒤 원자적으로 쓴다. 잠금 밖에서 미리 읽은 값으로 전체 문서를 덮어쓰는 `config.Save`는 호출자가 merge를 보장할 때만 쓴다.
 4. 디렉터리 fsync가 플랫폼·파일시스템에서 지원되지 않으면(`EINVAL`, `ENOTSUP`) 무시한다. rename 자체는 이미 원자적이다.
 
 ## 결과
 
 - 크래시·동시 쓰기에서도 상태 파일은 이전 문서 또는 새 문서 중 하나로 남는다.
-- config를 읽고-수정-쓰는 명령은 여전히 짧은 구간에서 서로의 변경을 덮어쓸 수 있다. 섹션 단위 merge나 `Update(fn)` API는 후속 작업이다.
+- `link`, `login`, `passkey`, `setup-git`의 config 변경은 `Update`를 거치므로 서로 다른 항목을 동시에 승인해도 한쪽이 사라지지 않는다.
+- 서로 같은 키를 동시에 바꾸는 경우에는 마지막 쓰기가 이긴다. 이는 사용자 의도 충돌이므로 merge 대상이 아니다.
 - 새 상태 파일은 같은 헬퍼를 재사용할 수 있다.

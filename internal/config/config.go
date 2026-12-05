@@ -160,16 +160,23 @@ func ConfigPath(home string) string {
 // Load reads config from path or returns defaults.
 func Load(home string) (Config, string, error) {
 	path := ConfigPath(home)
+	c, err := loadPath(path, home)
+	return c, path, err
+}
+
+// loadPath reads one explicit config path. It never takes the write lock:
+// callers that read-modify-write must use Update.
+func loadPath(path, home string) (Config, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return Default(home), path, nil
+			return Default(home), nil
 		}
-		return Config{}, path, err
+		return Config{}, err
 	}
 	var c Config
 	if _, err := toml.Decode(string(data), &c); err != nil {
-		return Config{}, path, err
+		return Config{}, err
 	}
 	if len(c.Order) == 0 {
 		def := Default(home)
@@ -227,7 +234,7 @@ func Load(home string) (Config, string, error) {
 			c.Backend[name] = spec
 		}
 	}
-	return c, path, nil
+	return c, nil
 }
 
 // Save writes config to path (0600).
@@ -235,17 +242,48 @@ func Load(home string) (Config, string, error) {
 // config.toml is a human-owned trust input: a partial write can remove
 // approvals or change which commands are executable. The write therefore goes
 // through the atomic temp+fsync+rename path and takes the same sidecar lock
-// used by other state writers. Save still rewrites the caller's whole document;
-// callers that read-modify-write should keep their read and Save close
-// together, because the lock covers the write, not the caller's earlier read.
+// used by other state writers. Save rewrites the caller's whole document;
+// callers that need to merge with the current file must use Update.
 func Save(path string, c Config) error {
+	return statefile.WithLock(path, func() error {
+		return saveUnlocked(path, c)
+	})
+}
+
+// Update loads the current config under the write lock, applies fn and writes
+// the result atomically. Concurrent approvals of different sites therefore
+// merge instead of overwriting each other's read-modify-write result.
+//
+// fn runs while the lock is held and must not call Load/Save/Update again.
+func Update(home string, fn func(*Config) error) (Config, error) {
+	path := ConfigPath(home)
+	var out Config
+	err := statefile.WithLock(path, func() error {
+		c, err := loadPath(path, home)
+		if err != nil {
+			return err
+		}
+		if err := fn(&c); err != nil {
+			return err
+		}
+		if err := saveUnlocked(path, c); err != nil {
+			return err
+		}
+		out = c
+		return nil
+	})
+	if err != nil {
+		return Config{}, err
+	}
+	return out, nil
+}
+
+func saveUnlocked(path string, c Config) error {
 	var buf strings.Builder
 	if err := toml.NewEncoder(&buf).Encode(c); err != nil {
 		return err
 	}
-	return statefile.WithLock(path, func() error {
-		return statefile.WriteAtomicString(path, buf.String(), 0o600)
-	})
+	return statefile.WriteAtomicString(path, buf.String(), 0o600)
 }
 
 // EnsureLinkBackend adds the link backend to order when links exist.

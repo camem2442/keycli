@@ -14,6 +14,7 @@ import (
 	"github.com/camem2442/keycli/internal/app"
 	"github.com/camem2442/keycli/internal/backend"
 	"github.com/camem2442/keycli/internal/cdp"
+	"github.com/camem2442/keycli/internal/config"
 	"github.com/camem2442/keycli/internal/interactive"
 	"github.com/camem2442/keycli/internal/kcerrors"
 	"github.com/camem2442/keycli/internal/passkey"
@@ -50,31 +51,37 @@ func newPasskeyApproveCmd(a *app.App) *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("%v: %w", err, kcerrors.ErrUsage)
 			}
-			existing, exists := a.Config.Passkey[host]
-			if exists && !force {
-				return fmt.Errorf("%s is already approved; pass --force to change the approved origin: %w", host, kcerrors.ErrUsage)
-			}
-			if !cmd.Flags().Changed("origin") && exists && existing.Origin != "" {
-				origin = existing.Origin
-			}
 			if !yes && !interactive.IsTerminal(os.Stdin) {
 				return fmt.Errorf("approval must be run by the user in a terminal (or pass --yes explicitly): %w", kcerrors.ErrUsage)
 			}
-			auto := true
-			if exists && existing.Auto != nil {
-				auto = existing.AutoEnabled()
-			}
-			if cmd.Flags().Changed("no-auto") {
-				auto = !noAuto
-			}
-			if exists && !cmd.Flags().Changed("username") {
-				username = existing.UserName
-			}
-			entry, err := passkey.SetApproval(&a.Config, host, origin, username, &auto, allowHTTP)
-			if err != nil {
-				return fmt.Errorf("%v: %w", err, kcerrors.ErrUsage)
-			}
-			if err := a.SaveConfig(); err != nil {
+			var entry config.PasskeySite
+			if err := a.UpdateConfig(func(c *config.Config) error {
+				existing, exists := c.Passkey[host]
+				if exists && !force {
+					return fmt.Errorf("%s is already approved; pass --force to change the approved origin: %w", host, kcerrors.ErrUsage)
+				}
+				useOrigin := origin
+				if !cmd.Flags().Changed("origin") && exists && existing.Origin != "" {
+					useOrigin = existing.Origin
+				}
+				useName := username
+				if exists && !cmd.Flags().Changed("username") {
+					useName = existing.UserName
+				}
+				auto := true
+				if exists && existing.Auto != nil {
+					auto = existing.AutoEnabled()
+				}
+				if cmd.Flags().Changed("no-auto") {
+					auto = !noAuto
+				}
+				var err error
+				entry, err = passkey.SetApproval(c, host, useOrigin, useName, &auto, allowHTTP)
+				if err != nil {
+					return fmt.Errorf("%v: %w", err, kcerrors.ErrUsage)
+				}
+				return nil
+			}); err != nil {
 				return err
 			}
 			_ = passkey.AppendEvent(a.Home, passkey.Event{
@@ -108,10 +115,12 @@ func newPasskeyRevokeCmd(a *app.App) *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("%v: %w", err, kcerrors.ErrUsage)
 			}
-			if !passkey.Revoke(&a.Config, host) {
-				return fmt.Errorf("%s is not approved: %w", host, kcerrors.ErrNotFound)
-			}
-			if err := a.SaveConfig(); err != nil {
+			if err := a.UpdateConfig(func(c *config.Config) error {
+				if !passkey.Revoke(c, host) {
+					return fmt.Errorf("%s is not approved: %w", host, kcerrors.ErrNotFound)
+				}
+				return nil
+			}); err != nil {
 				return err
 			}
 			_ = passkey.AppendEvent(a.Home, passkey.Event{
