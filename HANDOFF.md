@@ -26,13 +26,30 @@
 - **#132** `fix(logs)`: `internal/logfile`로 login/passkey/audit 로그를
   5MiB에서 `.1`로 회전. `networkSkip` 인라인, `plugin list`에 `Interactive`
   표시, doctor/interactive 테스트 추가.
-- 검증: `go test -tags=kc_testhooks ./...`, `./verify.sh --suite docs`,
-  `GOOS=linux GOARCH=arm64 go build ./...`.
-- **남음**: F4의 나머지 명령 그룹(비밀·MCP·플러그인) 분리, config 섹션
-  merge, `Resolver.FileStore()` 구체 타입 제거, `interactive`·`login`
-  스크립트의 장기 커버리지.
-- **NOT VERIFIED**: 실제 provider(GitHub 등) 로그인, Linux CI 전체 suite,
-  Safari/iPhone, Credential Provider.
+- **#134** `fix(config)`: `config.Update`가 쓰기 잠금 안에서 현재 파일을 다시
+  읽고 merge한다. 동시 승인이 서로를 덮어쓰지 않는다.
+- **#135** `refactor(resolve)`: `backend.TransferStore`로 `FileStore()`의 구체
+  타입을 제거하고, `middleware`가 `config.CanonicalName`을 재사용한다.
+- **#136** `fix(config)`: `config.ErrNoChange`로 무변경 `setup-git` 재실행이
+  사용자 TOML(주석·미모델 필드)을 다시 쓰지 않는다.
+- **#137** `fix(logfile)`: 회전을 단일 `os.Rename`으로 바꿔 실패 시 현재 로그와
+  이전 아카이브를 모두 보존한다.
+- **#138** `test(cli)`: 실제 `newRoot` 조립에서 rotation이 secret store를 열지
+  않는 회귀를 고정한다.
+- **#139** `ci(verify)`: required `verify`가 기존 isolated-source 게이트의
+  docs/policy/unit 범위와 macOS cross-vet, Linux ARM64 빌드를 모두 실행한다.
+  `rg` 없는 runner를 위한 grep fallback 포함.
+- **#140** `refactor(cli)`: plugin/MCP 명령을 `plugincmd`/`mcpcmd`로 분리.
+- **#141** `refactor(cli)`: `get/set/ls/rm/cp/exec`를 `secretcmd`로 분리하고
+  `readCtx`·클립보드·OTP 파생을 `cliutil`/`cliputil`/`otputil`로 옮겼다.
+- 검증: `go test -tags=kc_testhooks ./...`, `./verify.sh --suite
+  unit|docs|policy`, `GOOS=darwin` vet, `GOOS=linux GOARCH=arm64 go build ./...`.
+  PR #130~#141과 `main` push의 required `verify`가 모두 green.
+- **남음 (감사 P3)**: `interactive`·`login` 스크립트의 장기 커버리지,
+  `.1` 하나를 넘는 로그 보존 정책이 필요해질 때의 회전 확장. F1~F12의 코드
+  항목은 모두 반영됐다.
+- **NOT VERIFIED**: 실제 provider(GitHub 등) 브라우저 로그인, Safari/iPhone,
+  Credential Provider, macOS 실기기 수용은 이번 변경 범위가 아니다.
 
 ## 2026-12-05 — 패스키 P1 + 2FA P2, 실제 Chrome 검증
 
