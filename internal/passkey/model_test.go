@@ -82,12 +82,20 @@ func TestCredentialStringIsRedacted(t *testing.T) {
 }
 
 func TestCredentialIDEncodings(t *testing.T) {
-	raw := []byte("credential bytes")
+	// 0xfb 0xff 0xbf produce '+' and '/' in standard Base64, so the std/url
+	// alphabets really differ here.
+	raw := []byte{0xfb, 0xff, 0xbf, 0x01}
 	variants := []string{
 		base64.RawURLEncoding.EncodeToString(raw),
 		base64.URLEncoding.EncodeToString(raw),
 		base64.StdEncoding.EncodeToString(raw), // Chrome's CDP spelling
 		base64.RawStdEncoding.EncodeToString(raw),
+	}
+	if !strings.Contains(variants[2], "+") || !strings.Contains(variants[2], "/") {
+		t.Fatalf("test bytes do not exercise the standard alphabet: %q", variants[2])
+	}
+	if !strings.Contains(variants[0], "-") || !strings.Contains(variants[0], "_") {
+		t.Fatalf("test bytes do not exercise the URL alphabet: %q", variants[0])
 	}
 	for _, v := range variants {
 		id, err := canonicalCredentialID(v)
@@ -105,8 +113,10 @@ func TestCredentialIDEncodings(t *testing.T) {
 			t.Fatalf("browser encoding = %q, want standard padded %q", out, variants[2])
 		}
 	}
-	if _, err := canonicalCredentialID("!!!"); err == nil {
-		t.Fatal("invalid credential id accepted")
+	for _, bad := range []string{"", "!!!", "AB", "AA\n", " AA"} {
+		if _, err := canonicalCredentialID(bad); err == nil {
+			t.Fatalf("invalid credential id %q accepted", bad)
+		}
 	}
 	c := Credential{
 		RPID:          "github.com",

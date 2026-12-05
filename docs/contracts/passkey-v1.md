@@ -89,9 +89,11 @@ CDP가 붙어 있는 동안만 유효하며, 브라우저 재시작 뒤에는 `a
  "created_at":"…","last_used_at":"…","suspect":false}]}
 ```
 
-`credential_id`는 메타데이터에 **unpadded base64url**로 저장한다. Chrome CDP는
-표준 Base64(padding 포함)로 주고받으므로 경계에서 변환한다. 어느 표기로
-들어와도 같은 credential로 취급한다.
+`credential_id`는 메타데이터에 **unpadded base64url**로 저장한다. Chrome 158의
+CDP `WebAuthn`은 표준 Base64(padding 포함)로 주고받으므로 경계에서 변환한다.
+`Load`와 `Upsert`가 기존 파일의 표기를 정규화하므로 identity 비교(`Find`,
+`Upsert`, signCount 대조)도 같은 값을 본다. 공백이 섞인 값과 비정규 Base64는
+거부한다.
 
 `sign_count`가 `-1`이면 인증자가 카운터를 제공하지 않는 것이며, 매 assertion이
 0을 보고한다(CDP `Credential.signCount` 계약). 이 경우 로그인 성공 판정은

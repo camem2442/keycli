@@ -156,3 +156,32 @@ func TestFindPrefersUsableMatchForTheSameUser(t *testing.T) {
 		t.Fatalf("suspect twin won over the usable credential: %+v ok=%v", got, ok)
 	}
 }
+
+func TestLoadCanonicalizesLegacyCredentialIDs(t *testing.T) {
+	home := t.TempDir()
+	raw := []byte{0xfb, 0xff, 0xbf, 0x01}
+	std := base64.StdEncoding.EncodeToString(raw) // what an older build stored
+	canonical := base64.RawURLEncoding.EncodeToString(raw)
+	legacy := cred("legacy", "octocat")
+	legacy.CredentialID = std
+	name, err := SecretName("github.com", legacy.CredentialID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy.Secret = name
+	if err := Save(home, File{V: FileVersion, Credentials: []Credential{legacy}}); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := Load(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := loaded.Credentials[0].CredentialID; got != canonical {
+		t.Fatalf("credential id = %q, want canonical %q", got, canonical)
+	}
+	// The canonical spelling must replace the legacy row, not append a twin.
+	loaded.Upsert(loaded.Credentials[0])
+	if len(loaded.Credentials) != 1 {
+		t.Fatalf("upsert appended a duplicate: %d rows", len(loaded.Credentials))
+	}
+}

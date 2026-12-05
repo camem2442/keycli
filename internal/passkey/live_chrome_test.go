@@ -151,8 +151,8 @@ func TestLiveChromePasskey(t *testing.T) {
 	if err != nil || res.Status != StatusRegistered {
 		t.Fatalf("register: status=%s reason=%s err=%v", res.Status, res.Reason, err)
 	}
-	if state, err := client.EvalString(ctx, "window.__result || ''"); err == nil && state != "registered" {
-		t.Logf("page result after register: %q", state)
+	if err := waitForPageResult(ctx, client, "registered", 5*time.Second); err != nil {
+		t.Fatal(err)
 	}
 	if n := len(LoadHome(t, home).Credentials); n != 1 {
 		t.Fatalf("stored credentials = %d", n)
@@ -170,12 +170,8 @@ func TestLiveChromePasskey(t *testing.T) {
 	if err != nil || res.Status != StatusAsserted {
 		t.Fatalf("login: status=%s reason=%s err=%v", res.Status, res.Reason, err)
 	}
-	state, err := client.EvalString(ctx, "window.__result || ''")
-	if err != nil {
+	if err := waitForPageResult(ctx, client, "asserted", 5*time.Second); err != nil {
 		t.Fatal(err)
-	}
-	if state != "asserted" {
-		t.Fatalf("page did not complete the assertion: %q", state)
 	}
 }
 
@@ -216,6 +212,22 @@ func waitForPageTarget(port, origin string, timeout time.Duration) (string, erro
 		time.Sleep(100 * time.Millisecond)
 	}
 	return "", fmt.Errorf("no page target for %s", origin)
+}
+
+func waitForPageResult(ctx context.Context, client *cdp.Client, want string, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	var last string
+	for time.Now().Before(deadline) {
+		got, err := client.EvalString(ctx, "window.__result || ''")
+		if err == nil {
+			last = got
+			if got == want {
+				return nil
+			}
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return fmt.Errorf("page result = %q, want %q", last, want)
 }
 
 func waitForPageMode(ctx context.Context, client *cdp.Client, mode string, timeout time.Duration) error {

@@ -44,6 +44,12 @@ func Load(home string) (File, error) {
 		if err := c.Validate(); err != nil {
 			return File{}, fmt.Errorf("passkey: entry %d: %w", i, err)
 		}
+		// Metadata written by an older build or another tool may spell the id
+		// as standard Base64. Normalise on load so every identity comparison
+		// (Find, Upsert, signCount matching) sees one spelling.
+		if id, err := canonicalCredentialID(c.CredentialID); err == nil {
+			f.Credentials[i].CredentialID = id
+		}
 	}
 	return f, nil
 }
@@ -162,6 +168,9 @@ func (f File) CountUsable(rpID string) int {
 
 // Upsert replaces the credential with the same ID, or appends a new one.
 func (f *File) Upsert(c Credential) {
+	if id, err := canonicalCredentialID(c.CredentialID); err == nil {
+		c.CredentialID = id
+	}
 	for i := range f.Credentials {
 		if f.Credentials[i].CredentialID == c.CredentialID && f.Credentials[i].RPID == c.RPID {
 			f.Credentials[i] = c

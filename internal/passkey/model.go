@@ -130,9 +130,14 @@ func decodeCredentialID(value string) ([]byte, error) {
 	if value == "" {
 		return nil, errors.New("passkey: empty credential id")
 	}
+	if strings.ContainsAny(value, " \t\r\n") {
+		// Whitespace is not a spelling difference; normalising it would let two
+		// different strings claim the same credential.
+		return nil, errors.New("passkey: credential id contains whitespace")
+	}
 	for _, enc := range []*base64.Encoding{
-		base64.RawURLEncoding, base64.URLEncoding,
-		base64.StdEncoding, base64.RawStdEncoding,
+		base64.RawURLEncoding.Strict(), base64.URLEncoding.Strict(),
+		base64.StdEncoding.Strict(), base64.RawStdEncoding.Strict(),
 	} {
 		if raw, err := enc.DecodeString(value); err == nil && len(raw) > 0 {
 			return raw, nil
