@@ -16,6 +16,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"nhooyr.io/websocket"
 
@@ -230,8 +231,44 @@ func TestRegisterStoresKeyAndMetadata(t *testing.T) {
 	if got.PublicKeyCOSE != cose {
 		t.Fatal("stored COSE key does not match the private key")
 	}
-	if string(secrets.values[got.Secret]) != string(key) {
+	stored := secrets.values[got.Secret]
+	if !utf8.Valid(stored) {
+		t.Fatal("stored secret is not valid UTF-8; the file backend would corrupt it")
+	}
+	storedKey, err := DecodePrivateKey(string(stored))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(storedKey) != string(key) {
 		t.Fatal("stored secret is not the private key")
+	}
+}
+
+func TestPrivateKeyEncodingSurvivesTextBackend(t *testing.T) {
+	key, _ := genKey(t)
+	encoded := EncodePrivateKey(key)
+	if strings.Contains(encoded, "\xef\xbf\xbd") {
+		t.Fatal("encoded key contains replacement characters")
+	}
+	// The file backend stores the value as a JSON string. Passing raw DER
+	// through that path replaced invalid UTF-8 bytes and made the key
+	// undecodable; base64 must round-trip unchanged.
+	blob, err := json.Marshal(map[string]string{"value": encoded})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back struct {
+		Value string `json:"value"`
+	}
+	if err := json.Unmarshal(blob, &back); err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := DecodePrivateKey(back.Value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(decoded) != string(key) {
+		t.Fatal("private key changed across a JSON string round-trip")
 	}
 }
 
@@ -282,7 +319,7 @@ func TestLoginAssertsAndAdvancesSignCount(t *testing.T) {
 	}
 	client, done := dialFake(t, f)
 	defer done()
-	secrets := &memSecrets{values: map[string][]byte{name: key}}
+	secrets := &memSecrets{values: map[string][]byte{name: []byte(EncodePrivateKey(key))}}
 
 	res, err := Login(context.Background(), client, Options{Site: "github.com"}, Deps{
 		Home:      home,
@@ -351,7 +388,7 @@ func TestLoginMatchesCredentialStoredInStandardBase64(t *testing.T) {
 	}
 	client, done := dialFake(t, f)
 	defer done()
-	secrets := &memSecrets{values: map[string][]byte{name: key}}
+	secrets := &memSecrets{values: map[string][]byte{name: []byte(EncodePrivateKey(key))}}
 
 	res, err := Login(context.Background(), client, Options{Site: "github.com"}, Deps{
 		Home:      home,
@@ -405,7 +442,7 @@ func TestLoginDoesNotReadKeyWhenOriginMismatches(t *testing.T) {
 	f := &fakeBrowser{origin: "https://evil.test", href: "https://evil.test"}
 	client, done := dialFake(t, f)
 	defer done()
-	secrets := &memSecrets{values: map[string][]byte{name: key}}
+	secrets := &memSecrets{values: map[string][]byte{name: []byte(EncodePrivateKey(key))}}
 	origin, err := BrowserOrigin(context.Background(), client)
 	if err != nil {
 		t.Fatal(err)
@@ -521,7 +558,7 @@ func TestLoginAcceptsAuthenticatorWithoutCounter(t *testing.T) {
 	}
 	client, done := dialFake(t, f)
 	defer done()
-	secrets := &memSecrets{values: map[string][]byte{name: key}}
+	secrets := &memSecrets{values: map[string][]byte{name: []byte(EncodePrivateKey(key))}}
 	res, err := Login(context.Background(), client, Options{Site: "github.com"}, Deps{
 		Home:      home,
 		Secrets:   secrets,
@@ -604,7 +641,7 @@ func TestLoginRechecksOriginBeforeReadingKey(t *testing.T) {
 	f := &fakeBrowser{origin: "https://evil.test", href: "https://evil.test"}
 	client, done := dialFake(t, f)
 	defer done()
-	secrets := &memSecrets{values: map[string][]byte{name: key}}
+	secrets := &memSecrets{values: map[string][]byte{name: []byte(EncodePrivateKey(key))}}
 	res, err := Login(context.Background(), client, Options{Site: "github.com"}, Deps{
 		Home:      home,
 		Secrets:   secrets,
@@ -675,7 +712,7 @@ func TestLoginRequiresCounterIncrement(t *testing.T) {
 	}
 	client, done := dialFake(t, f)
 	defer done()
-	secrets := &memSecrets{values: map[string][]byte{name: key}}
+	secrets := &memSecrets{values: map[string][]byte{name: []byte(EncodePrivateKey(key))}}
 	res, err := Login(context.Background(), client, Options{Site: "github.com"}, Deps{
 		Home:      home,
 		Secrets:   secrets,
@@ -711,7 +748,7 @@ func TestLoginDetectsSignCountRegressionAndMarksSuspect(t *testing.T) {
 	}
 	client, done := dialFake(t, f)
 	defer done()
-	secrets := &memSecrets{values: map[string][]byte{name: key}}
+	secrets := &memSecrets{values: map[string][]byte{name: []byte(EncodePrivateKey(key))}}
 	res, err := Login(context.Background(), client, Options{Site: "github.com"}, Deps{
 		Home:      home,
 		Secrets:   secrets,
@@ -798,7 +835,7 @@ func TestLoginPrefersUsableCredentialOverSuspect(t *testing.T) {
 	}
 	client, done := dialFake(t, f)
 	defer done()
-	secrets := &memSecrets{values: map[string][]byte{validName: key}}
+	secrets := &memSecrets{values: map[string][]byte{validName: []byte(EncodePrivateKey(key))}}
 	res, err := Login(context.Background(), client, Options{Site: "github.com"}, Deps{
 		Home:      home,
 		Secrets:   secrets,

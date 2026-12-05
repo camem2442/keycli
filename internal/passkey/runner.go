@@ -147,7 +147,7 @@ func Register(ctx context.Context, client *cdp.Client, opt Options, deps Deps) (
 	if err := deps.verifyOrigin(ctx, client); err != nil {
 		return authorizeFailure(res, err), err
 	}
-	if err := deps.Secrets.Set(ctx, name, key); err != nil {
+	if err := deps.Secrets.Set(ctx, name, []byte(EncodePrivateKey(key))); err != nil {
 		return failed(res, "secret_store_failed"), err
 	}
 	cred := NewCredential(opt.Site, remote.CredentialID, remote.UserHandle, firstNonEmpty(remote.UserName, opt.UserName), cose, name, deps.now())
@@ -192,9 +192,13 @@ func Login(ctx context.Context, client *cdp.Client, opt Options, deps Deps) (Res
 	if err := deps.verifyOrigin(ctx, client); err != nil {
 		return authorizeFailure(res, err), err
 	}
-	key, err := deps.Secrets.Get(ctx, cred.Secret)
+	stored, err := deps.Secrets.Get(ctx, cred.Secret)
 	if err != nil {
 		return failed(res, "secret_unavailable"), err
+	}
+	key, err := DecodePrivateKey(string(stored))
+	if err != nil {
+		return failed(res, "private_key_invalid"), err
 	}
 	cose, err := publicKeyCOSE(key)
 	if err != nil {

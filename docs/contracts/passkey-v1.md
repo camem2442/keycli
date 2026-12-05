@@ -32,6 +32,9 @@ scope: passkey approval, storage and browser sequence; no real-provider acceptan
 메타데이터는 `~/.kc/passkeys.json`(0600)에 있고 개인키는 secret backend에 있다.
 파일을 읽을 수 있다는 사실만으로 키 참조를 신뢰하지 않는다.
 
+- 개인키는 PKCS#8 DER을 **base64 텍스트**로 저장한다. 파일 backend가 값을
+  JSON 문자열로 보관하므로 DER을 그대로 넣으면 유효하지 않은 UTF-8 바이트가
+  U+FFFD로 바뀌어 키가 손상된다. base64는 모든 backend에서 손실 없이 왕복한다.
 - secret 이름은 `passkey-<rp>-<rp해시8>-<cred해시8>` 형식으로 유도하며,
   `SecretName(rp_id, credential_id)` 값과 **정확히** 일치해야 한다. 다르면
   로드 단계에서 거부한다(다른 credential·일반 비밀 참조 차단). 정규화가
