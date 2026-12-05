@@ -188,17 +188,37 @@ const (
     return false;
   }
   // Many login pages have no <form>; a visible button runs the page's own
-  // handler. Stay in the password field's document and require login intent
-  // so a navigation link is not clicked by accident.
-  let nodes = [];
-  try {
-    nodes = Array.prototype.slice.call(el.ownerDocument.querySelectorAll('button, input[type="submit"], input[type="image"], [role="button"]'));
-  } catch (e) { nodes = []; }
-  const button = nodes.find(function (b) {
-    return b !== el && isVisible(b) && !b.disabled && intent(b);
-  });
-  if (button) {
-    try { button.click(); return true; } catch (e) {}
+  // handler. Walk up from the password field and use the nearest container
+  // that holds a matching button, so a page-level SSO or cookie-banner
+  // "Continue" is not clicked. Only exact submit labels count here.
+  const strictIntent = function (b) {
+    const text = [b.innerText, b.value, b.getAttribute('aria-label')].join(' ').replace(/\s+/g, ' ').trim().toLowerCase();
+    if (/with\s+(google|apple|microsoft|github|facebook|sso|saml)|passkey|security key|biometric/.test(text)) return false;
+    return /^(submit|sign in|log in|login|continue|next|verify|확인|로그인|계속|다음)(\s*(→|»|>))?$/.test(text);
+  };
+  const usableButton = function (b) {
+    if (b === el || !isVisible(b) || b.disabled) return false;
+    if (b.getAttribute('aria-disabled') === 'true' || b.inert) return false;
+    return strictIntent(b);
+  };
+  let container = el.parentElement;
+  if (container) {
+    const body = el.ownerDocument.body;
+    while (container && container !== body) {
+      let nodes = [];
+      try {
+        nodes = Array.prototype.slice.call(container.querySelectorAll('button, input[type="submit"], input[type="image"], [role="button"]'));
+      } catch (e) { nodes = []; }
+      const matches = nodes.filter(usableButton);
+      if (matches.length > 0) {
+        const after = matches.find(function (b) {
+          try { return (el.compareDocumentPosition(b) & 4) !== 0; } catch (e) { return false; }
+        });
+        const target = after || matches[0];
+        try { target.click(); return true; } catch (e) {}
+      }
+      container = container.parentElement;
+    }
   }
   return false;
 })()`

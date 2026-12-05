@@ -118,10 +118,10 @@ console.log(JSON.stringify({ cross: crossFrame(), docs: DOCS.length }));
 	}
 }
 
-// TestSubmitClicksButtonWithoutForm covers pages that render no <form> and
-// wire a button to their own handler. The submit script used to give up and
-// fall back to Enter, which such a page ignores.
-func TestSubmitClicksButtonWithoutForm(t *testing.T) {
+// runSubmitScript executes exprSubmit in node against a stub page and
+// returns the result and the label of the button that was clicked.
+func runSubmitScript(t *testing.T, harness string) (bool, string) {
+	t.Helper()
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Skip("node is not installed")
@@ -130,42 +130,10 @@ func TestSubmitClicksButtonWithoutForm(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	harness := `globalThis.location = {href: 'https://example.test/login'};
-const style = () => ({display: 'block', visibility: 'visible', opacity: '1'});
-const rect = () => ({width: 20, height: 10});
-let clicked = '';
-const makeButton = (label) => ({
-  innerText: label, value: '', disabled: false,
-  getBoundingClientRect: rect,
-  getAttribute: () => '',
-  click: () => { clicked = label; },
-});
-const nav = makeButton('Home');
-const submit = makeButton('Submit');
-const password = {
-  form: null,
-  disabled: false,
-  readOnly: false,
-  closest: () => null,
-  getBoundingClientRect: rect,
-  getAttribute: () => null,
-};
-const doc = {
-  defaultView: { getComputedStyle: style },
-  querySelectorAll: (sel) => String(sel).includes('button') ? [nav, submit] : [],
-  querySelector: (sel) => String(sel).includes('password') ? password : null,
-};
-password.ownerDocument = doc;
-nav.ownerDocument = doc;
-submit.ownerDocument = doc;
-globalThis.document = doc;
-` + jsFrames + `
-const ok = eval(` + string(quoted) + `);
-console.log(JSON.stringify({ok, clicked}));
-`
+	script := harness + "\nconst ok = eval(" + string(quoted) + ");\nconsole.log(JSON.stringify({ok, clicked}));\n"
 	dir := t.TempDir()
 	path := filepath.Join(dir, "submit.js")
-	if err := os.WriteFile(path, []byte(harness), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(script), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	out, err := exec.Command(node, path).CombinedOutput()
@@ -179,7 +147,85 @@ console.log(JSON.stringify({ok, clicked}));
 	if err := json.Unmarshal(out, &got); err != nil {
 		t.Fatalf("unexpected node output: %s", out)
 	}
-	if !got.OK || got.Clicked != "Submit" {
-		t.Fatalf("submit result ok=%t clicked=%q, want Submit", got.OK, got.Clicked)
+	return got.OK, got.Clicked
+}
+
+// TestSubmitClicksButtonWithoutForm covers pages that render no <form> and
+// wire a button to their own handler. The submit script used to give up and
+// fall back to Enter, which such a page ignores. An SSO button in the same
+// container must not win over the submit control.
+func TestSubmitClicksButtonWithoutForm(t *testing.T) {
+	ok, clicked := runSubmitScript(t, formlessHarness([]string{"Continue with Google", "Submit"}, []string{"Continue"}))
+	if !ok || clicked != "Submit" {
+		t.Fatalf("submit result ok=%t clicked=%q, want Submit", ok, clicked)
 	}
+}
+
+// TestSubmitIgnoresSSOWhenNoSubmitButton ensures a container with only an
+// SSO control is left alone; a loose "continue" match would click it.
+func TestSubmitIgnoresSSOWhenNoSubmitButton(t *testing.T) {
+	ok, clicked := runSubmitScript(t, formlessHarness([]string{"Continue with Google"}, nil))
+	if ok || clicked != "" {
+		t.Fatalf("SSO control was used: ok=%t clicked=%q", ok, clicked)
+	}
+}
+
+// TestSubmitIgnoresPageLevelContinue ensures a cookie-banner style
+// "Continue" outside the password field's container is not clicked.
+func TestSubmitIgnoresPageLevelContinue(t *testing.T) {
+	ok, clicked := runSubmitScript(t, formlessHarness([]string{"Continue with Google"}, []string{"Continue"}))
+	if ok || clicked != "" {
+		t.Fatalf("page-level Continue was used: ok=%t clicked=%q", ok, clicked)
+	}
+}
+
+// formlessHarness builds a page with password -> container -> body. The
+// container holds containerButtons; the body holds pageButtons.
+func formlessHarness(containerButtons, pageButtons []string) string {
+	labels, _ := json.Marshal(containerButtons)
+	page, _ := json.Marshal(pageButtons)
+	return `globalThis.location = {href: 'https://example.test/login'};
+const style = () => ({display: 'block', visibility: 'visible', opacity: '1'});
+const rect = () => ({width: 20, height: 10});
+let clicked = '';
+const makeButton = (label) => ({
+  innerText: label, value: '', disabled: false, inert: false,
+  getBoundingClientRect: rect,
+  getAttribute: () => '',
+  click: () => { clicked = label; },
+});
+const containerButtons = (` + string(labels) + ` || []).map(makeButton);
+const pageButtons = (` + string(page) + ` || []).map(makeButton);
+const submit = containerButtons.find((b) => b.innerText === 'Submit');
+const password = {
+  form: null,
+  disabled: false,
+  readOnly: false,
+  closest: () => null,
+  getBoundingClientRect: rect,
+  getAttribute: () => null,
+  compareDocumentPosition: (b) => (b === submit ? 4 : 2),
+};
+const container = {
+  defaultView: { getComputedStyle: style },
+  querySelectorAll: (sel) => String(sel).includes('button') ? containerButtons : [],
+  parentElement: null,
+};
+const body = {
+  defaultView: { getComputedStyle: style },
+  querySelectorAll: (sel) => String(sel).includes('button') ? pageButtons : [],
+  parentElement: null,
+};
+const doc = {
+  defaultView: { getComputedStyle: style },
+  body,
+  querySelectorAll: (sel) => String(sel).includes('iframe') ? [] : [],
+  querySelector: (sel) => String(sel).includes('password') ? password : null,
+};
+password.ownerDocument = doc;
+password.parentElement = container;
+container.parentElement = body;
+for (const b of containerButtons.concat(pageButtons)) b.ownerDocument = doc;
+globalThis.document = doc;
+` + jsFrames
 }

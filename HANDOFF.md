@@ -26,7 +26,9 @@
   실제 HTTPS + browser-console Chrome으로 `kc login` **`ok`**,
   `/logged-in-successfully/` 이동, `kc login status` **`signed_in`**을 확인했다.
   이 페이지는 `<form>` 없이 버튼 핸들러로 제출하므로, submit 스크립트가
-  폼이 없을 때 같은 문서의 login 의도 버튼을 클릭하도록 보강했다.
+  폼이 없을 때 비밀번호 필드의 가장 가까운 컨테이너에서 정확한 submit
+  라벨의 버튼만 클릭하도록 보강했다. SSO(`Continue with Google`)와 페이지
+  수준 쿠키 배너는 클릭하지 않는다.
 - **결정**: P2 Touch ID는 보류한다(Developer ID/App ID 없음, CDP는 키 반출 필요).
   P1 승인 게이트를 일상 경로로 유지하고, P3 Credential Provider는 사람이
   Safari/Chrome에서 직접 쓰는 용도로 분리한다.
