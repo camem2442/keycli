@@ -117,3 +117,69 @@ console.log(JSON.stringify({ cross: crossFrame(), docs: DOCS.length }));
 		t.Fatalf("same-origin frame was not walked: %d documents", got.Docs)
 	}
 }
+
+// TestSubmitClicksButtonWithoutForm covers pages that render no <form> and
+// wire a button to their own handler. The submit script used to give up and
+// fall back to Enter, which such a page ignores.
+func TestSubmitClicksButtonWithoutForm(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+	quoted, err := json.Marshal(exprSubmit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	harness := `globalThis.location = {href: 'https://example.test/login'};
+const style = () => ({display: 'block', visibility: 'visible', opacity: '1'});
+const rect = () => ({width: 20, height: 10});
+let clicked = '';
+const makeButton = (label) => ({
+  innerText: label, value: '', disabled: false,
+  getBoundingClientRect: rect,
+  getAttribute: () => '',
+  click: () => { clicked = label; },
+});
+const nav = makeButton('Home');
+const submit = makeButton('Submit');
+const password = {
+  form: null,
+  disabled: false,
+  readOnly: false,
+  closest: () => null,
+  getBoundingClientRect: rect,
+  getAttribute: () => null,
+};
+const doc = {
+  defaultView: { getComputedStyle: style },
+  querySelectorAll: (sel) => String(sel).includes('button') ? [nav, submit] : [],
+  querySelector: (sel) => String(sel).includes('password') ? password : null,
+};
+password.ownerDocument = doc;
+nav.ownerDocument = doc;
+submit.ownerDocument = doc;
+globalThis.document = doc;
+` + jsFrames + `
+const ok = eval(` + string(quoted) + `);
+console.log(JSON.stringify({ok, clicked}));
+`
+	dir := t.TempDir()
+	path := filepath.Join(dir, "submit.js")
+	if err := os.WriteFile(path, []byte(harness), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(node, path).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node failed: %v: %s", err, out)
+	}
+	var got struct {
+		OK      bool   `json:"ok"`
+		Clicked string `json:"clicked"`
+	}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("unexpected node output: %s", out)
+	}
+	if !got.OK || got.Clicked != "Submit" {
+		t.Fatalf("submit result ok=%t clicked=%q, want Submit", got.OK, got.Clicked)
+	}
+}

@@ -163,28 +163,43 @@ const (
   };
   const el = pick('otp') || pick('password');
   if (!el) return false;
-  const form = el.form || (el.closest ? el.closest('form') : null);
-  if (!form) return false;
-  let buttons = [];
-  try {
-    buttons = Array.prototype.slice.call(form.querySelectorAll('button, input[type="submit"], input[type="image"]'));
-  } catch (e) { buttons = []; }
-  const usable = buttons.filter(function (b) { return isVisible(b) && !b.disabled; });
   const intent = function (b) {
     const text = [b.innerText, b.value, b.getAttribute('aria-label')].join(' ').toLowerCase();
     return /(sign\s*in|log\s*in|login|continue|next|submit|verify|확인|로그인|계속|다음)/.test(text);
   };
-  const target = usable.find(intent) || null;
-  if (target) {
-    try { target.click(); return true; } catch (e) {}
+  const form = el.form || (el.closest ? el.closest('form') : null);
+  if (form) {
+    let buttons = [];
+    try {
+      buttons = Array.prototype.slice.call(form.querySelectorAll('button, input[type="submit"], input[type="image"]'));
+    } catch (e) { buttons = []; }
+    const usable = buttons.filter(function (b) { return isVisible(b) && !b.disabled; });
+    const target = usable.find(intent) || null;
+    if (target) {
+      try { target.click(); return true; } catch (e) {}
+    }
+    if (form.requestSubmit) {
+      try { form.requestSubmit(); return true; } catch (e) {}
+    }
+    if (usable.length > 0) {
+      try { usable[0].click(); return true; } catch (e) {}
+    }
+    try { form.submit(); return true; } catch (e) {}
+    return false;
   }
-  if (form.requestSubmit) {
-    try { form.requestSubmit(); return true; } catch (e) {}
+  // Many login pages have no <form>; a visible button runs the page's own
+  // handler. Stay in the password field's document and require login intent
+  // so a navigation link is not clicked by accident.
+  let nodes = [];
+  try {
+    nodes = Array.prototype.slice.call(el.ownerDocument.querySelectorAll('button, input[type="submit"], input[type="image"], [role="button"]'));
+  } catch (e) { nodes = []; }
+  const button = nodes.find(function (b) {
+    return b !== el && isVisible(b) && !b.disabled && intent(b);
+  });
+  if (button) {
+    try { button.click(); return true; } catch (e) {}
   }
-  if (usable.length > 0) {
-    try { usable[0].click(); return true; } catch (e) {}
-  }
-  try { form.submit(); return true; } catch (e) {}
   return false;
 })()`
 )
