@@ -61,7 +61,7 @@ func newOtpCmd(a *app.App) *cobra.Command {
 			if !allowStdout && !term.IsTerminal(int(os.Stdout.Fd())) {
 				return fmt.Errorf("refusing to print a one-time code to a pipe; use --stdout or 'kc cp --otp %s'", name)
 			}
-			code, err := otpCodeFor(a.Home, a.Resolver.CanonicalName(name), cfg, now, fresh)
+			code, err := otpCodeFor(a.Home, otpStateKey(a, name), cfg, now, fresh)
 			if err != nil {
 				return err
 			}
@@ -87,11 +87,17 @@ func otpCode(ctx context.Context, a *app.App, command, name string, now time.Tim
 	if err != nil {
 		return totp.Config{}, "", fmt.Errorf("%s: %w", name, err)
 	}
-	code, err := otpCodeFor(a.Home, a.Resolver.CanonicalName(name), cfg, now, false)
+	code, err := otpCodeFor(a.Home, otpStateKey(a, name), cfg, now, false)
 	if err != nil {
 		return totp.Config{}, "", err
 	}
 	return cfg, code, nil
+}
+
+// otpStateKey is the canonical, case-folded identity used for counter/step
+// state. Aliases and differently cased spellings must share one entry.
+func otpStateKey(a *app.App, name string) string {
+	return strings.ToLower(a.Resolver.CanonicalName(name))
 }
 
 // otpCodeFor derives a code, reserving the HOTP counter or (with fresh) the

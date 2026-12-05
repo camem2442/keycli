@@ -11,6 +11,8 @@ import (
 
 	"github.com/camem2442/keycli/internal/app"
 	"github.com/camem2442/keycli/internal/config"
+	"github.com/camem2442/keycli/internal/login"
+	"github.com/camem2442/keycli/internal/resolve"
 
 	"github.com/camem2442/keycli/internal/kcerrors"
 	"github.com/camem2442/keycli/internal/otpstate"
@@ -147,5 +149,39 @@ func TestOTPCodeForHOTPIgnoresFresh(t *testing.T) {
 	}
 	if _, err := otpCodeFor(home, "bank.otp", cfg, time.Now(), true); err != nil {
 		t.Fatalf("HOTP with fresh failed: %v", err)
+	}
+}
+
+func TestLoginOTPEntryNameUsesCanonicalCredential(t *testing.T) {
+	home := t.TempDir()
+	cfg := config.Default(home)
+	cfg.Alias["bankotp"] = []string{"bank"}
+	cfg.Alias["gh.otp"] = []string{"ghotp"}
+	a := &app.App{Home: home, Config: cfg}
+	a.Resolver = resolve.New(cfg, nil, home, func(string) {})
+
+	cases := []struct {
+		site login.Site
+		want string
+	}{
+		{login.Site{Credential: "bank"}, "bankotp.otp"},
+		{login.Site{Credential: "bankotp"}, "bankotp.otp"},
+		{login.Site{Credential: "bank", OTP: "ghotp"}, "gh.otp"},
+		{login.Site{Credential: "bank", OTP: "custom.otp"}, "custom.otp"},
+	}
+	for _, tc := range cases {
+		if got := loginOTPEntryName(a, tc.site); got != tc.want {
+			t.Errorf("credential %q otp %q -> %q, want %q", tc.site.Credential, tc.site.OTP, got, tc.want)
+		}
+	}
+}
+
+func TestOTPStateKeyFoldsCase(t *testing.T) {
+	home := t.TempDir()
+	cfg := config.Default(home)
+	a := &app.App{Home: home, Config: cfg}
+	a.Resolver = resolve.New(cfg, nil, home, func(string) {})
+	if got, want := otpStateKey(a, "Bank.otp"), otpStateKey(a, "bank.OTP"); got != want {
+		t.Fatalf("state keys differ: %q vs %q", got, want)
 	}
 }

@@ -30,6 +30,8 @@ HOTP는 카운터를 재사용하면 같은 코드가 반복되므로, 코드를
 카운터를 예약하고 영속화한다.
 
 - 상태 파일: `~/.kc/otp-state.json` (**0600**, temp+rename, `flock`).
+- 상태 키는 `Resolver.CanonicalName`을 소문자로 접은 값이다. alias와 canonical,
+  `Bank.otp`와 `bank.otp`가 같은 카운터/step을 공유한다.
 - 스키마: `{"v":1,"entries":{"NAME":{"counter":N,"step":S,"updated_at":"…"}}}`
 - 사용 카운터 = `max(저장된 counter, URI counter)`. URI가 앞서면 건너뛰고,
   URI가 뒤처져도 되감지 않는다.

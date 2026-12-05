@@ -23,7 +23,7 @@ Apple Passwords 직접 읽기는 **NOT VERIFIED**다. 1Password는 연동 대상
 ```toml
 [login."github.com"]
 credential = "gh-login"      # kc 저장소의 로그인 비밀번호
-otp = "gh-login.otp"        # 선택: TOTP seed 항목 (기본 NAME.otp)
+otp = "gh-login.otp"        # 선택: seed 항목 (기본 <canonical credential>.otp)
 origin = "https://github.com"
 username = "octocat"        # 선택: 로그인 메타데이터보다 우선
 approved_at = "2026-12-05T00:00:00Z"
