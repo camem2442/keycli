@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"sort"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"github.com/camem2442/keycli/internal/app"
 	"github.com/camem2442/keycli/internal/applecsv"
 	"github.com/camem2442/keycli/internal/backend"
+	"github.com/camem2442/keycli/internal/opcsv"
 	"github.com/camem2442/keycli/internal/secretmeta"
 	"github.com/camem2442/keycli/internal/transferguard"
 	"github.com/spf13/cobra"
@@ -23,11 +25,17 @@ func newImportCmd(a *app.App) *cobra.Command {
 	var expectedDigest, verifiedRecipient, expectedName string
 	var force bool
 	var format, inputFile string
-	var allowPlaintext, dryRun, keepOTP, keepNotes bool
+	var allowPlaintext, dryRun, keepOTP, keepNotes, includeArchived bool
 	cmd := &cobra.Command{
 		Use:   "import",
 		Short: "Import an age bundle from stdin, or an Apple Passwords CSV, into the file store",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			keepOTPForFormat := keepOTP
+			if format == "1password-csv" && !cmd.Flags().Changed("keep-otp") {
+				// A 1Password export is the migration path for its TOTP entries;
+				// dropping them by default would make the replacement lossy.
+				keepOTPForFormat = true
+			}
 			switch format {
 			case "":
 			case "csv":
@@ -35,12 +43,21 @@ func newImportCmd(a *app.App) *cobra.Command {
 					cmd.Flags().Changed("expected-name") {
 					return fmt.Errorf("--expected-sha256, --verified-recipient and --expected-name apply to age bundles, not --format csv")
 				}
-				return importAppleCSV(cmd, a, inputFile, allowPlaintext, dryRun, keepOTP, keepNotes, force)
+				if includeArchived {
+					return fmt.Errorf("--include-archived applies only to --format 1password-csv")
+				}
+				return importAppleCSV(cmd, a, inputFile, allowPlaintext, dryRun, keepOTPForFormat, keepNotes, force)
+			case "1password-csv":
+				if cmd.Flags().Changed("expected-sha256") || cmd.Flags().Changed("verified-recipient") ||
+					cmd.Flags().Changed("expected-name") {
+					return fmt.Errorf("--expected-sha256, --verified-recipient and --expected-name apply to age bundles, not --format 1password-csv")
+				}
+				return importOnePasswordCSV(cmd, a, inputFile, allowPlaintext, dryRun, keepOTPForFormat, keepNotes, includeArchived, force)
 			default:
-				return fmt.Errorf("unknown --format %q; only csv is supported", format)
+				return fmt.Errorf("unknown --format %q; supported: csv (Apple Passwords), 1password-csv", format)
 			}
-			if inputFile != "" || allowPlaintext || dryRun || keepOTP || keepNotes {
-				return fmt.Errorf("--input-file, --allow-plaintext, --dry-run, --keep-otp and --keep-notes apply only to --format csv")
+			if inputFile != "" || allowPlaintext || dryRun || keepOTP || keepNotes || includeArchived {
+				return fmt.Errorf("--input-file, --allow-plaintext, --dry-run, --keep-otp, --keep-notes and --include-archived apply only to CSV formats")
 			}
 			guarded := cmd.Flags().Changed("expected-sha256") || cmd.Flags().Changed("verified-recipient") || cmd.Flags().Changed("expected-name")
 			if guarded && (expectedDigest == "" || verifiedRecipient == "" || expectedName == "") {
@@ -121,12 +138,13 @@ func newImportCmd(a *app.App) *cobra.Command {
 	cmd.Flags().StringVar(&verifiedRecipient, "verified-recipient", "", "receiver public recipient independently verified by operator")
 	cmd.Flags().StringVar(&expectedName, "expected-name", "", "single expected secret name; existing values are not overwritten")
 	cmd.Flags().BoolVar(&force, "force", false, "Allow an unguarded import to overwrite existing secret names")
-	cmd.Flags().StringVar(&format, "format", "", "csv: read an Apple Passwords CSV instead of an age bundle")
-	cmd.Flags().StringVar(&inputFile, "input-file", "", "with --format csv: read this file instead of stdin")
-	cmd.Flags().BoolVar(&allowPlaintext, "allow-plaintext", false, "with --format csv: acknowledge that the input is unencrypted")
-	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "with --format csv: print the names that would be imported, write nothing")
-	cmd.Flags().BoolVar(&keepOTP, "keep-otp", false, "with --format csv: store each verification code as NAME.otp")
-	cmd.Flags().BoolVar(&keepNotes, "keep-notes", false, "with --format csv: also copy the Notes cell into kc metadata (readable by agents via ls --json)")
+	cmd.Flags().StringVar(&format, "format", "", "csv (Apple Passwords) or 1password-csv instead of an age bundle")
+	cmd.Flags().StringVar(&inputFile, "input-file", "", "with a CSV format: read this file instead of stdin")
+	cmd.Flags().BoolVar(&allowPlaintext, "allow-plaintext", false, "with a CSV format: acknowledge that the input is unencrypted")
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "with a CSV format: print the names that would be imported, write nothing")
+	cmd.Flags().BoolVar(&keepOTP, "keep-otp", false, "with a CSV format: store each verification code as NAME.otp (default on for 1password-csv)")
+	cmd.Flags().BoolVar(&keepNotes, "keep-notes", false, "with CSV formats: also copy the Notes cell into kc metadata (readable by agents via ls --json)")
+	cmd.Flags().BoolVar(&includeArchived, "include-archived", false, "with --format 1password-csv: import archived entries too (default skips them)")
 	return cmd
 }
 
@@ -158,7 +176,65 @@ func importAppleCSV(cmd *cobra.Command, a *app.App, inputFile string, allowPlain
 	if err != nil {
 		return err
 	}
+	return importCSVRows(cmd, a, rows, dryRun, keepOTP, keepNotes, force, "Apple Passwords", 0)
+}
 
+// importOnePasswordCSV converts a 1Password 8 CSV export into the same plan
+// the Apple importer uses. 1Password is a replacement target, not a backend:
+// this is a one-way migration path.
+func importOnePasswordCSV(cmd *cobra.Command, a *app.App, inputFile string, allowPlaintext, dryRun, keepOTP, keepNotes, includeArchived, force bool) error {
+	if !allowPlaintext {
+		return fmt.Errorf("csv input is plaintext; re-run with --allow-plaintext")
+	}
+	var r io.Reader = cmd.InOrStdin()
+	if inputFile != "" {
+		f, err := os.Open(inputFile)
+		if err != nil {
+			return fmt.Errorf("open csv input: %w", err)
+		}
+		defer f.Close()
+		r = f
+	}
+	rows, err := opcsv.Parse(r)
+	if err != nil {
+		return err
+	}
+	converted, skippedArchived := onePasswordRows(rows, includeArchived)
+	return importCSVRows(cmd, a, converted, dryRun, keepOTP, keepNotes, force, "1Password", skippedArchived)
+}
+
+// onePasswordRows maps 1Password rows onto the Apple plan. A bare TOTP seed is
+// wrapped in the otpauth form the existing TOTP parser expects.
+func onePasswordRows(rows []opcsv.Row, includeArchived bool) ([]applecsv.Row, int) {
+	out := make([]applecsv.Row, 0, len(rows))
+	skipped := 0
+	for _, row := range rows {
+		if row.Archived && !includeArchived {
+			skipped++
+			continue
+		}
+		otp := strings.TrimSpace(row.OTP)
+		if otp != "" && !applecsv.IsOTPAuth(otp) {
+			otp = "otpauth://totp?secret=" + url.QueryEscape(otp)
+		}
+		out = append(out, applecsv.Row{
+			Title:    row.Title,
+			URL:      row.URL,
+			Username: row.Username,
+			Password: row.Password,
+			Notes:    row.Notes,
+			OTPAuth:  otp,
+		})
+	}
+	return out, skipped
+}
+
+// importCSVRows writes a parsed CSV plan. source names the migration origin in
+// operator messages; skippedArchived is 1Password-only.
+func importCSVRows(cmd *cobra.Command, a *app.App, rows []applecsv.Row, dryRun, keepOTP, keepNotes, force bool, source string, skippedArchived int) error {
+	if skippedArchived > 0 {
+		fmt.Fprintf(cmd.ErrOrStderr(), "kc: %s: skipped %d archived entr(ies); use --include-archived to import them\n", source, skippedArchived)
+	}
 	items, err := a.Resolver.List(cmd.Context())
 	if err != nil {
 		return err
@@ -168,9 +244,9 @@ func importAppleCSV(cmd *cobra.Command, a *app.App, inputFile string, allowPlain
 		existing[strings.ToLower(it.Name)] = true
 	}
 
-	plans, stats := planCSVImport(rows, a.Resolver.CanonicalName, existing, keepOTP, keepNotes)
+	plans, stats := planCSVImport(rows, a.Resolver.CanonicalName, existing, keepOTP, keepNotes, source)
 	if len(plans) == 0 {
-		fmt.Fprintf(cmd.ErrOrStderr(), "kc: csv에 가져올 항목이 없습니다 (건너뜀 %d행).\n", stats.skipped)
+		fmt.Fprintf(cmd.ErrOrStderr(), "kc: %s CSV에 가져올 항목이 없습니다 (건너뜀 %d행).\n", source, stats.skipped)
 		return nil
 	}
 	conflicts := conflictNames(plans, existing)
@@ -208,10 +284,10 @@ func importAppleCSV(cmd *cobra.Command, a *app.App, inputFile string, allowPlain
 		return err
 	}
 	fmt.Fprintf(cmd.ErrOrStderr(),
-		"kc: imported %d secret(s) from CSV with no expiry — record rotation ownership; `kc ls` shows expires\n",
-		len(plans))
+		"kc: imported %d secret(s) from %s CSV with no expiry — record rotation ownership; `kc ls` shows expires\n",
+		len(plans), source)
 	reportCSVSkips(cmd, stats, keepOTP)
-	fmt.Fprintln(cmd.ErrOrStderr(), "kc: delete the source CSV now that the import finished")
+	fmt.Fprintf(cmd.ErrOrStderr(), "kc: delete the %s source CSV now that the import finished\n", source)
 	return nil
 }
 
@@ -248,7 +324,7 @@ type csvStats struct {
 // canonicalises on write: a title that matches an alias ("gh" → "github") must
 // not slip past the --force guard. Suffixed names avoid names that already
 // exist so a generated "name-2" never overwrites an entry nobody confirmed.
-func planCSVImport(rows []applecsv.Row, canonical func(string) string, existing map[string]bool, keepOTP, keepNotes bool) ([]csvPlan, csvStats) {
+func planCSVImport(rows []applecsv.Row, canonical func(string) string, existing map[string]bool, keepOTP, keepNotes bool, source string) ([]csvPlan, csvStats) {
 	var (
 		plans []csvPlan
 		stats csvStats
@@ -286,7 +362,7 @@ func planCSVImport(rows []applecsv.Row, canonical func(string) string, existing 
 			value: []byte(row.OTPAuth),
 			meta: backend.Meta{
 				Kind: "otp",
-				Note: "otpauth from Apple Passwords entry " + name,
+				Note: "otpauth from " + source + " entry " + name,
 			},
 		})
 	}
