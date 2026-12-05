@@ -67,6 +67,32 @@ KeyCLI는 Go 1.22이므로 SDK 대신 `op` 셸 실행 백엔드가 현실적이�
   내보내기·자동화할 수 없다.
 - CAPTCHA·푸시 2FA·신규 기기 확인은 사람 인계가 필요하다.
 
+### 브라우저 선택 (2026-12-05)
+
+**결정: Chrome stable + 역할별 전용 프로필을 그대로 쓴다.** 렌더링 엔진 교체,
+경량 엔진(Lightpanda·Obscura), 에이전트 브라우저(Opera Neon)는 채택하지 않는다.
+
+| 후보 | 판정 | 근거 |
+|---|---|---|
+| Chrome stable + 전용 `--user-data-dir` | **채택** | `browser-console`·`kc login`이 이미 이 표면으로 병합됨. Chrome 136+는 기본 프로필에서 디버깅 포트를 무시하므로 전용 프로필이 필수 |
+| Chrome for Testing / Playwright Chromium | CI·합성 테스트만 | 버전 고정은 재현성에 유리하나, 실제 provider 로그인 판정을 PASS로 승격하지 않는다 |
+| Lightpanda | 비채택 | 렌더링을 하지 않아 가시성 기반 outcome 판정이 성립하지 않음. 쿠키·세션이 실행 간 유지되는 기본 동작이 승인 origin 경계와 반대 |
+| Obscura | 비채택(추출 용도 후보) | 자체 엔진이라 폼 제출·iframe·가시성 동작이 Chrome 실측과 다를 수 있음 |
+| Opera Neon | 비채택 | Chromium 전체 + Opera 기능 + AI 레이어로 무게 이점이 없고, 월 $19.90 구독이 필요. `opera-browser-cli`는 automation flag를 기본으로 세팅한다 |
+
+재검토 조건:
+
+1. 대량 추출·CI에서 메모리가 실제 병목이 될 때 → 경량 엔진을 **추출 전용**으로 검토.
+2. Chrome이 전용 프로필에서도 CDP를 막을 때 → 대안 표면 탐색.
+3. 에이전트 네이티브 기능이 제품 요구가 될 때 → Neon 등 실험 후 수용 여부 판단.
+
+주의: Chrome은 자동 업데이트된다. 아래 검증치는 Chrome 158 기준이므로,
+주 버전이 바뀌면 로컬 합성 로그인 스모크(`ok`/`signed_in` 판정)를 재실행한다.
+
+NOT VERIFIED: Lightpanda·Obscura로 `kc login` 스모크 실행, Neon의 CDP 연결과
+automation flag 해제 후 로그인 동작. 위 표의 비채택 판정은 문서·소스 근거이며
+실측 비교가 아니다.
+
 ## 결정 (2026-12-05)
 
 1. **Chrome CDP 먼저.** `kc login --cdp`를 P1로 구현한다. Safari MCP는 P2.
@@ -78,6 +104,9 @@ KeyCLI는 Go 1.22이므로 SDK 대신 `op` 셸 실행 백엔드가 현실적이�
 4. **origin은 브라우저가 보고한 실제 URL로 검증한다.** registrable domain,
    https, 승인 origin과의 정확한 일치(scheme·host·port). 에이전트 입력 URL은
    신뢰하지 않는다. iframe 폼은 지원하지 않는다.
+   → **P2에서 갱신**: 같은 origin iframe(깊이 3)은 지원하고, cross-origin은
+   `needs_user:iframe_cross_origin`으로 인계한다. 현재 계약은
+   [agent-login-v1.md](../contracts/agent-login-v1.md)를 따른다.
 5. **자동 우회하지 않는다.** CAPTCHA/passkey/OTP seed 없음은 `needs_user`.
 6. **Apple Passwords는 CSV 왕복만.** 실시간 읽기·autofill 자동화는 비목표.
 7. **1Password는 대체 대상이다.** `op` 서비스 계정·SDK·Connect 백엔드를
