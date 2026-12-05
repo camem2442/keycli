@@ -13,13 +13,20 @@ keycli_main: 7345460
 
 ## 방법
 
-- PR별 브랜치를 로컬로 fetch하고, `origin/main`과의 관계를 Git 객체로만 비교했다.
-  - merge-base가 `main`의 조상인가(= 이미 병합됨)
-  - PR이 바꾼 경로의 blob이 `main`과 동일/상이/없음인가
-  - `git merge-tree`로 현재 `main`에 충돌 없이 합쳐지는가
+- PR별 브랜치를 로컬로 fetch하고, `origin/main` `7345460`과의 관계를 Git 객체로만 비교했다.
+  - **PR head가 `main`의 조상인가**: fast-forward/merge commit으로 포함됐다는 증거.
+    squash 병합은 다른 SHA를 만들므로 이 검사만으로 병합을 판정하지 않는다.
+    (merge-base가 `main`의 조상인 것은 모든 PR에서 참이므로 판정 근거가 아니다.)
+  - PR이 바꾼 경로의 blob이 `main`과 동일/상이/없는가: **내용 동등성** 판정.
+    "동일"은 병합의 증거가 아니고, "상이"도 누락의 증거가 아니다.
+  - `git merge-tree`로 현재 `main`에 충돌 없이 합쳐지는가: rebase 난이도만 본다.
 - GitHub API는 PR 목록 1회와 종료 5건에만 썼다. 25건 전체 파일 조회를 반복하지 않았다.
-- **완전 중복은 0건**이었다. 즉 "blob이 같으니 닫는다"로 처리할 PR이 없었고,
-  아래 5건은 **설계 대체(superseded)** 근거로 닫았다.
+- **완전 중복은 0건**이었다. 위 신호를 모두 통과해 "이미 `main`과 같은 내용"이라고
+  말할 수 있는 PR이 없었고, 아래 5건은 **설계 대체(superseded)** 근거로 닫았다.
+
+검증 한계: 이 기록은 로컬 `verify.sh --suite docs`와 Git 객체 비교에 근거한다.
+원격 `isolated-source` 체크는 이 PR에서 `SKIPPED`였으며, 원격 CI PASS나
+제품 동작 검증이 아니다.
 
 ## 종료 5건 (superseded)
 
@@ -40,6 +47,7 @@ keycli_main: 7345460
 | [#106](https://github.com/camem2442/keycli/pull/106) D1 Preview runtime release | 기능 | **HOLD** · 2026-12-05 rebase·테스트 PASS | workspace-infra #1134 병합 + `keycli_gateway_authority`에 `cloudflare-d1` resource/operation 추가 |
 | [#101](https://github.com/camem2442/keycli/pull/101) MockTimer version binding review | 리뷰 | HOLD | #1134 수렴 |
 | [#86](https://github.com/camem2442/keycli/pull/86) MockTimer custody | 기능 | HOLD | #1134 수렴, 운영 등록 별도 승인 |
+| [#83](https://github.com/camem2442/keycli/pull/83) owner-only TOTP / no-extra-Mac-user 2FA | 기능 | HOLD · 종료 후보 | #82/#84/#87과 독립 스택(9 커밋). 목적은 채택 경로(`kc login`이 TOTP를 직접 채움)와 겹치므로 다음 감사에서 종료 여부 판단 |
 | [#91](https://github.com/camem2442/keycli/pull/91) G4 C1 builder 결정 문서 | 문서 | 후보 | G4 재개 시 리뷰 후 Ready |
 | [#95](https://github.com/camem2442/keycli/pull/95) OAuth nested module | 모듈 | 후보 | 모듈 경계·버전 정책 리뷰 |
 | [#90](https://github.com/camem2442/keycli/pull/90) native release smoke | 수정 | **revive 후보** · 충돌 없음 | rebase 후 `verify.sh --suite release` 확인 |
