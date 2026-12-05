@@ -8,7 +8,8 @@
 | 외부 백엔드 플러그인 프로토콜 | [contracts/plugin-protocol.md](contracts/plugin-protocol.md) |
 | 맥 → 클라우드 전송 | [contracts/transfer.md](contracts/transfer.md) |
 | 보안 모델·한계 | [contracts/security-model.md](contracts/security-model.md) |
-| 왜 이렇게 정했나 | [decisions/0001-design-choices.md](decisions/0001-design-choices.md) · [0006 OpenCode 실행 모드](decisions/0006-opencode-execution-modes.md) |
+| 왜 이렇게 정했나 | [decisions/0001-design-choices.md](decisions/0001-design-choices.md) · [0006 OpenCode 실행 모드](decisions/0006-opencode-execution-modes.md) · [0007 저장소 바이트](decisions/0007-file-store-opaque-bytes.md) · [0008 원자 쓰기](decisions/0008-atomic-state-writes.md) · [0009 파생 이름 정책](decisions/0009-derived-secret-policy.md) |
+| 아키텍처 감사(2026-12-05) | [reviews/2026-12-05-architecture-audit.md](reviews/2026-12-05-architecture-audit.md) |
 | **현행 로드맵·PR 감사·G1~G6** | [planning/keycli-current-roadmap-2026-11-16.md](planning/keycli-current-roadmap-2026-11-16.md) |
 | 역사적 구현 로드맵 | [planning/roadmap.md](planning/roadmap.md) |
 | v0.8 다중 에이전트 공통 인증 인수 | [planning/v08-multi-agent-auth-infrastructure.md](planning/v08-multi-agent-auth-infrastructure.md) |

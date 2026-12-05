@@ -3,40 +3,125 @@ status: implemented
 ---
 # 아키텍처
 
+이 문서는 현재 소스의 구조를 설명한다. 각 기능의 동작 계약은
+[cli.md](cli.md), [agent-login-v1.md](agent-login-v1.md),
+[passkey-v1.md](passkey-v1.md), [otp-v1.md](otp-v1.md)가 정본이다.
+
+## 계층과 의존 방향
+
 ```mermaid
 flowchart TD
-  CLI["cli: 명령마다 파일 하나"] --> R["resolve: 별칭 + 저장소 순서"]
+  CLI["cmd/kc → internal/cli"] --> APP["internal/app: 그래프 조립"]
+  APP --> R["internal/resolve"]
+  R --> MW["internal/middleware (audit·policy)"]
   R --> B["backend 레지스트리"]
-  B --> E[env] & F["file (age)"] & K["keychain (/usr/bin/security)"] & X["외부 kc-backend-*"]
-  CLI --> O["출력 어댑터: stdout / clip / exec env"]
-  CLI --> T["target 레지스트리 (보내기, 네트워크 허용)"]
-  T --> TC[cursor API] & TG["gh secret set"] & TX["외부 kc-target-*"]
-  T -. "HMAC 기록" .-> L["ledger (~/.kc/ledger.json)"]
+  B --> E[env] & F["file (age)"] & K["keychain"] & X["kc-backend-*"]
+  CLI --> LOGIN["internal/login"]
+  CLI --> PK["internal/passkey"]
+  CLI --> OTP["internal/totp + otpstate"]
+  LOGIN --> CDP["internal/cdp"]
+  PK --> CDP
+  LOGIN --> SITE["internal/site"]
+  PK --> SITE
+  CLI --> T["internal/target"]
+  T --> LEDGER["internal/ledger"]
+  CLI --> DEL["delivery · auth · rotation"]
+  DEL --> EG["effectgateway · hostbridge · effectclient"]
+  CLI --> VER["internal/verify"]
 ```
+
+- `config → resolve → backend`가 코어다. 코어는 브라우저 로그인·패스키를 모른다.
+- `login`과 `passkey`는 `cdp`와 `site`만 공유한다. `passkey`는 `login`에 의존하지 않는다.
+- `secretmeta`는 `resolve.Resolver`만 받는다(앱 그래프 의존 없음).
+- `delivery`·`auth`·`rotation`·`effectgateway`는 별도 실행면이며 코어 읽기 경로와 분리되어 있다. `cmd/kc-gateway`, `cmd/kc-effectclient`, `cmd/kc-gateway-r0`가 그 진입점이다.
+- `cmd/keycli`는 기존 이름의 별칭 바이너리다. `cmd/kc`와 같은 `internal/cli`를 쓴다.
+
+## 하위 시스템
+
+| 영역 | 패키지 | 계약·비고 |
+|---|---|---|
+| 비밀 저장·조회 | `backend`, `resolve`, `middleware`, `secretmeta`, `statefile` | [cli.md](cli.md), [plugin-protocol.md](plugin-protocol.md) |
+| 브라우저 로그인 | `login`, `cdp`, `site` | [agent-login-v1.md](agent-login-v1.md) |
+| 패스키 | `passkey`, `cdp`, `site` | [passkey-v1.md](passkey-v1.md) |
+| OTP | `totp`, `otpstate` | [otp-v1.md](otp-v1.md) |
+| 전송·배포 | `target`, `ledger`, `delivery`, `auth` | target push, delivery journal |
+| 회전·효과 | `rotation`, `effectgateway`, `effectclient`, `hostbridge`, `authoritybinding` | 운영 효과·Writer/Generation |
+| 검증 | `verify` | set 시점 provider 검증 |
+| 가져오기 | `opcsv`, `applecsv`, `agebundle`, `exportrecv` | CSV·age 번들 |
+| 출력·진단 | `clip`, `interactive`, `doctor`, `rules`, `mcp`, `plugin` | TTY·MCP·플러그인 |
+
+## 상태 파일
+
+| 경로 | 내용 | 쓰기 |
+|---|---|---|
+| `~/.config/kc/config.toml` | 승인·정책·별칭 (사람 소유 trust input) | `statefile.WriteAtomic` + sidecar flock, 0600 |
+| `~/.kc/store.age` | age 암호화 비밀 저장소 | temp+fsync+rename, sidecar flock |
+| `~/.kc/passkeys.json` | 패스키 메타데이터 (개인키 없음) | `statefile.WriteAtomic` + flock, 0600 |
+| `~/.kc/otp-state.json` | HOTP counter·마지막 step | `statefile.WriteAtomic` + flock, 0600 |
+| `~/.kc/audit.log` | 읽기 감사 (값·해시 없음) | append |
+| `~/.kc/login.log`, `~/.kc/passkey.log` | 사이트·상태·PID (값·코드 없음) | append |
+| `~/.kc/ledger.json` | 전송 기록·HMAC | temp+rename |
+| `~/.kc/delivery-journal/` | delivery 적용 기록 | journal store |
+
+파일 저장소의 새 값은 `value_b64`(base64)로 저장하고 `value`는 과거 평문
+호환 필드로만 읽는다([ADR 0007](../decisions/0007-file-store-opaque-bytes.md)).
+상태 파일 쓰기 계약은 [ADR 0008](../decisions/0008-atomic-state-writes.md)에 있다.
+
+## 네트워크 경계
+
+값 조회 경로(`get`/`exec`/`cp`/`export`)는 네트워크를 쓰지 않는다. 네트워크가
+필요한 기능은 별도 명령·계약으로 분리되어 있다.
+
+- `target` push: cursor API, `gh secret set`, 외부 target
+- `set` 시점 provider 검증(`internal/verify`)
+- `auth`·`rotation`·`identity`: provider API·OIDC·WIF
+- `effectgateway`·`hostbridge`: 운영 효과 전달
+- `login`·`passkey`: loopback CDP만 사용
+
+정책·감사는 읽기 경로에만 적용된다. 네트워크 기능의 승인은 각 명령의 계약을
+따른다.
 
 ## 확장 지점
 
-1. **Backend 인터페이스** — `Get/List/Set/Delete` + `Capabilities{CanWrite, CanList, Interactive, NeedsNetwork, Available}`. 각 종류가 `init()`에서 자체 등록(99designs/keyring 방식). 설정은 **이름 붙인 인스턴스**(Teller 방식).
-2. **Resolver** — 별칭·순서를 config에서 읽음. 우선순위: 플래그 > `KC_*` 환경변수 > config.
-3. **미들웨어** — `func(next Lookup) Lookup`. `config.middleware` 순서로 resolver 읽기 경로(`get`/`exec`/`cp`/`export`/`push`/`git-credential`/`status` 등)에 체인. 내장: `audit`(JSONL `~/.kc/audit.log`), `policy`(에이전트 allowlist). TTL 캐시·rate limit·출력 가림은 **DEFERRED**.
-6. **Target 인터페이스** — 보내기 전용. `Push(ctx, []Secret) error`, `List(ctx) ([]Name, error)`, `Capabilities{NeedsNetwork, CanList}`. 저장소와 별도 레지스트리. 내장 `cursor`(net/http, 키는 키체인/`KC_CURSOR_API_KEY`), `gh`(`gh secret set -f -` 호출), 외부 `kc-target-<name>`(백엔드와 같은 JSON 규칙, config 명시 경로만).
-7. **Ledger** — 보낸 기록 `{name, target, hmac, exported_at}`. HMAC 키는 암호화 파일 안에 있으므로 `kc status`는 파일 잠금 해제가 필요하다.
-4. **출력 어댑터** — 클립보드: pbcopy / wl-copy·xclip(atotto) / OSC 52(자체 구현, tmux 패스스루).
-5. **외부 확장** — 하위 명령 `kc-<name>`(git 방식, 내장 우선, 충돌 경고). 백엔드 `kc-backend-<name>`([플러그인 프로토콜 v1](plugin-protocol.md), stdin/stdout JSON). **config `[backend.*]` + `type = "external"`로만 실행**; PATH·`~/.kc/plugins`는 발견·`kc plugin list`용.
+1. **Backend 인터페이스** — `Get/List/Set/Delete` + `Capabilities{CanWrite, CanList, Interactive, NeedsNetwork, Available}`. 각 종류가 `init()`에서 자체 등록. 설정은 **이름 붙인 인스턴스**.
+2. **Resolver** — 별칭·순서를 config에서 읽음. 우선순위: 플래그 > `KC_*` 환경변수 > config. 읽기 경로에 미들웨어 체인을 건다.
+3. **미들웨어** — `func(next Lookup) Lookup`. 내장 `audit`(JSONL), `policy`(에이전트 allowlist). 정책은 읽기 이름 기준이며 쓰기·승인은 대상이 아니다([ADR 0009](../decisions/0009-derived-secret-policy.md)).
+4. **Target 인터페이스** — 보내기 전용. 내장 `cursor`·`gh`, 외부 `kc-target-*`.
+5. **Ledger** — 보낸 기록 `{name, target, hmac, exported_at}`. HMAC 키는 암호화 파일 안에 있다.
+6. **출력 어댑터** — 클립보드: pbcopy / wl-copy·xclip(atotto) / OSC 52.
+7. **외부 확장** — 하위 명령 `kc-<name>`, 백엔드 `kc-backend-<name>`([plugin-protocol.md](plugin-protocol.md)). config `[backend.*]` + `type = "external"`로만 실행.
 
 ## 폴더 구조
 
 ```
-cmd/kc/                 진입점, 오류→종료 코드 매핑
-internal/cli/           명령
-internal/resolve/       별칭·순서
-internal/backend/       인터페이스, 레지스트리, 공통 적합성 테스트
-internal/backend/env|file|keychain|external/
-internal/middleware/    체인·policy·audit 래퍼
-internal/target/        보내기 인터페이스, cursor|gh|external
-internal/ledger/        보낸 기록·변경 비교
-internal/clip/          클립보드 어댑터
-internal/config/        ~/.config/kc/config.toml
+cmd/kc/                  진입점, 오류→종료 코드 매핑
+cmd/keycli/              같은 CLI의 별칭 바이너리
+cmd/kc-gateway/          운영 게이트웨이
+cmd/kc-effectclient/     효과 클라이언트
+cmd/kc-gateway-r0/       R0 호스트브리지 하네스
+internal/cli/            명령 (그룹별 파일)
+internal/app/            의존성 그래프 조립
+internal/config/         ~/.config/kc/config.toml
+internal/resolve/        별칭·순서·읽기 체인
+internal/backend/        인터페이스·레지스트리·env|file|keychain|external
+internal/middleware/     audit·policy 래퍼
+internal/statefile/      원자 쓰기·sidecar 잠금
+internal/site/           registrable domain·origin 규칙
+internal/login/          로그인 브로커 (script·runner·audit)
+internal/passkey/        WebAuthn 브로커 (authenticator·runner·store)
+internal/totp/           HOTP·TOTP·Steam
+internal/otpstate/       counter·step 상태
+internal/cdp/            최소 Chrome DevTools Protocol 클라이언트
+internal/secretmeta/     덮어쓰기 시 메타데이터 보존
+internal/target/         보내기 (cursor|gh|external)
+internal/ledger/         전송 기록
+internal/delivery/       배포 계획·journal
+internal/auth/           OAuth·WIF
+internal/rotation/       자격증명 회전
+internal/effectgateway/  효과 게이트웨이
+internal/hostbridge/     호스트 브리지
+internal/verify/         provider 검증
+internal/clip/           클립보드 어댑터
 ```
 
 ## 설정 예시
@@ -68,3 +153,10 @@ timeout = "15s"
 [alias]
 github = ["gh", "GITHUB_TOKEN", "GH_TOKEN"]
 ```
+
+## 알려진 한계
+
+- 정책은 같은 UID 프로세스를 막는 보안 경계가 아니다([security-model.md](security-model.md)).
+- `config.toml`은 사람이 소유한 trust input이며, 일부 섹션은 실행 권한을 준다.
+- 읽기-수정-쓰기 명령은 짧은 구간에서 서로의 config 변경을 덮어쓸 수 있다(ADR 0008).
+- “네트워크 없음”은 **값 조회 경로**에 한정된다. target·verify·auth·rotation·effect 기능은 네트워크를 쓴다.
