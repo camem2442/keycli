@@ -114,6 +114,7 @@ type Config struct {
 	Alias          map[string][]string    `toml:"alias"`
 	Link           map[string]LinkTarget  `toml:"link"`
 	Git            map[string]GitHostSpec `toml:"git"`
+	Login          map[string]LoginSite   `toml:"login"`
 	AllowTestHooks bool                   `toml:"allow_test_hooks"`
 }
 
@@ -183,6 +184,19 @@ func Load(home string) (Config, string, error) {
 	}
 	if c.Git == nil {
 		c.Git = map[string]GitHostSpec{}
+	}
+	if c.Login == nil {
+		c.Login = map[string]LoginSite{}
+	}
+	if len(c.Login) > 0 {
+		normalized := make(map[string]LoginSite, len(c.Login))
+		for host, site := range c.Login {
+			key := strings.ToLower(strings.TrimSpace(host))
+			if key != "" {
+				normalized[key] = site
+			}
+		}
+		c.Login = normalized
 	}
 	if c.Policy.Agent == nil {
 		c.Policy.Agent = map[string]PolicyAgentSettings{}

@@ -1,0 +1,142 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"path/filepath"
+	"testing"
+
+	"github.com/camem2442/keycli/internal/app"
+	"github.com/camem2442/keycli/internal/config"
+	"github.com/camem2442/keycli/internal/resolve"
+)
+
+func loginCLI(t *testing.T, home string) func(args ...string) (int, string) {
+	t.Helper()
+	t.Setenv("KC_CONFIG", filepath.Join(home, "config.toml"))
+	return func(args ...string) (int, string) {
+		t.Helper()
+		cfg, _, err := config.Load(home)
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		a := &app.App{Home: home, Config: cfg, ConfigPath: filepath.Join(home, "config.toml")}
+		a.Resolver = resolve.New(cfg, nil, home, func(string) {})
+		root := newRoot(func(context.Context) (*app.App, error) { return a, nil })
+		var buf bytes.Buffer
+		root.SetOut(&buf)
+		root.SetErr(&buf)
+		root.SetArgs(args)
+		code := runRoot(root)
+		return code, buf.String()
+	}
+}
+
+func TestLoginApproveSitesDryRunAndRevoke(t *testing.T) {
+	home := t.TempDir()
+	run := loginCLI(t, home)
+
+	code, out := run("login", "approve", "example.com", "--credential", "demo", "--otp", "demo.otp", "--username", "octocat", "--yes")
+	if code != 0 {
+		t.Fatalf("approve code = %d output = %s", code, out)
+	}
+	cfg, _, err := config.Load(home)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	site, ok := cfg.Login["example.com"]
+	if !ok || site.Credential != "demo" || site.OTP != "demo.otp" || site.Username != "octocat" || !site.AutoEnabled() {
+		t.Fatalf("site = %+v", site)
+	}
+	if site.ApprovedAt == "" {
+		t.Fatal("approved_at was not recorded")
+	}
+
+	code, out = run("login", "sites", "--json")
+	if code != 0 {
+		t.Fatalf("sites code = %d output = %s", code, out)
+	}
+	var payload struct {
+		V     int `json:"v"`
+		Sites []struct {
+			Host       string `json:"host"`
+			Credential string `json:"credential"`
+			OTP        bool   `json:"otp"`
+			Username   bool   `json:"username"`
+			Auto       bool   `json:"auto"`
+		} `json:"sites"`
+	}
+	if err := json.Unmarshal([]byte(out), &payload); err != nil {
+		t.Fatalf("sites json: %v (%s)", err, out)
+	}
+	if payload.V != 1 || len(payload.Sites) != 1 || payload.Sites[0].Host != "example.com" ||
+		!payload.Sites[0].OTP || !payload.Sites[0].Username || !payload.Sites[0].Auto {
+		t.Fatalf("sites payload = %+v", payload)
+	}
+
+	code, out = run("login", "--site", "example.com", "--dry-run", "--json")
+	if code != 0 {
+		t.Fatalf("dry-run code = %d output = %s", code, out)
+	}
+	var plan struct {
+		Status     string `json:"status"`
+		Site       string `json:"site"`
+		Credential string `json:"credential"`
+		OTP        bool   `json:"otp"`
+	}
+	if err := json.Unmarshal([]byte(out), &plan); err != nil {
+		t.Fatalf("plan json: %v (%s)", err, out)
+	}
+	if plan.Status != "dry_run" || plan.Site != "example.com" || plan.Credential != "demo" || !plan.OTP {
+		t.Fatalf("plan = %+v", plan)
+	}
+
+	code, out = run("login", "revoke", "example.com")
+	if code != 0 {
+		t.Fatalf("revoke code = %d output = %s", code, out)
+	}
+	cfg, _, err = config.Load(home)
+	if err != nil {
+		t.Fatalf("Load after revoke: %v", err)
+	}
+	if len(cfg.Login) != 0 {
+		t.Fatalf("revoke left entries: %+v", cfg.Login)
+	}
+}
+
+func TestLoginUnapprovedSiteNeedsApproval(t *testing.T) {
+	home := t.TempDir()
+	run := loginCLI(t, home)
+	code, out := run("login", "--site", "unknown.example", "--dry-run", "--json")
+	if code != 3 {
+		t.Fatalf("code = %d, want 3; output = %s", code, out)
+	}
+	if !bytes.Contains([]byte(out), []byte("needs_approval")) {
+		t.Fatalf("output = %s", out)
+	}
+}
+
+func TestLoginRequiresCDPUnlessDryRun(t *testing.T) {
+	home := t.TempDir()
+	run := loginCLI(t, home)
+	if code, out := run("login", "approve", "example.com", "--credential", "demo", "--yes"); code != 0 {
+		t.Fatalf("approve code = %d output = %s", code, out)
+	}
+	code, out := run("login", "--site", "example.com")
+	if code != 64 {
+		t.Fatalf("code = %d, want 64; output = %s", code, out)
+	}
+}
+
+func TestLoginApproveWithoutTerminalNeedsYes(t *testing.T) {
+	home := t.TempDir()
+	run := loginCLI(t, home)
+	code, out := run("login", "approve", "example.com", "--credential", "demo")
+	if code != 64 {
+		t.Fatalf("code = %d, want 64; output = %s", code, out)
+	}
+	if bytes.Contains([]byte(out), []byte("approved")) {
+		t.Fatalf("unapproved command printed success: %s", out)
+	}
+}
