@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"strings"
 
 	"github.com/camem2442/keycli/internal/cdp"
 )
@@ -129,9 +130,18 @@ func (a *Authenticator) Remove(ctx context.Context) error {
 
 // DecodePrivateKey decodes the base64 PKCS#8 key the authenticator returns.
 func DecodePrivateKey(encoded string) ([]byte, error) {
-	raw, err := base64.StdEncoding.DecodeString(encoded)
+	raw, err := base64.StdEncoding.Strict().DecodeString(strings.TrimSpace(encoded))
 	if err != nil {
 		return nil, fmt.Errorf("passkey: private key is not base64")
 	}
 	return raw, nil
+}
+
+// EncodePrivateKey is the stored form of a PKCS#8 key.
+//
+// The file backend keeps secrets as JSON strings, so writing DER directly
+// would replace invalid UTF-8 bytes with U+FFFD and corrupt the key. Base64
+// keeps every backend text-safe; any backend may round-trip it.
+func EncodePrivateKey(key []byte) string {
+	return base64.StdEncoding.EncodeToString(key)
 }

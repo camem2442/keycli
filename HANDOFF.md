@@ -16,6 +16,11 @@
   base64url을 가정하던 불일치를 찾아 수정했다(직전 main `28ba2f5`은 그런 행을
   `Load`에서 거부해 등록 결과를 다시 읽지 못했다). `Load`·`Upsert`·`Save`가 표기를
   정규화하고, strict Base64만 받으며, suspect/signCount 대조는 `rp_id`까지 본다.
+- **발견·수정**: 실제 CLI 수용에서 파일 backend가 시크릿을 JSON 문자열로
+  저장해 PKCS#8 DER의 비UTF-8 바이트를 U+FFFD로 치환, 등록한 키가 로그인에서
+  `private_key_invalid`로 깨지는 문제를 찾았다. 이제 개인키를 base64 텍스트로
+  저장하고 읽을 때 디코딩한다(키체인·파일 모두 안전). 단위 테스트는
+  메모리 fake라 이 경로를 못 잡았고, 실제 Chrome 수용에서 드러났다.
 - **결정**: P2 Touch ID는 보류한다(Developer ID/App ID 없음, CDP는 키 반출 필요).
   P1 승인 게이트를 일상 경로로 유지하고, P3 Credential Provider는 사람이
   Safari/Chrome에서 직접 쓰는 용도로 분리한다.
