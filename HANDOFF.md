@@ -13,7 +13,8 @@
 - **실제 Chrome 검증** (#119): headless Chrome 158 + 로컬 RP(`localhost`)에서
   등록→리로드→assertion **PASS**(`KC_CHROME_SMOKE=1`, CI는 skip). 이 과정에서
   Chrome CDP가 `credentialId`를 표준 Base64(padding)로 주고받는 반면 메타데이터는
-  base64url을 가정하던 불일치를 찾아 수정했다. `Load`·`Upsert`·`Save`가 표기를
+  base64url을 가정하던 불일치를 찾아 수정했다(직전 main `28ba2f5`은 그런 행을
+  `Load`에서 거부해 등록 결과를 다시 읽지 못했다). `Load`·`Upsert`·`Save`가 표기를
   정규화하고, strict Base64만 받으며, suspect/signCount 대조는 `rp_id`까지 본다.
 - **결정**: P2 Touch ID는 보류한다(Developer ID/App ID 없음, CDP는 키 반출 필요).
   P1 승인 게이트를 일상 경로로 유지하고, P3 Credential Provider는 사람이

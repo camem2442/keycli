@@ -245,4 +245,14 @@ func TestValidateRejectsSecretDerivedFromRawSpelling(t *testing.T) {
 	if err := c.Validate(); err == nil {
 		t.Fatal("secret derived from the raw spelling was accepted")
 	}
+	// Positive control: the same row validates once the secret uses the
+	// canonical derivation.
+	if want, err := SecretName("github.com", std); err == nil {
+		c.Secret = want
+		if err := c.Validate(); err != nil {
+			t.Fatalf("canonical secret rejected: %v", err)
+		}
+	} else {
+		t.Fatal(err)
+	}
 }

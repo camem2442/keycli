@@ -90,11 +90,8 @@ func (f *fakeBrowser) handle(t *testing.T, method string, params json.RawMessage
 			t.Errorf("addCredential params: %v", err)
 			return map[string]any{}
 		}
-		// Chrome stores the credential and reports it in standard Base64;
-		// mirror the canonicalisation the real authenticator does.
-		if id, err := canonicalCredentialID(p.Credential.CredentialID); err == nil {
-			p.Credential.CredentialID = id
-		}
+		// Chrome echoes the id exactly as it was added (standard Base64), so
+		// store it verbatim; canonicalisation must happen on our side.
 		f.added = append(f.added, p.Credential)
 		f.creds = append(f.creds, p.Credential)
 		return map[string]any{}
@@ -301,7 +298,7 @@ func TestLoginAssertsAndAdvancesSignCount(t *testing.T) {
 	if res.Status != StatusAsserted {
 		t.Fatalf("status = %s (%s)", res.Status, res.Reason)
 	}
-	if len(f.added) != 1 || f.added[0].CredentialID != credID {
+	if len(f.added) != 1 || canonicalID(t, f.added[0].CredentialID) != credID {
 		t.Fatalf("credential was not injected: %+v", f.added)
 	}
 	file, err := Load(home)
@@ -370,8 +367,11 @@ func TestLoginMatchesCredentialStoredInStandardBase64(t *testing.T) {
 	if res.Status != StatusAsserted {
 		t.Fatalf("status = %s (%s)", res.Status, res.Reason)
 	}
-	if len(f.added) != 1 || f.added[0].CredentialID != canonical {
-		t.Fatalf("credential was not injected canonically: %+v", f.added)
+	if len(f.added) != 1 || f.added[0].CredentialID != std {
+		t.Fatalf("browser did not receive standard Base64: %+v", f.added)
+	}
+	if canonicalID(t, f.added[0].CredentialID) != canonical {
+		t.Fatalf("injected id does not match the stored credential: %+v", f.added)
 	}
 	file, err := Load(home)
 	if err != nil {
@@ -380,6 +380,15 @@ func TestLoginMatchesCredentialStoredInStandardBase64(t *testing.T) {
 	if file.Credentials[0].SignCount != 4 {
 		t.Fatalf("sign count = %d, want 4", file.Credentials[0].SignCount)
 	}
+}
+
+func canonicalID(t *testing.T, id string) string {
+	t.Helper()
+	raw, err := decodeCredentialID(id)
+	if err != nil {
+		t.Fatalf("decode credential id: %v", err)
+	}
+	return base64.RawURLEncoding.EncodeToString(raw)
 }
 
 func TestLoginDoesNotReadKeyWhenOriginMismatches(t *testing.T) {
@@ -780,7 +789,7 @@ func TestLoginPrefersUsableCredentialOverSuspect(t *testing.T) {
 	}
 	f := &fakeBrowser{origin: "https://github.com", href: "https://github.com/login"}
 	f.onClick = func(f *fakeBrowser) {
-		if len(f.creds) != 1 || f.creds[0].CredentialID != validID {
+		if len(f.creds) != 1 || canonicalID(t, f.creds[0].CredentialID) != validID {
 			t.Errorf("wrong credential injected: %+v", f.creds)
 		}
 		for i := range f.creds {
