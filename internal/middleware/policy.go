@@ -51,7 +51,7 @@ func (p *Policy) Middleware() Middleware {
 	}
 	return func(next Lookup) Lookup {
 		return func(ctx context.Context, name string) ([]byte, string, error) {
-			canon := canonicalForPolicy(p.cfg, name)
+			canon := p.cfg.CanonicalName(name)
 			if d := p.Evaluate(canon); !d.Allowed {
 				return nil, "", &DeniedError{Name: canon, Reason: d.Reason, Rule: d.Rule}
 			}
@@ -137,24 +137,6 @@ func (p *Policy) rulesForAgent() (config.PolicyAgentSettings, bool) {
 	// the configured default guardrail rather than silently bypassing it.
 	spec, source := EffectiveRules(p.cfg, p.agent)
 	return spec, source != "none"
-}
-
-func canonicalForPolicy(cfg config.Config, name string) string {
-	n := strings.ToLower(strings.TrimSpace(name))
-	if n == "" {
-		return name
-	}
-	for canon, aliases := range cfg.Alias {
-		if strings.ToLower(canon) == n {
-			return canon
-		}
-		for _, a := range aliases {
-			if strings.ToLower(a) == n {
-				return canon
-			}
-		}
-	}
-	return name
 }
 
 // matchNameErr reports whether pattern matches name, and whether the pattern is

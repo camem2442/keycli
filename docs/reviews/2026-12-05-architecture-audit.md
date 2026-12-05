@@ -21,8 +21,8 @@
 | F4 | Medium | `internal/cli`가 내부 44개 패키지를 import하고 4,701 LOC/37 파일. 명령 그룹 분리가 없다. | `internal/cli` | **부분** #131: delivery/auth/rotation 그룹 추출. 루트와 비밀 명령은 아직 큼. external handshake는 실제로 `Available`까지 지연 |
 | F5 | Medium | config가 trust input인데 `os.WriteFile`로 직접 덮어써 크래시 시 잘릴 수 있었다. | `config/config.go` `Save` | **수정** #123·#134: `statefile` 원자 쓰기 + flock, `config.Update`로 잠금 안 read-modify-write merge |
 | F6 | Medium | signCount 갱신이 last-writer-wins라 동시 로그인에서 카운터가 역행할 수 있었다. | `passkey/runner.go` | **수정** #124: 최댓값 유지 + out-of-order 테스트 |
-| F7 | Medium | Resolver가 구체 backend 타입(`env`/`link`/`keychain`)을 switch해 레지스트리 확장점을 침식한다. | `resolve.go` `getFromBackend` | **수정** #127: `SourceProvider`/`SourceNamer` 인터페이스, `Link.GetWithSource` |
-| F8 | Medium-Low | `passkey → login` 전체 의존, `secretmeta → app` 역전, `canonicalForPolicy`가 `config.CanonicalName` 재구현. | `passkey/approval.go`, `secretmeta/secretmeta.go`, `middleware/policy.go` | **부분 수정** #125: `internal/site` 추출, `secretmeta`는 `resolve.Resolver`만 받음. canonical 중복은 남음 |
+| F7 | Medium | Resolver가 구체 backend 타입(`env`/`link`/`keychain`)을 switch해 레지스트리 확장점을 침식한다. | `resolve.go` `getFromBackend` | **수정** #127·#135: `SourceProvider`/`SourceNamer` 인터페이스, `Link.GetWithSource`, `backend.TransferStore`로 `FileStore()`의 구체 타입 제거 |
+| F8 | Medium-Low | `passkey → login` 전체 의존, `secretmeta → app` 역전, `canonicalForPolicy`가 `config.CanonicalName` 재구현. | `passkey/approval.go`, `secretmeta/secretmeta.go`, `middleware/policy.go` | **수정** #125·#135: `internal/site` 추출, `secretmeta`는 `resolve.Resolver`만 받음, `middleware`가 `config.CanonicalName` 재사용 |
 | F9 | Medium | 아키텍처 문서가 실제와 불일치. login/passkey/otp/rotation/effect 언급 0회, README의 “네트워크는 target만”도 부정확. | `architecture.md` 70줄, README | **수정**: architecture.md 재작성, README 네트워크 문장 정정 |
 | F10 | Low | 상태 파일마다 temp+rename/flock 구현이 중복되고 로그 회전이 없다. | `passkey`, `otpstate`, `ledger`, `config` | **수정** #123·#132: `statefile` 공용화, `logfile` 크기 회전 |
 | F11 | Low | `middleware.Item` 미사용, `networkSkip()` 항상 true, `Capabilities.Interactive`는 설정만 하고 읽지 않음. | 각 패키지 | **수정** #128·#132: `middleware.Item` 제거, `networkSkip` 인라인, `plugin list`가 `Interactive` 표시 |
@@ -38,7 +38,7 @@
 
 ## 남은 작업
 
-1. **P2**: 남은 CLI 명령 그룹(비밀·MCP·플러그인) 분리(F4), `Resolver.FileStore()`의 구체 타입 제거.
+1. **P2**: 남은 CLI 명령 그룹(비밀·MCP·플러그인) 분리(F4).
 2. **P3**: `interactive`·`login` 스크립트의 장기 커버리지(F12), `.1` 하나를 넘는 로그 보존 정책이 필요해질 때의 회전 확장.
 
 ## 감사 한계

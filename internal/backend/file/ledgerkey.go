@@ -1,7 +1,6 @@
 package file
 
 import (
-	"context"
 	"crypto/rand"
 	"errors"
 
@@ -39,18 +38,3 @@ func (s *Store) LedgerHMACKey() ([]byte, error) {
 
 // ErrNoStoreIdentity is returned when the store cannot be unlocked.
 var ErrNoStoreIdentity = errors.New("file store locked")
-
-// OpenStoreForLedger returns HMAC key if store is available.
-func OpenStoreForLedger(s *Store) ([]byte, error) {
-	ok, reason, err := s.Available(context.Background())
-	if err != nil {
-		return nil, err
-	}
-	if !ok {
-		if reason != "" {
-			return nil, errors.New(reason)
-		}
-		return nil, ErrNoStoreIdentity
-	}
-	return s.LedgerHMACKey()
-}
