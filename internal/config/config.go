@@ -250,11 +250,17 @@ func Save(path string, c Config) error {
 	})
 }
 
+// ErrNoChange tells Update that fn did not modify the config, so the file is
+// not re-encoded. Without it a no-op command would rewrite the user's TOML and
+// drop comments and fields the Go struct does not model.
+var ErrNoChange = errors.New("config unchanged")
+
 // Update loads the current config under the write lock, applies fn and writes
 // the result atomically. Concurrent approvals of different sites therefore
 // merge instead of overwriting each other's read-modify-write result.
 //
 // fn runs while the lock is held and must not call Load/Save/Update again.
+// Returning ErrNoChange skips the write and returns the current config.
 func Update(home string, fn func(*Config) error) (Config, error) {
 	path := ConfigPath(home)
 	var out Config
@@ -264,6 +270,10 @@ func Update(home string, fn func(*Config) error) (Config, error) {
 			return err
 		}
 		if err := fn(&c); err != nil {
+			if errors.Is(err, ErrNoChange) {
+				out = c
+				return nil
+			}
 			return err
 		}
 		if err := saveUnlocked(path, c); err != nil {

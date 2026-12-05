@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -70,6 +71,26 @@ func TestUpdateDoesNotWriteOnError(t *testing.T) {
 	}
 	if len(after.Login) != len(before.Login) {
 		t.Fatalf("failed update changed login: before=%d after=%d", len(before.Login), len(after.Login))
+	}
+}
+
+func TestUpdateNoChangeKeepsFileBytes(t *testing.T) {
+	home, path := updateHome(t)
+	original := "# hand-written note\n[login.\"github.com\"]\n  credential = \"gh\"\n  origin = \"https://github.com\"\n"
+	if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Update(home, func(c *Config) error {
+		return ErrNoChange
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != original {
+		t.Fatalf("unchanged update rewrote the file:\n%s", got)
 	}
 }
 
