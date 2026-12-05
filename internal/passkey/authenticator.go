@@ -130,7 +130,7 @@ func (a *Authenticator) Remove(ctx context.Context) error {
 
 // DecodePrivateKey decodes the base64 PKCS#8 key the authenticator returns.
 func DecodePrivateKey(encoded string) ([]byte, error) {
-	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(encoded))
+	raw, err := base64.StdEncoding.Strict().DecodeString(strings.TrimSpace(encoded))
 	if err != nil {
 		return nil, fmt.Errorf("passkey: private key is not base64")
 	}
