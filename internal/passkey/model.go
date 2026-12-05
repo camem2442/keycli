@@ -65,6 +65,14 @@ func (c Credential) Validate() error {
 	if c.Secret == "" {
 		return errors.New("passkey: empty secret name")
 	}
+	if c.PublicKeyCOSE == "" {
+		// Without the recorded public key the login path cannot prove that the
+		// secret still belongs to this credential.
+		return errors.New("passkey: empty public_key_cose")
+	}
+	if _, err := base64.RawURLEncoding.DecodeString(c.PublicKeyCOSE); err != nil {
+		return errors.New("passkey: public_key_cose is not base64url")
+	}
 	want, err := SecretName(c.RPID, c.CredentialID)
 	if err != nil {
 		return err
@@ -80,8 +88,9 @@ func (c Credential) Validate() error {
 
 // SecretName derives the keycli secret name for one credential.
 //
-// RP IDs are sanitized to [a-z0-9-] and the first 8 hex characters of the
-// credential ID keep two credentials of the same RP apart.
+// The readable prefix is sanitized to [a-z0-9-], which is lossy (a.b and a-b
+// both become a-b), so the full RP ID and the credential ID contribute their
+// own hashes. Two different relying parties can never share a secret name.
 func SecretName(rpID, credentialID string) (string, error) {
 	rp := sanitizeRP(rpID)
 	if rp == "" {
@@ -91,8 +100,9 @@ func SecretName(rpID, credentialID string) (string, error) {
 	if err != nil {
 		raw = []byte(credentialID)
 	}
-	sum := sha256.Sum256(raw)
-	return fmt.Sprintf("passkey-%s-%s", rp, hex.EncodeToString(sum[:4])), nil
+	rpSum := sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(rpID))))
+	credSum := sha256.Sum256(raw)
+	return fmt.Sprintf("passkey-%s-%s-%s", rp, hex.EncodeToString(rpSum[:4]), hex.EncodeToString(credSum[:4])), nil
 }
 
 func sanitizeRP(rpID string) string {

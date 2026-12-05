@@ -86,8 +86,12 @@ var ErrNotApproved = errors.New("passkey: relying party is not approved")
 // ErrOriginMismatch is returned when the browser is on another origin.
 var ErrOriginMismatch = errors.New("passkey: browser origin does not match the approval")
 
-// ErrConsentRequired is returned when a per-run human confirmation is needed.
+// ErrConsentRequired is returned when a per-run human confirmation is needed
+// and no confirmation could be obtained (for example a non-interactive shell).
 var ErrConsentRequired = errors.New("passkey: human consent is required")
+
+// ErrConsentDeclined is returned when the person explicitly refused.
+var ErrConsentDeclined = errors.New("passkey: human consent was declined")
 
 // Consent asks the user to confirm one signature or registration.
 type Consent func(host string) error

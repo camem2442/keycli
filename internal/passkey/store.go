@@ -115,7 +115,9 @@ func Save(home string, f File) error {
 }
 
 // Find returns the first credential for an RP, preferring a user name match.
-// A requested user name never falls back to a different account.
+// A requested user name never falls back to a different account. Suspect
+// credentials are returned so the caller can report them instead of silently
+// treating the RP as unregistered.
 func (f File) Find(rpID, userName string) (Credential, bool) {
 	var fallback *Credential
 	for i := range f.Credentials {
@@ -124,12 +126,9 @@ func (f File) Find(rpID, userName string) (Credential, bool) {
 			continue
 		}
 		if userName != "" {
-			if c.UserName == userName && !c.Suspect {
+			if c.UserName == userName {
 				return c, true
 			}
-			continue
-		}
-		if c.Suspect {
 			continue
 		}
 		if fallback == nil {
@@ -140,6 +139,18 @@ func (f File) Find(rpID, userName string) (Credential, bool) {
 		return *fallback, true
 	}
 	return Credential{}, false
+}
+
+// Count returns how many credentials are stored for an RP, suspect ones
+// included: the user still has to choose or re-register them.
+func (f File) Count(rpID string) int {
+	n := 0
+	for i := range f.Credentials {
+		if f.Credentials[i].RPID == rpID {
+			n++
+		}
+	}
+	return n
 }
 
 // Upsert replaces the credential with the same ID, or appends a new one.

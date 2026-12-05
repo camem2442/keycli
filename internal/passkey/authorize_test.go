@@ -2,6 +2,7 @@ package passkey
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/camem2442/keycli/internal/config"
@@ -71,5 +72,24 @@ func TestAuthorizeAutoTrueSkipsConsent(t *testing.T) {
 	}
 	if _, err := Authorize(cfg, "github.com", "https://github.com", false, consent); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestAuthorizeFailureMapping(t *testing.T) {
+	cases := []struct {
+		err    error
+		status Status
+		reason string
+	}{
+		{ErrNotApproved, StatusNeedsApproval, ReasonNotApproved},
+		{fmt.Errorf("%w: moved", ErrOriginMismatch), StatusDenied, ReasonOriginMismatch},
+		{ErrConsentRequired, StatusNeedsUser, "consent_required"},
+		{ErrConsentDeclined, StatusDenied, "consent_declined"},
+	}
+	for _, tc := range cases {
+		got := authorizeFailure(Result{V: 1}, tc.err)
+		if got.Status != tc.status || got.Reason != tc.reason {
+			t.Errorf("%v -> %s/%s, want %s/%s", tc.err, got.Status, got.Reason, tc.status, tc.reason)
+		}
 	}
 }

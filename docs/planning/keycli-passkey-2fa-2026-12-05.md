@@ -83,8 +83,9 @@ kc CLI
 }
 ```
 
-secret 이름은 RP ID를 `[a-z0-9-]`로 정규화하고 credential ID 앞 8hex를 붙인다.
-한 RP·한 사용자에 기본 1개, `--force`로만 추가한다.
+secret 이름은 `passkey-<정규화 RP>-<RP해시8>-<credential해시8>`이다. 정규화가
+손실돼도 RP 해시가 구분한다. 한 RP에 credential이 여럿이면 로그인에
+`--user-name`이 필요하다.
 
 ### 3.2 CDP 시퀀스
 

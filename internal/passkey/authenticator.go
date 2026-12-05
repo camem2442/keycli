@@ -24,6 +24,12 @@ type RemoteCredential struct {
 	Resident  bool   `json:"isResidentCredential"`
 }
 
+// String keeps the private key out of logs even if a credential is printed.
+func (RemoteCredential) String() string { return "passkey.RemoteCredential{redacted}" }
+
+// GoString keeps the private key out of %#v output.
+func (RemoteCredential) GoString() string { return "passkey.RemoteCredential{redacted}" }
+
 // Authenticator drives one CDP virtual authenticator for a page target.
 type Authenticator struct {
 	client *cdp.Client

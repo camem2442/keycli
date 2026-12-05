@@ -23,6 +23,10 @@ type Secrets interface {
 type Deps struct {
 	Home    string
 	Secrets Secrets
+	// Origin is the origin the caller authorized. Every key read or write
+	// re-reads location.origin and compares it with this value, so a page that
+	// navigates between approval and key use cannot inherit the approval.
+	Origin string
 	// Authorize must succeed before any secret is read or written. A nil
 	// Authorize fails closed: approval and browser origin are the gate, not a
 	// hint. See the 2026-12-05 review on approval not being owner authority.
@@ -60,6 +64,22 @@ func (d Deps) now() time.Time {
 	return time.Now()
 }
 
+// verifyOrigin re-reads the live origin and requires the authorized one.
+func (d Deps) verifyOrigin(ctx context.Context, client *cdp.Client) error {
+	approved := strings.TrimRight(strings.TrimSpace(d.Origin), "/")
+	if approved == "" {
+		return fmt.Errorf("passkey: no authorized origin recorded")
+	}
+	current, err := BrowserOrigin(ctx, client)
+	if err != nil {
+		return err
+	}
+	if !strings.EqualFold(strings.TrimRight(current, "/"), approved) {
+		return fmt.Errorf("%w: browser moved to %q", ErrOriginMismatch, current)
+	}
+	return nil
+}
+
 // BrowserOrigin reads the origin from the page the browser is showing.
 func BrowserOrigin(ctx context.Context, client *cdp.Client) (string, error) {
 	origin, err := client.EvalString(ctx, "location.origin")
@@ -91,7 +111,7 @@ func Register(ctx context.Context, client *cdp.Client, opt Options, deps Deps) (
 	if err != nil {
 		return failed(res, ReasonCDPUnavailable), err
 	}
-	defer func() { _ = auth.Remove(ctx) }()
+	defer removeAuthenticator(ctx, auth)
 
 	before, err := auth.Credentials(ctx)
 	if err != nil {
@@ -123,6 +143,10 @@ func Register(ctx context.Context, client *cdp.Client, opt Options, deps Deps) (
 	if err != nil {
 		return failed(res, "private_key_invalid"), err
 	}
+	// The origin may have changed while the page was creating the credential.
+	if err := deps.verifyOrigin(ctx, client); err != nil {
+		return authorizeFailure(res, err), err
+	}
 	if err := deps.Secrets.Set(ctx, name, key); err != nil {
 		return failed(res, "secret_store_failed"), err
 	}
@@ -149,6 +173,11 @@ func Login(ctx context.Context, client *cdp.Client, opt Options, deps Deps) (Res
 	if err != nil {
 		return failed(res, "metadata_read_failed"), err
 	}
+	if opt.UserName == "" && file.Count(opt.Site) > 1 {
+		// Picking one of several credentials silently would hide the choice
+		// from both the agent and the user.
+		return needsUser(res, ReasonAmbiguousCredential), nil
+	}
 	cred, ok := file.Find(opt.Site, opt.UserName)
 	if !ok {
 		return needsUser(res, ReasonNoCredential), nil
@@ -158,6 +187,11 @@ func Login(ctx context.Context, client *cdp.Client, opt Options, deps Deps) (Res
 	if cred.Suspect {
 		return needsUser(res, ReasonSuspectCredential), nil
 	}
+	// Refuse before the key is read if the page already left the origin the
+	// approval was checked against.
+	if err := deps.verifyOrigin(ctx, client); err != nil {
+		return authorizeFailure(res, err), err
+	}
 	key, err := deps.Secrets.Get(ctx, cred.Secret)
 	if err != nil {
 		return failed(res, "secret_unavailable"), err
@@ -166,7 +200,7 @@ func Login(ctx context.Context, client *cdp.Client, opt Options, deps Deps) (Res
 	if err != nil {
 		return failed(res, "private_key_invalid"), err
 	}
-	if cred.PublicKeyCOSE != "" && cred.PublicKeyCOSE != cose {
+	if cred.PublicKeyCOSE == "" || cred.PublicKeyCOSE != cose {
 		// The metadata points at a key that is not the one recorded for this
 		// credential. Refuse before the browser sees the key.
 		return failed(res, ReasonKeyMismatch), nil
@@ -175,7 +209,7 @@ func Login(ctx context.Context, client *cdp.Client, opt Options, deps Deps) (Res
 	if err != nil {
 		return failed(res, ReasonCDPUnavailable), err
 	}
-	defer func() { _ = auth.Remove(ctx) }()
+	defer removeAuthenticator(ctx, auth)
 	if err := auth.AddCredential(ctx, RemoteCredential{
 		CredentialID: cred.CredentialID,
 		RPID:         cred.RPID,
@@ -192,21 +226,50 @@ func Login(ctx context.Context, client *cdp.Client, opt Options, deps Deps) (Res
 	} else if !ok {
 		return needsUser(res, ReasonButtonNotFound), nil
 	}
-	newCount, ok := waitForAssertion(ctx, auth, cred.SignCount, beforeURL, client, deps)
+	newCount, how, ok := waitForAssertion(ctx, auth, cred.CredentialID, cred.SignCount, beforeURL, client, deps)
 	if !ok {
 		return needsUser(res, ReasonTimeout), nil
 	}
-	_, _ = Update(deps.Home, func(f *File) error {
+	if how == assertionRegressed {
+		if _, err := markSuspect(deps.Home, cred.CredentialID); err != nil {
+			return failed(res, "metadata_write_failed"), err
+		}
+		return needsUser(res, ReasonSignCountRegression), nil
+	}
+	if how == assertionCounter {
+		if _, err := Update(deps.Home, func(f *File) error {
+			for i := range f.Credentials {
+				if f.Credentials[i].CredentialID == cred.CredentialID {
+					f.Credentials[i].SignCount = newCount
+					f.Credentials[i].LastUsedAt = deps.now().UTC().Format(time.RFC3339)
+				}
+			}
+			return nil
+		}); err != nil {
+			return failed(res, "metadata_write_failed"), err
+		}
+	}
+	res.Status = StatusAsserted
+	return res, nil
+}
+
+func removeAuthenticator(ctx context.Context, auth *Authenticator) {
+	// The operation context may already be canceled; cleanup still has to run
+	// so a resident credential is not left in the tab.
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	defer cancel()
+	_ = auth.Remove(cleanup)
+}
+
+func markSuspect(home, credentialID string) (File, error) {
+	return Update(home, func(f *File) error {
 		for i := range f.Credentials {
-			if f.Credentials[i].CredentialID == cred.CredentialID {
-				f.Credentials[i].SignCount = newCount
-				f.Credentials[i].LastUsedAt = deps.now().UTC().Format(time.RFC3339)
+			if f.Credentials[i].CredentialID == credentialID {
+				f.Credentials[i].Suspect = true
 			}
 		}
 		return nil
 	})
-	res.Status = StatusAsserted
-	return res, nil
 }
 
 func waitForNewCredential(ctx context.Context, auth *Authenticator, before []RemoteCredential, deps Deps) (RemoteCredential, bool) {
@@ -214,8 +277,8 @@ func waitForNewCredential(ctx context.Context, auth *Authenticator, before []Rem
 	for _, c := range before {
 		seen[c.CredentialID] = true
 	}
-	deadline := time.Now().Add(deps.timeout())
-	for time.Now().Before(deadline) {
+	deadline := deps.now().Add(deps.timeout())
+	for deps.now().Before(deadline) {
 		if creds, err := auth.Credentials(ctx); err == nil {
 			for _, c := range creds {
 				if !seen[c.CredentialID] {
@@ -228,35 +291,50 @@ func waitForNewCredential(ctx context.Context, auth *Authenticator, before []Rem
 	return RemoteCredential{}, false
 }
 
-func waitForAssertion(ctx context.Context, auth *Authenticator, stored int64, beforeURL string, client *cdp.Client, deps Deps) (int64, bool) {
-	// A counter of -1 means the authenticator reports 0 on every assertion, so
-	// only the page transition can show that the signature was accepted.
-	baseline := stored
-	if baseline < 0 {
-		baseline = 0
-	}
-	deadline := time.Now().Add(deps.timeout())
-	for time.Now().Before(deadline) {
-		count := baseline
+type assertionKind string
+
+const (
+	assertionCounter   assertionKind = "counter"
+	assertionURL       assertionKind = "url"
+	assertionRegressed assertionKind = "regressed"
+)
+
+// waitForAssertion watches the credential the page is expected to use.
+//
+// A credential with a counter must show an increment: a page transition alone
+// does not prove that a signature was produced. A credential without a counter
+// (-1) reports 0 forever, so in that case the page transition is the only
+// signal available.
+func waitForAssertion(ctx context.Context, auth *Authenticator, credentialID string, stored int64, beforeURL string, client *cdp.Client, deps Deps) (int64, assertionKind, bool) {
+	deadline := deps.now().Add(deps.timeout())
+	for deps.now().Before(deadline) {
+		var remote *RemoteCredential
 		if creds, err := auth.Credentials(ctx); err == nil {
-			for _, c := range creds {
-				if c.SignCount > count {
-					count = c.SignCount
+			for i := range creds {
+				if creds[i].CredentialID == credentialID {
+					remote = &creds[i]
+					break
 				}
 			}
 		}
-		if stored >= 0 && count > stored {
-			return count, true
+		if remote != nil && stored >= 0 {
+			if remote.SignCount > stored {
+				return remote.SignCount, assertionCounter, true
+			}
+			if remote.SignCount < 0 || remote.SignCount < stored {
+				// The counter shrank or disappeared. Treat the credential as
+				// compromised until the user registers again.
+				return remote.SignCount, assertionRegressed, true
+			}
 		}
 		if current, err := client.EvalString(ctx, "location.href"); err == nil && current != beforeURL {
 			if stored < 0 {
-				return stored, true
+				return stored, assertionURL, true
 			}
-			return count, true
 		}
 		time.Sleep(deps.pollInterval())
 	}
-	return stored, false
+	return stored, "", false
 }
 
 func clickPasskeyControl(ctx context.Context, client *cdp.Client) (bool, error) {
@@ -281,6 +359,8 @@ func authorizeFailure(res Result, err error) Result {
 		res.Status, res.Reason = StatusDenied, ReasonOriginMismatch
 	case errors.Is(err, ErrConsentRequired):
 		res.Status, res.Reason = StatusNeedsUser, "consent_required"
+	case errors.Is(err, ErrConsentDeclined):
+		res.Status, res.Reason = StatusDenied, "consent_declined"
 	default:
 		res.Status, res.Reason = StatusDenied, "authorization_failed"
 	}

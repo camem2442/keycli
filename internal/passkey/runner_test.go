@@ -194,6 +194,7 @@ func TestRegisterStoresKeyAndMetadata(t *testing.T) {
 	res, err := Register(context.Background(), client, Options{Site: "github.com", UserName: "octocat"}, Deps{
 		Home:      home,
 		Secrets:   secrets,
+		Origin:    "https://github.com",
 		Authorize: func() error { return nil },
 		Poll:      time.Millisecond,
 		Timeout:   time.Second,
@@ -234,6 +235,7 @@ func TestRegisterFailsClosedWithoutGate(t *testing.T) {
 	if _, err := Register(context.Background(), client, Options{Site: "github.com"}, Deps{
 		Home:    t.TempDir(),
 		Secrets: secrets,
+		Origin:  "https://github.com",
 	}); err == nil {
 		t.Fatal("expected an error without an authorization gate")
 	}
@@ -277,6 +279,7 @@ func TestLoginAssertsAndAdvancesSignCount(t *testing.T) {
 	res, err := Login(context.Background(), client, Options{Site: "github.com"}, Deps{
 		Home:      home,
 		Secrets:   secrets,
+		Origin:    "https://github.com",
 		Authorize: func() error { return nil },
 		Poll:      time.Millisecond,
 		Timeout:   time.Second,
@@ -321,6 +324,7 @@ func TestLoginDoesNotReadKeyWhenOriginMismatches(t *testing.T) {
 	res, err := Login(context.Background(), client, Options{Site: "github.com"}, Deps{
 		Home:    home,
 		Secrets: secrets,
+		Origin:  "https://github.com",
 		Authorize: func() error {
 			_, authErr := Authorize(approvedConfig(t, true), "github.com", origin, false, nil)
 			return authErr
@@ -373,6 +377,7 @@ func TestRegisterRejectsCredentialForAnotherRP(t *testing.T) {
 	res, err := Register(context.Background(), client, Options{Site: "github.com"}, Deps{
 		Home:      home,
 		Secrets:   secrets,
+		Origin:    "https://github.com",
 		Authorize: func() error { return nil },
 		Poll:      time.Millisecond,
 		Timeout:   time.Second,
@@ -431,6 +436,7 @@ func TestLoginAcceptsAuthenticatorWithoutCounter(t *testing.T) {
 	res, err := Login(context.Background(), client, Options{Site: "github.com"}, Deps{
 		Home:      home,
 		Secrets:   secrets,
+		Origin:    "https://github.com",
 		Authorize: func() error { return nil },
 		Poll:      time.Millisecond,
 		Timeout:   time.Second,
@@ -472,5 +478,188 @@ func TestCredentialsDecodeMissingCounter(t *testing.T) {
 	}
 	if len(creds) != 1 || creds[0].SignCount != -1 {
 		t.Fatalf("unexpected credentials: %+v", creds)
+	}
+}
+
+func TestLoginRechecksOriginBeforeReadingKey(t *testing.T) {
+	home := t.TempDir()
+	key, cose := genKey(t)
+	credID := base64.RawURLEncoding.EncodeToString([]byte("credential-1"))
+	name, _ := SecretName("github.com", credID)
+	if _, err := Update(home, func(f *File) error {
+		f.Upsert(Credential{RPID: "github.com", CredentialID: credID, Alg: AlgES256, PublicKeyCOSE: cose, Secret: name})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeBrowser{origin: "https://evil.test", href: "https://evil.test"}
+	client, done := dialFake(t, f)
+	defer done()
+	secrets := &memSecrets{values: map[string][]byte{name: key}}
+	res, err := Login(context.Background(), client, Options{Site: "github.com"}, Deps{
+		Home:      home,
+		Secrets:   secrets,
+		Origin:    "https://github.com", // gate was checked for this origin
+		Authorize: func() error { return nil },
+		Poll:      time.Millisecond,
+		Timeout:   50 * time.Millisecond,
+	})
+	if err == nil {
+		t.Fatal("expected the origin re-check to fail")
+	}
+	if res.Status != StatusDenied || res.Reason != ReasonOriginMismatch {
+		t.Fatalf("result = %+v", res)
+	}
+	if secrets.gets != 0 {
+		t.Fatalf("key was read after the origin changed: gets=%d", secrets.gets)
+	}
+}
+
+func TestRegisterRechecksOriginBeforeStoringKey(t *testing.T) {
+	key, _ := genKey(t)
+	f := &fakeBrowser{origin: "https://github.com", href: "https://github.com/settings/passkeys"}
+	f.onClick = func(f *fakeBrowser) {
+		f.creds = append(f.creds, RemoteCredential{
+			CredentialID: base64.RawURLEncoding.EncodeToString([]byte("credential-1")),
+			RPID:         "github.com",
+			PrivateKey:   base64.StdEncoding.EncodeToString(key),
+		})
+		f.origin = "https://evil.test" // navigate away while the key is created
+	}
+	client, done := dialFake(t, f)
+	defer done()
+	secrets := &memSecrets{}
+	res, err := Register(context.Background(), client, Options{Site: "github.com"}, Deps{
+		Home:      t.TempDir(),
+		Secrets:   secrets,
+		Origin:    "https://github.com",
+		Authorize: func() error { return nil },
+		Poll:      time.Millisecond,
+		Timeout:   time.Second,
+	})
+	if err == nil {
+		t.Fatal("expected the origin re-check to fail")
+	}
+	if res.Status != StatusDenied || res.Reason != ReasonOriginMismatch {
+		t.Fatalf("result = %+v", res)
+	}
+	if secrets.sets != 0 {
+		t.Fatalf("key was stored after the origin changed: sets=%d", secrets.sets)
+	}
+}
+
+func TestLoginRequiresCounterIncrement(t *testing.T) {
+	key, cose := genKey(t)
+	credID := base64.RawURLEncoding.EncodeToString([]byte("credential-1"))
+	name, _ := SecretName("github.com", credID)
+	home := t.TempDir()
+	if _, err := Update(home, func(f *File) error {
+		f.Upsert(Credential{RPID: "github.com", CredentialID: credID, Alg: AlgES256, PublicKeyCOSE: cose, Secret: name, SignCount: 3})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeBrowser{origin: "https://github.com", href: "https://github.com/login"}
+	f.onClick = func(f *fakeBrowser) {
+		// The page moved but the counter did not advance: no assertion proof.
+		f.href = "https://github.com/dashboard"
+	}
+	client, done := dialFake(t, f)
+	defer done()
+	secrets := &memSecrets{values: map[string][]byte{name: key}}
+	res, err := Login(context.Background(), client, Options{Site: "github.com"}, Deps{
+		Home:      home,
+		Secrets:   secrets,
+		Origin:    "https://github.com",
+		Authorize: func() error { return nil },
+		Poll:      time.Millisecond,
+		Timeout:   40 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != StatusNeedsUser || res.Reason != ReasonTimeout {
+		t.Fatalf("result = %+v", res)
+	}
+}
+
+func TestLoginDetectsSignCountRegressionAndMarksSuspect(t *testing.T) {
+	key, cose := genKey(t)
+	credID := base64.RawURLEncoding.EncodeToString([]byte("credential-1"))
+	name, _ := SecretName("github.com", credID)
+	home := t.TempDir()
+	if _, err := Update(home, func(f *File) error {
+		f.Upsert(Credential{RPID: "github.com", CredentialID: credID, Alg: AlgES256, PublicKeyCOSE: cose, Secret: name, SignCount: 5})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeBrowser{origin: "https://github.com", href: "https://github.com/login"}
+	f.onClick = func(f *fakeBrowser) {
+		for i := range f.creds {
+			f.creds[i].SignCount = 3
+		}
+	}
+	client, done := dialFake(t, f)
+	defer done()
+	secrets := &memSecrets{values: map[string][]byte{name: key}}
+	res, err := Login(context.Background(), client, Options{Site: "github.com"}, Deps{
+		Home:      home,
+		Secrets:   secrets,
+		Origin:    "https://github.com",
+		Authorize: func() error { return nil },
+		Poll:      time.Millisecond,
+		Timeout:   time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != StatusNeedsUser || res.Reason != ReasonSignCountRegression {
+		t.Fatalf("result = %+v", res)
+	}
+	file, err := Load(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !file.Credentials[0].Suspect {
+		t.Fatal("regressed credential was not marked suspect")
+	}
+	if file.Credentials[0].SignCount != 5 {
+		t.Fatalf("counter was overwritten: %d", file.Credentials[0].SignCount)
+	}
+}
+
+func TestLoginRejectsAmbiguousCredentials(t *testing.T) {
+	home := t.TempDir()
+	key, cose := genKey(t)
+	for _, id := range []string{"one", "two"} {
+		credID := base64.RawURLEncoding.EncodeToString([]byte(id))
+		name, _ := SecretName("github.com", credID)
+		if _, err := Update(home, func(f *File) error {
+			f.Upsert(Credential{RPID: "github.com", CredentialID: credID, UserName: id, Alg: AlgES256, PublicKeyCOSE: cose, Secret: name})
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = key
+	f := &fakeBrowser{origin: "https://github.com", href: "https://github.com/login"}
+	client, done := dialFake(t, f)
+	defer done()
+	secrets := &memSecrets{}
+	res, err := Login(context.Background(), client, Options{Site: "github.com"}, Deps{
+		Home:      home,
+		Secrets:   secrets,
+		Origin:    "https://github.com",
+		Authorize: func() error { return nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != StatusNeedsUser || res.Reason != ReasonAmbiguousCredential {
+		t.Fatalf("result = %+v", res)
+	}
+	if secrets.gets != 0 || f.clicked != 0 {
+		t.Fatalf("ambiguous choice touched the key or the page: gets=%d clicks=%d", secrets.gets, f.clicked)
 	}
 }

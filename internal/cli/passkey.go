@@ -307,18 +307,19 @@ func runPasskeyOp(cmd *cobra.Command, a *app.App, op, rawSite, cdpURL, userName 
 	}
 	consent := func(host string) error {
 		if !interactive.IsTerminal(os.Stdin) {
-			return fmt.Errorf("approval needs a terminal: %w", kcerrors.ErrUsage)
+			// Not a refusal: a human can still finish the step.
+			return passkey.ErrConsentRequired
 		}
 		fmt.Fprintf(cmd.ErrOrStderr(), "sign with a passkey for %s? [y/N] ", host)
 		line, readErr := bufio.NewReader(os.Stdin).ReadString('\n')
 		if readErr != nil {
-			return fmt.Errorf("approval was not readable: %w", kcerrors.ErrUsage)
+			return passkey.ErrConsentRequired
 		}
 		switch strings.ToLower(strings.TrimSpace(line)) {
 		case "y", "yes":
 			return nil
 		default:
-			return fmt.Errorf("user declined: %w", kcerrors.ErrBlocked)
+			return passkey.ErrConsentDeclined
 		}
 	}
 	gate := func() error {
@@ -328,6 +329,7 @@ func runPasskeyOp(cmd *cobra.Command, a *app.App, op, rawSite, cdpURL, userName 
 	deps := passkey.Deps{
 		Home:      a.Home,
 		Secrets:   resolverSecrets{app: a},
+		Origin:    origin,
 		Authorize: gate,
 	}
 	var res passkey.Result
