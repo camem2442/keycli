@@ -1,0 +1,91 @@
+package login
+
+import (
+	"context"
+	"time"
+)
+
+// Session states reported by Observe. They describe what the approved page
+// shows now, not a provider's own session model.
+type SessionState string
+
+const (
+	// SessionSignedIn means no visible login form and a session marker such as
+	// a sign-out control was found.
+	SessionSignedIn SessionState = "signed_in"
+	// SessionSignedOut means a visible password field is on the page.
+	SessionSignedOut SessionState = "signed_out"
+	// SessionMFAPrompt means the page asks for a code instead of a password.
+	SessionMFAPrompt SessionState = "mfa_prompt"
+	// SessionCaptcha means the page shows a CAPTCHA.
+	SessionCaptcha SessionState = "captcha"
+	// SessionNeedsApproval means the site is not in the login allowlist.
+	SessionNeedsApproval SessionState = "needs_approval"
+	// SessionUnknown means the page showed neither a form nor a session marker.
+	SessionUnknown SessionState = "unknown"
+)
+
+// Session is the result of one read-only observation. It carries no values.
+type Session struct {
+	State SessionState `json:"status"`
+	Site  string       `json:"site,omitempty"`
+}
+
+// Observe reads the approved page without touching the credential store. It
+// verifies the same exact origin rule as Run before inspecting the page.
+func Observe(ctx context.Context, opt Options) (Session, error) {
+	if opt.PageWait <= 0 {
+		opt.PageWait = 10 * time.Second
+	}
+	if opt.FieldWait <= 0 {
+		opt.FieldWait = 2 * time.Second
+	}
+	res := Session{Site: opt.Site.Host}
+	if _, err := NormalizeHost(opt.Site.Host); err != nil {
+		return res, err
+	}
+	client, err := dialCDP(ctx, opt.CDPURL)
+	if err != nil {
+		return res, err
+	}
+	defer client.close()
+
+	origin, err := waitForDocument(ctx, client, opt.PageWait)
+	if err != nil {
+		return res, err
+	}
+	if err := verifyOrigin(opt, origin); err != nil {
+		return res, err
+	}
+	fields, err := detect(ctx, client)
+	if err != nil {
+		return res, err
+	}
+	fields = waitForFields(ctx, client, fields, opt.FieldWait)
+	switch {
+	case fields.Captcha:
+		res.State = SessionCaptcha
+		return res, nil
+	case fields.Pass:
+		res.State = SessionSignedOut
+		return res, nil
+	case fields.OTP:
+		res.State = SessionMFAPrompt
+		return res, nil
+	}
+	outcome, err := observePage(ctx, client)
+	if err != nil {
+		return res, err
+	}
+	if outcome.Session {
+		res.State = SessionSignedIn
+		return res, nil
+	}
+	if fields.Cross {
+		// A cross-origin frame may hold the form; do not claim signed-out.
+		res.State = SessionUnknown
+		return res, nil
+	}
+	res.State = SessionUnknown
+	return res, nil
+}

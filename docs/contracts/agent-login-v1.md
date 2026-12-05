@@ -8,9 +8,10 @@ owner: delivery
 에이전트에게 비밀 값을 주는 것이 아니라, **에이전트가 사람에게 묻지 않고
 로그인을 끝내되 값은 에이전트 컨텍스트·로그·argv에 남기지 않는 것**이다.
 
-이 문서는 P1 소스 계약이다. headless Chrome + 로컬 합성 로그인 폼은 **PASS**,
-실제 provider 사이트 로그인과 Safari 27 MCP, Apple Passwords 직접 읽기는
-**NOT VERIFIED**다. 1Password는 연동 대상이 아니라
+이 문서는 P1 소스 계약과 P2 추가분(결과 판정, `kc login status`, 같은
+origin iframe)을 다룬다. headless Chrome + 로컬 합성 로그인 폼(top-level,
+same-origin iframe)은 **PASS**, 실제 provider 사이트 로그인과 Safari 27 MCP,
+Apple Passwords 직접 읽기는 **NOT VERIFIED**다. 1Password는 연동 대상이 아니라
 **대체 대상**이며, CSV 이전 가져오기는 소스·단위 테스트 **COMPLETE**,
 실제 1Password 내보내기 파일 검증은 **NOT VERIFIED**다.
 
@@ -54,34 +55,74 @@ auto = true                 # false면 매 실행마다 사람 승인 필요
    없는 폼 포함). 바뀌면 비밀번호를 넣지 않고 `needs_user:origin_changed`로
    끝낸다.
 
-iframe 안의 로그인 폼은 v1에서 지원하지 않는다. CDP 페이지 대상의 메인
-프레임만 검사하므로 필드를 찾지 못하고 `needs_user:no_password`로 끝난다.
+같은 origin의 iframe 안에 있는 로그인 폼은 지원한다(깊이 3까지). iframe의
+문서는 top 문서와 같은 JS 컨텍스트에서만 읽고, 각 문서의 origin은 브라우저가
+강제한다. **cross-origin iframe은 검사하지 않는다**: 비밀번호 필드를 찾지
+못했는데 cross-origin iframe이 있으면 `needs_user:iframe_cross_origin`으로
+사람에게 넘긴다(내용을 추측하거나 다른 origin에 값을 넣지 않는다).
 
 ## 채우기 순서
 
-1. `input[type=password]`와 그 앞의 사용자 이름 필드를 찾는다.
+1. top 문서와 같은 origin iframe에서 `input[type=password]`와 그 앞의 사용자
+   이름 필드를 찾는다.
 2. CAPTCHA(`g-recaptcha`, `h-captcha`, `turnstile`, `[data-sitekey]`)가 있으면
    `needs_user:captcha`로 끝낸다.
 3. 비밀번호 필드가 없고 passkey 단서가 있으면 `needs_user:passkey`.
 4. 사용자 이름 필드가 있는데 채울 이름이 없으면 `needs_user:no_username`.
-5. 사용자 이름 → 비밀번호를 `Input.insertText`로 입력하고 `Enter`를 보낸다.
-6. 같은 화면에 OTP 필드가 있으면 코드를 입력한다. 없으면 `--otp-wait`
+5. 사용자 이름 → 비밀번호를 `Input.insertText`로 입력한다.
+6. 폼의 **submit 컨트롤**을 클릭한다(없으면 `requestSubmit`, 그다음 `Enter`).
+   iframe 안 폼에는 키 이벤트가 top 문서로 라우팅될 수 있어 Enter만 쓰지 않는다.
+7. 같은 화면에 OTP 필드가 있으면 코드를 입력한다. 없으면 `--otp-wait`
    (기본 6초) 동안 두 번째 단계 코드 필드를 기다린다.
-7. OTP seed가 없으면 `needs_user:otp_missing`으로 사람에게 넘긴다.
+8. OTP seed가 없으면 `needs_user:otp_missing`으로 사람에게 넘긴다.
 
-`filled`는 **폼 제출 완료**를 뜻하며 로그인 성공을 검증한 것이 아니다.
-사이트가 자동으로 리다이렉트되거나 실패 문구를 보여줘도 `filled`일 수 있다.
+## 결과 판정
+
+제출 후 `--outcome-wait`(기본 2초) 동안 페이지를 관찰해 verdict를 고른다.
+판정은 **보수적**이며 페이지 텍스트·URL은 출력하지 않는다.
+
+| verdict | 근거 |
+|---|---|
+| `ok` | 비밀번호 필드가 사라지고, 페이지 URL이 제출 전과 달라지고, 같은 origin에 sign-out 같은 세션 표시가 보인다 |
+| `rejected` | 보이는 alert/error 요소에 인증 실패 문구가 있다 (`login_error`) |
+| `filled` | 제출은 됐지만 위 근거가 없다. `reason`은 `login_unconfirmed` 또는 `still_on_form` |
+
+- URL 변경만으로는 `ok`가 아니다. 세션 표시가 함께 있어야 한다.
+- 오류 문구는 브라우저 안에서 불리언으로만 평가하고, 텍스트를 결과·로그에
+  남기지 않는다.
+- 새로 나타난 CAPTCHA·passkey·OTP 요구는 `needs_user`로 되돌린다.
+
+## 세션 상태(`kc login status`)
+
+`kc login status --site HOST --cdp WS`는 **자격증명을 읽지 않고** 페이지가
+지금 무엇을 보여주는지만 보고한다.
+
+| 상태 | 의미 |
+|---|---|
+| `signed_in` | 비밀번호 필드 없음 + 세션 표시(sign-out 등) |
+| `signed_out` | 보이는 비밀번호 필드가 있음 |
+| `mfa_prompt` | 비밀번호 대신 코드 입력을 요구 |
+| `captcha` | CAPTCHA 표시 |
+| `unknown` | 폼도 세션 표시도 없음(cross-origin iframe 포함) |
+
+origin 검증은 `kc login`과 동일하며, 승인 목록에 없는 사이트는
+`needs_approval`(exit 3)이다. 이 명령은 입력·클릭·전송을 하지 않는다.
 
 ## 출력과 종료 코드
 
 | 상태 | 의미 | exit |
 |---|---|---|
-| `filled` | 비밀번호(+OTP) 입력·제출 완료 | 0 |
+| `ok` | 제출 후 세션 표시와 URL 변경으로 로그인 완료를 확인 | 0 |
+| `filled` | 비밀번호(+OTP) 입력·제출 완료, verdict 없음 | 0 |
+| `rejected` | 페이지가 인증 실패를 표시 | 1 |
 | `needs_approval` | 승인 목록에 없음 / `auto=false` | 3 |
-| `needs_user` | CAPTCHA·passkey·iframe 미지원·origin 변경·OTP seed 없음 | 3 |
+| `needs_user` | CAPTCHA·passkey·cross-origin iframe·origin 변경·OTP seed 없음 | 3 |
 | `denied` | 미들웨어 정책이 자격증명 읽기를 거부 | 5 |
 | `failed` | CDP·페이지 조작 실패 | 1 |
 | usage | 잘못된 `--site`/`--cdp`/플래그 | 64 |
+
+`rejected`는 `failed`와 같은 exit 1을 쓰지만 `--json`의 `status`로 구분한다.
+`rejected`를 받은 에이전트는 같은 값으로 재시도하지 않고 사람에게 알린다.
 
 `--json`은 `{"v":1,"status":"…","site":"…","reason":"…"}`를 stdout에 쓴다.
 값·OTP 코드·페이지 텍스트·실제 URL은 출력하지 않는다.
@@ -90,8 +131,8 @@ iframe 안의 로그인 폼은 v1에서 지원하지 않는다. CDP 페이지 �
 
 - 자격증명/TOTP 읽기는 기존 미들웨어 감사(`~/.kc/audit.log`)를 통과한다.
 - `kc login`은 `~/.kc/login.log`(0600)에 `login.fill`/`login.approve`/
-  `login.revoke` 이벤트를 남긴다. 사이트·이름·상태·에이전트·PID만 있고
-  값 필드는 스키마에 존재하지 않는다.
+  `login.revoke`/`login.status` 이벤트를 남긴다. 사이트·이름·상태·에이전트·PID만
+  있고 값 필드는 스키마에 존재하지 않는다.
 - `kc login approve`는 TTY에서 실행해야 한다. `--yes`는 사용자 스크립트용
   명시적 우회이며, 에이전트가 스스로 승인하는 것을 막는 보안 경계는 아니다.
 
@@ -128,5 +169,6 @@ iframe 안의 로그인 폼은 v1에서 지원하지 않는다. CDP 페이지 �
 - 패스키·CAPTCHA 자동 우회
 - Apple Passwords·1Password 실시간 연동 (1Password는 대체 대상)
 - Apple Passwords 실시간 읽기
-- 사이트별 로그인 성공 판정(로그인 후 검증)
+- cross-origin iframe 내부 검사·자동 채움
+- 제공자별 공식 로그인 확인 API 연동(관찰 휴리스틱만 제공)
 - Safari 27 MCP 어댑터(P2)

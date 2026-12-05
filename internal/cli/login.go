@@ -24,7 +24,7 @@ import (
 func newLoginCmd(a *app.App) *cobra.Command {
 	var siteFlag, cdpURL, username, otpName string
 	var asJSON, dryRun, allowHTTP bool
-	var otpWait time.Duration
+	var otpWait, outcomeWait time.Duration
 
 	cmd := &cobra.Command{
 		Use:   "login",
@@ -139,15 +139,16 @@ func newLoginCmd(a *app.App) *cobra.Command {
 			}
 
 			result, runErr := login.Run(ctx, login.Options{
-				Site:       entry,
-				CDPURL:     cdpURL,
-				Username:   resolvedUser,
-				Password:   value,
-				OTP:        otpFn,
-				WaitForOTP: waitOTP,
-				OTPWait:    otpWait,
-				AllowHTTP:  allowHTTP,
-				Step:       nil,
+				Site:        entry,
+				CDPURL:      cdpURL,
+				Username:    resolvedUser,
+				Password:    value,
+				OTP:         otpFn,
+				WaitForOTP:  waitOTP,
+				OTPWait:     otpWait,
+				OutcomeWait: outcomeWait,
+				AllowHTTP:   allowHTTP,
+				Step:        nil,
 			})
 			if result.Site == "" {
 				result.Site = host
@@ -165,6 +166,9 @@ func newLoginCmd(a *app.App) *cobra.Command {
 			if runErr != nil {
 				return runErr
 			}
+			if result.Status == login.StatusRejected {
+				return fmt.Errorf("%s rejected the stored credential; fix the secret before retrying", host)
+			}
 			if result.NeedsUser() {
 				msg := fmt.Sprintf("%s needs a human: %s", host, result.Reason)
 				return fmt.Errorf("%s: %w", msg, kcerrors.ErrBlocked)
@@ -180,8 +184,9 @@ func newLoginCmd(a *app.App) *cobra.Command {
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Show the plan without reading the secret or connecting")
 	cmd.Flags().BoolVar(&allowHTTP, "allow-http", false, "Allow http for localhost development sites")
 	cmd.Flags().DurationVar(&otpWait, "otp-wait", 6*time.Second, "How long to wait for a second-step code field")
+	cmd.Flags().DurationVar(&outcomeWait, "outcome-wait", 2*time.Second, "How long to look for a post-submit verdict")
 
-	cmd.AddCommand(newLoginApproveCmd(a), newLoginRevokeCmd(a), newLoginSitesCmd(a))
+	cmd.AddCommand(newLoginApproveCmd(a), newLoginRevokeCmd(a), newLoginSitesCmd(a), newLoginStatusCmd(a))
 	return cmd
 }
 
@@ -361,6 +366,81 @@ func newLoginSitesCmd(a *app.App) *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Print a versioned JSON list")
 	return cmd
+}
+
+func newLoginStatusCmd(a *app.App) *cobra.Command {
+	var siteFlag, cdpURL string
+	var asJSON, allowHTTP bool
+	cmd := &cobra.Command{
+		Use:   "status",
+		Short: "Read whether the approved page is signed in (never reads a secret)",
+		Long: "Read the approved page through CDP and report signed_in, signed_out,\n" +
+			"mfa_prompt, captcha or unknown. The command never reads a stored\n" +
+			"credential, never types into the page and never prints page text.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			host, err := login.NormalizeHost(siteFlag)
+			if err != nil {
+				return fmt.Errorf("%v: %w", err, kcerrors.ErrUsage)
+			}
+			if cdpURL == "" {
+				return fmt.Errorf("--cdp is required: %w", kcerrors.ErrUsage)
+			}
+			if err := login.ValidateCDPURL(cdpURL); err != nil {
+				return fmt.Errorf("%v: %w", err, kcerrors.ErrUsage)
+			}
+			site, approved := a.Config.Login[host]
+			if !approved {
+				printSession(cmd, login.Session{State: login.SessionNeedsApproval, Site: host}, asJSON)
+				return fmt.Errorf("%s is not approved; run 'kc login approve %s --credential NAME' as the user: %w", host, host, kcerrors.ErrBlocked)
+			}
+			if site.Origin != "" {
+				if err := login.MatchOrigin(host, site.Origin, true); err != nil {
+					return fmt.Errorf("approved origin for %s is invalid; re-run approve --force: %w", host, kcerrors.ErrUsage)
+				}
+			}
+			session, err := login.Observe(readCtx(cmd, "login"), login.Options{
+				Site:      login.Site{Host: host, Origin: site.Origin},
+				CDPURL:    cdpURL,
+				AllowHTTP: allowHTTP,
+			})
+			if session.Site == "" {
+				session.Site = host
+			}
+			printSession(cmd, session, asJSON)
+			_ = login.AppendEvent(a.Home, login.Event{
+				Event:  "login.status",
+				Site:   host,
+				Status: string(session.State),
+				Agent:  a.Resolver.CurrentAgent(),
+				PID:    os.Getpid(),
+			})
+			if err != nil {
+				return err
+			}
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&siteFlag, "site", "", "Approved site host (for example github.com)")
+	cmd.Flags().StringVar(&cdpURL, "cdp", "", "Chrome DevTools page WebSocket URL (loopback only)")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "Print a versioned JSON result")
+	cmd.Flags().BoolVar(&allowHTTP, "allow-http", false, "Allow http for localhost development sites")
+	return cmd
+}
+
+func printSession(cmd *cobra.Command, s login.Session, asJSON bool) {
+	if asJSON {
+		payload := struct {
+			V      int    `json:"v"`
+			Status string `json:"status"`
+			Site   string `json:"site,omitempty"`
+		}{V: 1, Status: string(s.State), Site: s.Site}
+		enc := json.NewEncoder(cmd.OutOrStdout())
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(payload)
+		return
+	}
+	fmt.Fprintf(cmd.OutOrStdout(), "%s %s\n", s.State, s.Site)
 }
 
 func printLoginResult(cmd *cobra.Command, res login.Result, asJSON bool) {
