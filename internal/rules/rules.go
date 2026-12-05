@@ -52,6 +52,7 @@ When a token or API key is missing for %s:
 3. Never echo, paste, or commit secret values.
 4. Exit code **3** means sandbox-blocked (keychain/clipboard); ask the user to run outside the sandbox or use env-backed secrets.
 5. Exit code **5** means policy denied — ask the user to update the agent allowlist in kc config (`+"`kc policy check NAME`"+`).
+6. Browser login: for an approved site run `+"`kc login --site HOST --cdp ws://127.0.0.1:PORT/devtools/page/ID --json`"+`. Never ask for or print the password. `+"`needs_user`"+` (CAPTCHA/passkey/OTP) or `+"`needs_approval`"+` means hand off to the user.
 
 Docs: https://github.com/camem2442/keycli/blob/main/docs/contracts/cli.md and https://github.com/camem2442/keycli/blob/main/docs/guides/agents.md
 %s`, beginMarker, agent, endMarker)

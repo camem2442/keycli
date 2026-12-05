@@ -1,0 +1,27 @@
+package config
+
+// LoginSite is one human-approved browser login target.
+//
+// The entry is the allowlist: a site only becomes usable by `kc login` after
+// `kc login approve` writes it. Credential names are resolved through the
+// normal resolver, so middleware policy and audit still apply.
+type LoginSite struct {
+	Credential string `toml:"credential"`
+	OTP        string `toml:"otp,omitempty"`
+	Origin     string `toml:"origin,omitempty"`
+	Username   string `toml:"username,omitempty"`
+	ApprovedAt string `toml:"approved_at,omitempty"`
+	// Auto keeps the entry usable without another human prompt. Nil defaults
+	// to true; an explicit false makes every run ask again.
+	Auto *bool `toml:"auto,omitempty"`
+}
+
+// AutoEnabled reports whether agents may use the site without a new approval.
+func (s LoginSite) AutoEnabled() bool {
+	return s.Auto == nil || *s.Auto
+}
+
+// LoginEnabled returns whether any site has been approved.
+func (c Config) LoginEnabled() bool {
+	return len(c.Login) > 0
+}

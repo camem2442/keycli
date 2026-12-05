@@ -15,7 +15,7 @@ func TestPlanCSVImportSkipsRowsWithoutPassword(t *testing.T) {
 		{Title: "GitHub", Username: "octocat", Password: "synthetic-only"},
 		{Title: "No password", Username: "someone"},
 	}
-	plans, stats := planCSVImport(rows, canonNone, map[string]bool{}, false, false)
+	plans, stats := planCSVImport(rows, canonNone, map[string]bool{}, false, false, "Apple Passwords")
 	if len(plans) != 1 || plans[0].name != "github" {
 		t.Fatalf("plans = %v", plans)
 	}
@@ -30,7 +30,7 @@ func TestPlanCSVImportSuffixesDuplicateTitles(t *testing.T) {
 		{Title: "bank", Password: "two"},
 		{Title: "Bank!", Password: "three"},
 	}
-	plans, _ := planCSVImport(rows, canonNone, map[string]bool{}, false, false)
+	plans, _ := planCSVImport(rows, canonNone, map[string]bool{}, false, false, "Apple Passwords")
 	var names []string
 	for _, p := range plans {
 		names = append(names, p.name)
@@ -46,7 +46,7 @@ func TestPlanCSVImportKeepsVerificationCodeOnlyOnRequest(t *testing.T) {
 		Password: "synthetic-only",
 		OTPAuth:  "otpauth://totp?secret=SYNTHETIC&algorithm=SHA1&digits=6&period=30",
 	}}
-	plans, stats := planCSVImport(rows, canonNone, map[string]bool{}, false, false)
+	plans, stats := planCSVImport(rows, canonNone, map[string]bool{}, false, false, "Apple Passwords")
 	if len(plans) != 1 || stats.otp != 1 {
 		t.Fatalf("default must keep the code out of the store: %v %+v", plans, stats)
 	}
@@ -56,7 +56,7 @@ func TestPlanCSVImportKeepsVerificationCodeOnlyOnRequest(t *testing.T) {
 		}
 	}
 
-	plans, stats = planCSVImport(rows, canonNone, map[string]bool{}, true, false)
+	plans, stats = planCSVImport(rows, canonNone, map[string]bool{}, true, false, "Apple Passwords")
 	if len(plans) != 2 || stats.otp != 0 {
 		t.Fatalf("--keep-otp plans = %v stats = %+v", plans, stats)
 	}
@@ -93,7 +93,7 @@ func TestPlanCSVImportCanonicalisesAliasSoForceIsRequired(t *testing.T) {
 		return name
 	}
 	rows := []applecsv.Row{{Title: "gh", Password: "synthetic-only"}}
-	plans, _ := planCSVImport(rows, alias, map[string]bool{"github": true}, false, false)
+	plans, _ := planCSVImport(rows, alias, map[string]bool{"github": true}, false, false, "Apple Passwords")
 	if len(plans) != 1 || plans[0].name != "github" {
 		t.Fatalf("alias not canonicalised: %+v", plans)
 	}
@@ -108,7 +108,7 @@ func TestPlanCSVImportSuffixAvoidsExistingName(t *testing.T) {
 		{Title: "bank", Password: "two"},
 	}
 	existing := map[string]bool{"bank-2": true}
-	plans, _ := planCSVImport(rows, canonNone, existing, false, false)
+	plans, _ := planCSVImport(rows, canonNone, existing, false, false, "Apple Passwords")
 	var names []string
 	for _, p := range plans {
 		names = append(names, p.name)
@@ -142,7 +142,7 @@ func TestSummariseCapsList(t *testing.T) {
 }
 
 func TestPlanCSVImportKeepsWhitespacePassword(t *testing.T) {
-	plans, stats := planCSVImport([]applecsv.Row{{Title: "Fixture", Password: " 	 "}}, canonNone, nil, false, false)
+	plans, stats := planCSVImport([]applecsv.Row{{Title: "Fixture", Password: " 	 "}}, canonNone, nil, false, false, "Apple Passwords")
 	if len(plans) != 1 || string(plans[0].value) != " 	 " || stats.noPassword != 0 {
 		t.Fatal("nonempty whitespace-only value must be preserved")
 	}
