@@ -11,6 +11,7 @@ import (
 	"github.com/camem2442/keycli/internal/agebundle"
 	"github.com/camem2442/keycli/internal/app"
 	"github.com/camem2442/keycli/internal/applecsv"
+	"github.com/camem2442/keycli/internal/cli/cliputil"
 	"github.com/camem2442/keycli/internal/dotenv"
 	"github.com/camem2442/keycli/internal/exportrecv"
 	"github.com/camem2442/keycli/internal/kcerrors"
@@ -259,7 +260,7 @@ func exportDotenv(cmd *cobra.Command, a *app.App, secrets map[string][]byte, std
 	if isTTY && stdout {
 		fmt.Fprintln(cmd.ErrOrStderr(), "kc: --stdout는 stdout이 TTY가 아닐 때만 사용하세요. 클립보드로 복사합니다.")
 	}
-	if err := clipboardCopyWithAutoClear(a, text, true); err != nil {
+	if err := cliputil.CopyWithAutoClear(a, text, true); err != nil {
 		return err
 	}
 	fmt.Fprintln(cmd.ErrOrStderr(), "kc: dotenv를 클립보드에 복사했습니다. 자동 삭제됩니다.")

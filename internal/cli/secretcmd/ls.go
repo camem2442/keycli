@@ -1,4 +1,4 @@
-package cli
+package secretcmd
 
 import (
 	"encoding/json"
@@ -10,7 +10,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func newLSCmd(a *app.App) *cobra.Command {
+// NewLSCmd builds the lscmd command.
+func NewLSCmd(a *app.App) *cobra.Command {
 	var asJSON bool
 	var showAll bool
 	var showStale bool

@@ -1,4 +1,4 @@
-package cli
+package secretcmd
 
 import (
 	"fmt"
@@ -20,7 +20,8 @@ import (
 	"golang.org/x/term"
 )
 
-func newSetCmd(a *app.App) *cobra.Command {
+// NewSetCmd builds the setcmd command.
+func NewSetCmd(a *app.App) *cobra.Command {
 	var fromClip bool
 	var note string
 	var expiresStr string

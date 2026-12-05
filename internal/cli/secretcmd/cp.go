@@ -1,4 +1,4 @@
-package cli
+package secretcmd
 
 import (
 	"fmt"
@@ -6,13 +6,16 @@ import (
 	"time"
 
 	"github.com/camem2442/keycli/internal/app"
+	"github.com/camem2442/keycli/internal/cli/cliputil"
+	"github.com/camem2442/keycli/internal/cli/otputil"
 	"github.com/camem2442/keycli/internal/clip"
 	"github.com/camem2442/keycli/internal/interactive"
 	"github.com/camem2442/keycli/internal/kcerrors"
 	"github.com/spf13/cobra"
 )
 
-func newCpCmd(a *app.App) *cobra.Command {
+// NewCpCmd builds the cpcmd command.
+func NewCpCmd(a *app.App) *cobra.Command {
 	var asOTP bool
 	cmd := &cobra.Command{
 		Use:   "cp [NAME]",
@@ -43,14 +46,14 @@ func newCpCmd(a *app.App) *cobra.Command {
 				name = selected.Name
 			}
 			if asOTP {
-				_, code, err := otpCode(cmd.Context(), a, "cp", name, time.Now())
+				_, code, err := otputil.Code(cmd.Context(), a, "cp", name, time.Now())
 				if err != nil {
 					if kcerrors.Code(err) == kcerrors.ExitDenied {
 						fmt.Fprintf(os.Stderr, "kc: 정책에 의해 '%s' 읽기가 거부되었습니다. 사용자에게 허용 목록 변경을 요청하세요.\n", name)
 					}
 					return err
 				}
-				if err := clipboardCopyWithAutoClear(a, code, os.Getenv("KC_CLIP_OSC52") == "1"); err != nil {
+				if err := cliputil.CopyWithAutoClear(a, code, os.Getenv("KC_CLIP_OSC52") == "1"); err != nil {
 					return err
 				}
 				fmt.Fprintf(os.Stderr, "kc: %s 일회용 코드 복사됨 (%v 후 자동 삭제)\n", name, clip.AutoClearDelay())
@@ -64,7 +67,7 @@ func newCpCmd(a *app.App) *cobra.Command {
 				return err
 			}
 			text := string(val)
-			if err := clipboardCopyWithAutoClear(a, text, os.Getenv("KC_CLIP_OSC52") == "1"); err != nil {
+			if err := cliputil.CopyWithAutoClear(a, text, os.Getenv("KC_CLIP_OSC52") == "1"); err != nil {
 				return err
 			}
 			fmt.Fprintf(os.Stderr, "kc: %s 복사됨 (%v 후 자동 삭제)\n", name, clip.AutoClearDelay())

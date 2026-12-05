@@ -1,4 +1,4 @@
-package cli
+package secretcmd
 
 import (
 	"fmt"
@@ -9,11 +9,13 @@ import (
 
 	"github.com/camem2442/keycli/internal/app"
 	"github.com/camem2442/keycli/internal/cli/cliutil"
+	"github.com/camem2442/keycli/internal/cli/otputil"
 	"github.com/camem2442/keycli/internal/kcerrors"
 	"github.com/spf13/cobra"
 )
 
-func newExecCmd(a *app.App) *cobra.Command {
+// NewExecCmd builds the execcmd command.
+func NewExecCmd(a *app.App) *cobra.Command {
 	var only []string
 	var otpNames []string
 	var require bool
@@ -77,7 +79,7 @@ func newExecCmd(a *app.App) *cobra.Command {
 				}
 			}
 			for _, name := range otpNames {
-				_, code, err := otpCode(cmd.Context(), a, "exec", name, time.Now())
+				_, code, err := otputil.Code(cmd.Context(), a, "exec", name, time.Now())
 				if err != nil {
 					if kcerrors.Code(err) == kcerrors.ExitNotFound {
 						fmt.Fprintf(os.Stderr, "kc: OTP 시크릿 '%s' 없음. 자식 프로세스를 시작하지 않습니다.\n", name)
@@ -87,7 +89,7 @@ func newExecCmd(a *app.App) *cobra.Command {
 					}
 					return err
 				}
-				env = append(env, otpEnvKey(a.Resolver.CanonicalName(name))+"="+code)
+				env = append(env, otputil.EnvKey(a.Resolver.CanonicalName(name))+"="+code)
 			}
 			c := exec.Command(args[0], args[1:]...)
 			c.Env = env

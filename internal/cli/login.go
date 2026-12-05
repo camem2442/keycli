@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/camem2442/keycli/internal/app"
+	"github.com/camem2442/keycli/internal/cli/otputil"
 	"github.com/camem2442/keycli/internal/config"
 	"github.com/camem2442/keycli/internal/interactive"
 	"github.com/camem2442/keycli/internal/kcerrors"
@@ -133,7 +134,7 @@ func newLoginCmd(a *app.App) *cobra.Command {
 				if err != nil {
 					return "", false, fmt.Errorf("one-time code entry is not a valid seed")
 				}
-				code, err := otpCodeFor(a.Home, otpStateKey(a, otpEntryName), cfg, time.Now(), false)
+				code, err := otputil.CodeFor(a.Home, otputil.StateKey(a, otpEntryName), cfg, time.Now(), false)
 				if err != nil {
 					return "", false, err
 				}
