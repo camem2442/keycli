@@ -118,12 +118,12 @@ func newImportCmd(a *app.App) *cobra.Command {
 				fmt.Fprintf(cmd.ErrOrStderr(), "kc: --force: overwriting %d existing secret(s): %s\n",
 					len(overwrites), strings.Join(overwrites, ", "))
 			}
-			stored, err := secretmeta.StoredAll(cmd.Context(), a)
+			stored, err := secretmeta.StoredAll(cmd.Context(), a.Resolver)
 			if err != nil {
 				return err
 			}
 			for name, val := range secrets {
-				prev, ok := stored[secretmeta.Key(a, name)]
+				prev, ok := stored[secretmeta.Key(a.Resolver, name)]
 				meta := secretmeta.Preserve(prev, ok, backend.Meta{})
 				if err := a.Resolver.Set(cmd.Context(), name, val, meta); err != nil {
 					return err

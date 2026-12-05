@@ -68,7 +68,7 @@ func newSetCmd(a *app.App) *cobra.Command {
 			if kind == "none" {
 				kind = ""
 			}
-			prev, hasPrev, err := secretmeta.Stored(cmd.Context(), a, name)
+			prev, hasPrev, err := secretmeta.Stored(cmd.Context(), a.Resolver, name)
 			if err != nil {
 				return err
 			}

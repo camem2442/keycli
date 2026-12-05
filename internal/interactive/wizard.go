@@ -116,7 +116,7 @@ func RunSetWizard(ctx context.Context, a *app.App, initialName string) (string, 
 	// Save to resolver. The wizard collects no classification, so keep any
 	// that the entry already had.
 	meta := backend.Meta{Note: note, Expires: exp}
-	prev, ok, err := secretmeta.Stored(ctx, a, name)
+	prev, ok, err := secretmeta.Stored(ctx, a.Resolver, name)
 	if err != nil {
 		return "", err
 	}
