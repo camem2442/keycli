@@ -161,9 +161,10 @@ github = ["gh", "GITHUB_TOKEN", "GH_TOKEN"]
 ## 검증 게이트
 
 PR은 `.github/workflows/verify.yml`의 `verify` job을 required check로 둔다.
-이 job은 표준 GitHub-hosted Ubuntu runner에서 `gofmt`, `go vet ./...`,
-`go test -tags=kc_testhooks ./...`, `GOOS=linux GOARCH=arm64 go build ./...`를
-실행한다. 공개 저장소의 표준 runner는 무료다.
+이 job은 표준 GitHub-hosted Ubuntu runner에서 `verify.sh --suite unit|docs|policy`,
+`GOOS=darwin GOARCH={arm64,amd64} go vet ./...`, `GOOS=linux GOARCH=arm64 go build ./...`를
+실행한다. 기존 isolated-source 게이트가 돌리던 docs/policy/unit 범위를 유지하고
+macOS cross-vet과 Linux 빌드를 더한다. 공개 저장소의 표준 runner는 무료다.
 
 기존 `.github/workflows/test.yml`의 `isolated-source` job은 공개
 self-hosted 실행을 피하기 위해 계속 skip된다. 이 job의 skip은 검증을 뜻하지

@@ -28,16 +28,18 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: Check formatting
+      # These are the suites the previous isolated-source gate ran, plus a
+      # macOS cross-vet and the Linux ARM64 build. Keeping the same scope
+      # means the required check does not weaken what main already enforced.
+      - name: Format, vet and unit tests
+        run: bash verify.sh --suite unit
+      - name: Documentation checks
+        run: bash verify.sh --suite docs
+      - name: Secret-pattern scan
+        run: bash verify.sh --suite policy
+      - name: Vet macOS targets
         run: |
-          unformatted="$(gofmt -l .)"
-          if [ -n "$unformatted" ]; then
-            printf 'gofmt needed on:\n%s\n' "$unformatted" >&2
-            exit 1
-          fi
-      - name: Vet
-        run: go vet ./...
-      - name: Unit tests
-        run: go test -tags=kc_testhooks ./...
+          GOOS=darwin GOARCH=arm64 go vet ./...
+          GOOS=darwin GOARCH=amd64 go vet ./...
       - name: Build Linux ARM64
         run: GOOS=linux GOARCH=arm64 go build ./...

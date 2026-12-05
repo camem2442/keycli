@@ -68,11 +68,23 @@ run_docs() {
 
 run_policy() {
   local scan_status
-  if rg -n 'AGE-SECRET-KEY-|ghp_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{10,}' --glob '!verify.sh' .; then
-    echo "possible secret pattern in tree" >&2
-    exit 1
+  local pattern='AGE-SECRET-KEY-|ghp_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{10,}'
+  # rg is not installed on every runner/agent. Fall back to grep -E, skipping
+  # .git and binary files so the scan stays useful without new tooling.
+  if command -v rg >/dev/null 2>&1; then
+    if rg -n "$pattern" --glob '!verify.sh' .; then
+      echo "possible secret pattern in tree" >&2
+      exit 1
+    else
+      scan_status=$?
+    fi
   else
-    scan_status=$?
+    if grep -rEnI --exclude=verify.sh --exclude-dir=.git --exclude-dir=dist "$pattern" .; then
+      echo "possible secret pattern in tree" >&2
+      exit 1
+    else
+      scan_status=$?
+    fi
   fi
   if [[ "$scan_status" -ne 1 ]]; then
     echo "secret pattern scan failed (exit $scan_status)" >&2
