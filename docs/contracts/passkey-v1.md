@@ -89,6 +89,10 @@ CDP가 붙어 있는 동안만 유효하며, 브라우저 재시작 뒤에는 `a
  "created_at":"…","last_used_at":"…","suspect":false}]}
 ```
 
+`credential_id`는 메타데이터에 **unpadded base64url**로 저장한다. Chrome CDP는
+표준 Base64(padding 포함)로 주고받으므로 경계에서 변환한다. 어느 표기로
+들어와도 같은 credential로 취급한다.
+
 `sign_count`가 `-1`이면 인증자가 카운터를 제공하지 않는 것이며, 매 assertion이
 0을 보고한다(CDP `Credential.signCount` 계약). 이 경우 로그인 성공 판정은
 페이지 전환으로만 하고 값을 0으로 덮어쓰지 않는다.
@@ -108,3 +112,5 @@ user handle 필드는 없다.
 - iCloud/Chrome/1Password의 기존 패스키는 가져올 수 없다.
 - Chrome+CDP에서만 동작한다. Safari 통합은 계획 단계다.
 - 실제 provider 등록·로그인은 아직 **NOT VERIFIED**다.
+- 로컬 RP 페이지(`localhost`, 실제 Chrome)로 등록→assertion 경로는
+  `KC_CHROME_SMOKE=1` 테스트에서 확인했다.

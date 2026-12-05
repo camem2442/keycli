@@ -53,8 +53,8 @@ func (c Credential) Validate() error {
 	if c.CredentialID == "" {
 		return errors.New("passkey: empty credential_id")
 	}
-	if _, err := base64.RawURLEncoding.DecodeString(c.CredentialID); err != nil {
-		return errors.New("passkey: credential_id is not base64url")
+	if _, err := decodeCredentialID(c.CredentialID); err != nil {
+		return errors.New("passkey: credential_id is not base64")
 	}
 	if c.SignCount < -1 {
 		return fmt.Errorf("passkey: invalid sign_count %d", c.SignCount)
@@ -96,7 +96,7 @@ func SecretName(rpID, credentialID string) (string, error) {
 	if rp == "" {
 		return "", errors.New("passkey: rp_id has no usable characters")
 	}
-	raw, err := base64.RawURLEncoding.DecodeString(credentialID)
+	raw, err := decodeCredentialID(credentialID)
 	if err != nil {
 		raw = []byte(credentialID)
 	}
@@ -122,6 +122,43 @@ func sanitizeRP(rpID string) string {
 		}
 	}
 	return strings.Trim(b.String(), "-")
+}
+
+// decodeCredentialID accepts the encodings Chrome and other tools use:
+// standard or URL-safe Base64, padded or not.
+func decodeCredentialID(value string) ([]byte, error) {
+	if value == "" {
+		return nil, errors.New("passkey: empty credential id")
+	}
+	for _, enc := range []*base64.Encoding{
+		base64.RawURLEncoding, base64.URLEncoding,
+		base64.StdEncoding, base64.RawStdEncoding,
+	} {
+		if raw, err := enc.DecodeString(value); err == nil && len(raw) > 0 {
+			return raw, nil
+		}
+	}
+	return nil, errors.New("passkey: credential id is not base64")
+}
+
+// canonicalCredentialID returns the unpadded URL-safe form used in metadata
+// and state keys, regardless of how the browser spelled the id.
+func canonicalCredentialID(value string) (string, error) {
+	raw, err := decodeCredentialID(value)
+	if err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(raw), nil
+}
+
+// encodeCredentialIDForBrowser returns the standard padded Base64 that Chrome's
+// CDP WebAuthn domain expects when a credential is added.
+func encodeCredentialIDForBrowser(value string) (string, error) {
+	raw, err := decodeCredentialID(value)
+	if err != nil {
+		return "", err
+	}
+	return base64.StdEncoding.EncodeToString(raw), nil
 }
 
 // NewCredential fills the fields that every registration shares.

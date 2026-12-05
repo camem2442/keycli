@@ -88,6 +88,11 @@ func (f *fakeBrowser) handle(t *testing.T, method string, params json.RawMessage
 			t.Errorf("addCredential params: %v", err)
 			return map[string]any{}
 		}
+		// Chrome stores the credential and reports it in standard Base64;
+		// mirror the canonicalisation the real authenticator does.
+		if id, err := canonicalCredentialID(p.Credential.CredentialID); err == nil {
+			p.Credential.CredentialID = id
+		}
 		f.added = append(f.added, p.Credential)
 		f.creds = append(f.creds, p.Credential)
 		return map[string]any{}

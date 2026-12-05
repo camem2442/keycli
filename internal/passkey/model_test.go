@@ -80,3 +80,46 @@ func TestCredentialStringIsRedacted(t *testing.T) {
 		t.Fatalf("GoString leaks the credential id: %s", got)
 	}
 }
+
+func TestCredentialIDEncodings(t *testing.T) {
+	raw := []byte("credential bytes")
+	variants := []string{
+		base64.RawURLEncoding.EncodeToString(raw),
+		base64.URLEncoding.EncodeToString(raw),
+		base64.StdEncoding.EncodeToString(raw), // Chrome's CDP spelling
+		base64.RawStdEncoding.EncodeToString(raw),
+	}
+	for _, v := range variants {
+		id, err := canonicalCredentialID(v)
+		if err != nil {
+			t.Fatalf("canonical %q: %v", v, err)
+		}
+		if id != variants[0] {
+			t.Fatalf("canonical %q = %q, want %q", v, id, variants[0])
+		}
+		out, err := encodeCredentialIDForBrowser(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out != variants[2] {
+			t.Fatalf("browser encoding = %q, want standard padded %q", out, variants[2])
+		}
+	}
+	if _, err := canonicalCredentialID("!!!"); err == nil {
+		t.Fatal("invalid credential id accepted")
+	}
+	c := Credential{
+		RPID:          "github.com",
+		CredentialID:  variants[2], // padded standard Base64
+		Alg:           AlgES256,
+		PublicKeyCOSE: base64.RawURLEncoding.EncodeToString([]byte("cose")),
+	}
+	name, err := SecretName(c.RPID, c.CredentialID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Secret = name
+	if err := c.Validate(); err != nil {
+		t.Fatalf("standard Base64 credential id rejected: %v", err)
+	}
+}

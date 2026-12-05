@@ -75,6 +75,13 @@ func (a *Authenticator) Credentials(ctx context.Context) ([]RemoteCredential, er
 	if err := a.client.Call(ctx, "WebAuthn.getCredentials", map[string]any{"authenticatorId": a.id}, &out); err != nil {
 		return nil, fmt.Errorf("passkey: read credentials: %w", err)
 	}
+	// Chrome returns standard Base64; keep one canonical spelling in memory so
+	// dedupe, metadata and state keys agree.
+	for i := range out.Credentials {
+		if id, err := canonicalCredentialID(out.Credentials[i].CredentialID); err == nil {
+			out.Credentials[i].CredentialID = id
+		}
+	}
 	return out.Credentials, nil
 }
 
@@ -83,8 +90,12 @@ func (a *Authenticator) AddCredential(ctx context.Context, cred RemoteCredential
 	if cred.CredentialID == "" || cred.RPID == "" || cred.PrivateKey == "" {
 		return fmt.Errorf("passkey: incomplete credential")
 	}
+	credentialID, err := encodeCredentialIDForBrowser(cred.CredentialID)
+	if err != nil {
+		return fmt.Errorf("passkey: credential id is not base64")
+	}
 	payload := map[string]any{
-		"credentialId":         cred.CredentialID,
+		"credentialId":         credentialID,
 		"rpId":                 cred.RPID,
 		"privateKey":           cred.PrivateKey,
 		"userHandle":           cred.UserHandle,
