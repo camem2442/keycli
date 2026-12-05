@@ -3,6 +3,7 @@ package logfile
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -76,18 +77,66 @@ func TestAppendLineReplacesPreviousArchive(t *testing.T) {
 	}
 }
 
+func TestAppendLineKeepShiftsGenerations(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "test.log")
+	for _, line := range []string{"aaaa", "bbbb", "cccc", "dddd"} {
+		if err := AppendLineKeep(path, []byte(line), 5, 3, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for generation, want := range map[int]string{1: "cccc\n", 2: "bbbb\n", 3: "aaaa\n"} {
+		raw, err := os.ReadFile(path + "." + strconv.Itoa(generation))
+		if err != nil {
+			t.Fatalf("generation %d: %v", generation, err)
+		}
+		if string(raw) != want {
+			t.Fatalf("generation %d = %q, want %q", generation, raw, want)
+		}
+	}
+	current, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(current) != "dddd\n" {
+		t.Fatalf("current content %q", current)
+	}
+}
+
+func TestAppendLineKeepOneDropsOlderGenerations(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "test.log")
+	for _, line := range []string{"aaaa", "bbbb", "cccc"} {
+		if err := AppendLineKeep(path, []byte(line), 5, 1, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	archive, err := os.ReadFile(path + ".1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(archive) != "bbbb\n" {
+		t.Fatalf("archive content %q", archive)
+	}
+	if _, err := os.Stat(path + ".2"); !os.IsNotExist(err) {
+		t.Fatalf("keep=1 created a second archive: %v", err)
+	}
+}
+
 func TestAppendLineKeepsFilesWhenRotationFails(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "test.log")
+	archive1 := path + ".1"
+	archive2 := path + ".2"
 	if err := os.WriteFile(path, []byte("current\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// A non-empty directory at the archive path makes rename fail.
-	archive := path + ".1"
-	if err := os.MkdirAll(filepath.Join(archive, "block"), 0o700); err != nil {
+	if err := os.WriteFile(archive1, []byte("older\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := AppendLine(path, []byte("next"), 5, 0o600); err == nil {
+	// A non-empty directory at .2 makes the first shift rename fail.
+	if err := os.MkdirAll(filepath.Join(archive2, "block"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := AppendLineKeep(path, []byte("next"), 5, 2, 0o600); err == nil {
 		t.Fatal("rotation with a blocked archive path should fail")
 	}
 	current, err := os.ReadFile(path)
@@ -97,7 +146,14 @@ func TestAppendLineKeepsFilesWhenRotationFails(t *testing.T) {
 	if string(current) != "current\n" {
 		t.Fatalf("failed rotation changed the current log: %q", current)
 	}
-	if _, err := os.Stat(filepath.Join(archive, "block")); err != nil {
+	previous, err := os.ReadFile(archive1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(previous) != "older\n" {
+		t.Fatalf("failed rotation changed the previous archive: %q", previous)
+	}
+	if _, err := os.Stat(filepath.Join(archive2, "block")); err != nil {
 		t.Fatalf("failed rotation removed the archive path: %v", err)
 	}
 }

@@ -1,36 +1,54 @@
 // Package logfile appends JSONL-style audit lines with size-based rotation.
 //
 // Login, passkey and read-audit logs never contain secret values, but they can
-// still grow without bound. Rotation keeps one previous file (path.1), which is
-// enough for local diagnostics and keeps the on-disk set bounded.
+// still grow without bound. Rotation keeps a bounded number of previous files
+// (path.1, path.2 by default), which is enough for local diagnostics.
 package logfile
 
 import (
 	"bytes"
 	"os"
+	"strconv"
 
 	"github.com/camem2442/keycli/internal/statefile"
 )
 
-// DefaultMaxBytes is the rotation threshold for logs that do not configure one.
-const DefaultMaxBytes int64 = 5 * 1024 * 1024
+const (
+	// DefaultMaxBytes is the rotation threshold for logs that do not
+	// configure one.
+	DefaultMaxBytes int64 = 5 * 1024 * 1024
+	// DefaultKeep is the number of rotated archives kept besides the current
+	// log. Two generations cover a rotation that happens while the previous
+	// one is still being read.
+	DefaultKeep = 2
+)
 
-// AppendLine appends one line to path, rotating the current file to path.1
-// when it is at least maxBytes. A missing trailing newline is added.
+// AppendLine appends one line to path with DefaultKeep archives.
+func AppendLine(path string, line []byte, maxBytes int64, perm os.FileMode) error {
+	return AppendLineKeep(path, line, maxBytes, DefaultKeep, perm)
+}
+
+// AppendLineKeep appends one line to path, rotating the current file to path.1
+// and shifting older archives up to path.keep when the current file is at
+// least maxBytes. A missing trailing newline is added.
 //
 // Append and rotation run under the same sidecar flock as other state writers,
 // so two processes cannot rotate the file while the other is appending. A
 // process running an older keycli that appends without this lock is outside
-// that guarantee.
-func AppendLine(path string, line []byte, maxBytes int64, perm os.FileMode) error {
+// that guarantee. Archives left by an earlier, larger keep count are not
+// proactively deleted; they simply stop receiving data.
+func AppendLineKeep(path string, line []byte, maxBytes int64, keep int, perm os.FileMode) error {
 	if maxBytes <= 0 {
 		maxBytes = DefaultMaxBytes
+	}
+	if keep <= 0 {
+		keep = DefaultKeep
 	}
 	if perm == 0 {
 		perm = 0o600
 	}
 	return statefile.WithLock(path, func() error {
-		if err := rotate(path, maxBytes); err != nil {
+		if err := rotate(path, maxBytes, keep); err != nil {
 			return err
 		}
 		f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, perm)
@@ -55,7 +73,7 @@ func AppendLine(path string, line []byte, maxBytes int64, perm os.FileMode) erro
 	})
 }
 
-func rotate(path string, maxBytes int64) error {
+func rotate(path string, maxBytes int64, keep int) error {
 	info, err := os.Stat(path)
 	if os.IsNotExist(err) {
 		return nil
@@ -66,8 +84,22 @@ func rotate(path string, maxBytes int64) error {
 	if info.Size() < maxBytes {
 		return nil
 	}
-	// os.Rename replaces the previous archive atomically on the platforms
-	// keycli ships (macOS, Linux). A failed rename leaves both the current log
-	// and the previous archive intact, so there is no destructive fallback.
-	return os.Rename(path, path+".1")
+	// Shift from the oldest archive down, so the current log is renamed last
+	// and stays intact if any earlier step fails. os.Rename replaces an
+	// existing target atomically on the platforms keycli ships (macOS,
+	// Linux), so the oldest generation is evicted by the replace itself.
+	for i := keep; i > 1; i-- {
+		src, dst := archiveName(path, i-1), archiveName(path, i)
+		if err := os.Rename(src, dst); err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return err
+		}
+	}
+	return os.Rename(path, archiveName(path, 1))
+}
+
+func archiveName(path string, generation int) string {
+	return path + "." + strconv.Itoa(generation)
 }
