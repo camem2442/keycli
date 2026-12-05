@@ -1,4 +1,4 @@
-package cli
+package plugincmd
 
 import (
 	"os"
@@ -8,7 +8,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func newPluginCmd(a *app.App) *cobra.Command {
+// NewPluginCmd builds the external backend plugin command group.
+func NewPluginCmd(a *app.App) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "plugin",
 		Short: "External backend plugins",
