@@ -211,6 +211,26 @@ model/store/approval/authorize/authenticator/runner/result/audit,
 - HOTP/Steam·드리프트·재사용 방지
 - `docs/contracts/security-model.md` 갱신
 
+진행 상황(2026-12-05):
+
+- **OTP 보강 완료**: HOTP(RFC 4226), Steam Guard(`encoder=steam`),
+  `~/.kc/otp-state.json`(0600) 카운터/step 영속화, `kc otp --fresh`.
+  계약은 [otp-v1](../contracts/otp-v1.md).
+- **키체인 헬퍼 차단(BLOCKED)**: 두 가지가 겹친다.
+  1. 이 Mac의 코드서명 identity는 `local.k Code Signing`(자체 서명)과
+     `Apple Development`뿐이며 **Developer ID Application이 없다**(2026-12-05
+     `security find-identity -v -p codesigning`). Data Protection keychain
+     ACL은 provisioning profile이 필요해 `-34018`로 실패한다.
+  2. 더 근본적으로, CDP `WebAuthn.addCredential`은 **PKCS#8 개인키를
+     브라우저에 넘겨야** 한다. Secure Enclave/`SecKey` 비추출 키는 이 경로에
+     넣을 수 없으므로 "헬퍼가 서명"하는 P2 설계는 현재 CDP 방식과 양립하지
+     않는다. Touch ID로 게이트할 수 있는 것은 **키 반출 시점**뿐이다.
+
+  따라서 Touch ID의 실제 구현 경로는 P3 Credential Provider(키가 시스템
+  안에서 서명)다. P2에서는 (a) Apple Developer App ID/provisioning 확보 후
+  키 반출을 Touch ID로 게이트하거나, (b) P1의 승인 게이트(`auto=false`)를
+  유지한다. 둘 다 아직 **NOT VERIFIED**다.
+
 ### P3 — Credential Provider (수 주)
 
 - 앱 번들 + `ASCredentialProviderViewController` 확장, notarization

@@ -10,20 +10,22 @@ import (
 	"github.com/camem2442/keycli/internal/app"
 	"github.com/camem2442/keycli/internal/kcerrors"
 	"github.com/camem2442/keycli/internal/middleware"
+	"github.com/camem2442/keycli/internal/otpstate"
 	"github.com/camem2442/keycli/internal/totp"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 )
 
 func newOtpCmd(a *app.App) *cobra.Command {
-	var allowStdout bool
+	var allowStdout, fresh bool
 	var at string
 	cmd := &cobra.Command{
 		Use:   "otp NAME",
 		Short: "Print the current code for a stored otpauth entry",
-		Long: "Derive the current time-based code from a stored otpauth URI or Base32 seed.\n" +
+		Long: "Derive the code for a stored otpauth URI or Base32 seed (TOTP, HOTP, Steam).\n" +
 			"The seed is only read through the normal policy and audit path; only the code\n" +
-			"is printed. Printing needs a terminal, or --stdout when stdout is a pipe.",
+			"is printed. Printing needs a terminal, or --stdout when stdout is a pipe.\n" +
+			"HOTP uses and persists a counter; --fresh refuses a TOTP step already used.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name := args[0]
@@ -44,6 +46,9 @@ func newOtpCmd(a *app.App) *cobra.Command {
 			}
 			now := time.Now()
 			if at != "" {
+				if cfg.Kind() == totp.KindHOTP {
+					return fmt.Errorf("--at does not apply to a counter-based entry: %w", kcerrors.ErrUsage)
+				}
 				parsed, err := time.Parse(time.RFC3339, at)
 				if err != nil {
 					return fmt.Errorf("invalid --at: %w", err)
@@ -53,7 +58,7 @@ func newOtpCmd(a *app.App) *cobra.Command {
 			if !allowStdout && !term.IsTerminal(int(os.Stdout.Fd())) {
 				return fmt.Errorf("refusing to print a one-time code to a pipe; use --stdout or 'kc cp --otp %s'", name)
 			}
-			code, err := cfg.Code(now)
+			code, err := otpCodeFor(a.Home, name, cfg, now, fresh)
 			if err != nil {
 				return err
 			}
@@ -63,6 +68,7 @@ func newOtpCmd(a *app.App) *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&allowStdout, "stdout", false, "Print the code even when stdout is not a terminal")
 	cmd.Flags().StringVar(&at, "at", "", "Compute the code for this RFC 3339 instant instead of now")
+	cmd.Flags().BoolVar(&fresh, "fresh", false, "Refuse a time step whose code was already printed for this entry")
 	return cmd
 }
 
@@ -78,11 +84,39 @@ func otpCode(ctx context.Context, a *app.App, command, name string, now time.Tim
 	if err != nil {
 		return totp.Config{}, "", fmt.Errorf("%s: %w", name, err)
 	}
-	code, err := cfg.Code(now)
+	code, err := otpCodeFor(a.Home, name, cfg, now, false)
 	if err != nil {
 		return totp.Config{}, "", err
 	}
 	return cfg, code, nil
+}
+
+// otpCodeFor derives a code, reserving the HOTP counter or (with fresh) the
+// TOTP step before returning it. Errors never carry the seed.
+func otpCodeFor(home, name string, cfg totp.Config, now time.Time, fresh bool) (string, error) {
+	if cfg.Kind() == totp.KindHOTP {
+		counter, err := otpstate.NextCounter(home, name, cfg.Counter())
+		if err != nil {
+			return "", err
+		}
+		return cfg.CounterCode(counter)
+	}
+	if fresh {
+		step, err := cfg.Step(now)
+		if err != nil {
+			return "", err
+		}
+		ok, err := otpstate.ReserveStep(home, name, step)
+		if err != nil {
+			return "", err
+		}
+		if !ok {
+			period := int64(cfg.Period())
+			wait := time.Duration(period-now.Unix()%period) * time.Second
+			return "", fmt.Errorf("a code for this step was already used; retry in %s: %w", wait.Round(time.Second), kcerrors.ErrBlocked)
+		}
+	}
+	return cfg.Code(now)
 }
 
 // otpEnvKey derives a valid environment variable name for a generated code.

@@ -131,7 +131,7 @@ func newLoginCmd(a *app.App) *cobra.Command {
 				if err != nil {
 					return "", false, fmt.Errorf("one-time code entry is not a valid seed")
 				}
-				code, err := cfg.Code(time.Now())
+				code, err := otpCodeFor(a.Home, entry.OTPName(), cfg, time.Now(), false)
 				if err != nil {
 					return "", false, err
 				}

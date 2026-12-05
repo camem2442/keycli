@@ -22,6 +22,7 @@
 | 에이전트 브라우저 로그인(Chrome CDP) | [contracts/agent-login-v1.md](contracts/agent-login-v1.md) · [guides/agent-login.md](guides/agent-login.md) |
 | Apple Passwords·1Password·CDP 조사 | [reviews/2026-12-05-agent-login-research.md](reviews/2026-12-05-agent-login-research.md) |
 | 패스키 브로커 계약 | [contracts/passkey-v1.md](contracts/passkey-v1.md) |
+| OTP 계약 (TOTP/HOTP/Steam) | [contracts/otp-v1.md](contracts/otp-v1.md) |
 | 패스키·2FA 구현 계획 | [planning/keycli-passkey-2fa-2026-12-05.md](planning/keycli-passkey-2fa-2026-12-05.md) |
 | 자동 채움·주기 출력(S3) 보류 이유 | [planning/keycli-otp-s3-watch-20261126.md](planning/keycli-otp-s3-watch-20261126.md) |
 | v0.9/v0.10 소스 랜딩 증거 | [reviews/2026-11-10-v010-source-landing/README.md](reviews/2026-11-10-v010-source-landing/README.md) |
