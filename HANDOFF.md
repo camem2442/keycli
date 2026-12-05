@@ -35,8 +35,12 @@ keycli와는 CSV 왕복만 한다. 1Password는 **대체 대상**이다 — `op`
   `filled` 반환, 서버가 `username=octocat&password=…` POST 수신, `~/.kc/login.log`에
   값 없음. 초기 `about:blank` 지연 로드에서 origin 검증이 실패하던 문제를
   `waitForDocument`/`waitForFields`로 수정하고 회귀 테스트를 추가했다.
-- 브랜치: `feat/agent-login-cdp-20261205` (로컬 4커밋: feat login, feat import,
-  docs, late-document fix). push/PR/merge 없음.
+- 리뷰 반영: 승인 origin **정확 일치** 강제(하위 도메인·다른 포트 거부), 비밀번호
+  직전 origin 재확인(사용자 이름 없는 폼 포함), 재승인 `--force` 요구와
+  `auto=false` 보존, 1Password 비밀번호/OTP 공백 보존, 죽은 `window.top` 검사
+  제거(iframe 미지원 명시). `docs/contracts/cli.md` 표·오래된 서술 수정.
+- 브랜치: `feat/agent-login-cdp-20261205` (로컬 6커밋: feat login, feat import,
+  docs, late-document fix, review hardening, docs 기록). push/PR/merge 없음.
 - **NOT VERIFIED**: 실제 provider 사이트 로그인(일회용 계정 필요), Linux CI `verify.sh --suite all`,
   Safari 27 MCP, computer-use(AX) 어댑터, 1Password 연동(대체 대상이라 비목표),
   Apple Passwords
