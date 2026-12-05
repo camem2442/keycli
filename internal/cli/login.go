@@ -207,52 +207,55 @@ func newLoginApproveCmd(a *app.App) *cobra.Command {
 			if strings.TrimSpace(credential) == "" {
 				return fmt.Errorf("--credential is required: %w", kcerrors.ErrUsage)
 			}
-			if a.Config.Login == nil {
-				a.Config.Login = map[string]config.LoginSite{}
-			}
-			existing, exists := a.Config.Login[host]
-			if exists && !force {
-				return fmt.Errorf("%s is already approved; pass --force to change the approved origin or credential: %w", host, kcerrors.ErrUsage)
-			}
-			if !cmd.Flags().Changed("origin") && exists && existing.Origin != "" {
-				origin = existing.Origin
-			}
-			if origin == "" {
-				origin = "https://" + host
-			}
-			if err := login.MatchOrigin(host, origin, allowHTTP); err != nil {
-				return fmt.Errorf("origin %q does not belong to %s: %w", origin, host, kcerrors.ErrUsage)
-			}
-			if !yes && !interactive.IsTerminal(os.Stdin) {
-				return fmt.Errorf("approval must be run by the user in a terminal (or pass --yes explicitly): %w", kcerrors.ErrUsage)
-			}
-			auto := true
-			if exists && existing.Auto != nil {
-				auto = existing.AutoEnabled()
-			}
-			if cmd.Flags().Changed("no-auto") {
-				auto = !noAuto
-			}
-			entry := config.LoginSite{
-				Credential: strings.TrimSpace(credential),
-				OTP:        strings.TrimSpace(otp),
-				Origin:     origin,
-				Username:   strings.TrimSpace(username),
-				ApprovedAt: time.Now().UTC().Format(time.RFC3339),
-				Auto:       &auto,
-			}
-			if exists {
-				// Flags that were not passed keep the existing approval instead
-				// of silently resetting it (especially auto=false).
-				if !cmd.Flags().Changed("otp") {
-					entry.OTP = existing.OTP
+			if err := a.UpdateConfig(func(c *config.Config) error {
+				if c.Login == nil {
+					c.Login = map[string]config.LoginSite{}
 				}
-				if !cmd.Flags().Changed("username") {
-					entry.Username = existing.Username
+				existing, exists := c.Login[host]
+				if exists && !force {
+					return fmt.Errorf("%s is already approved; pass --force to change the approved origin or credential: %w", host, kcerrors.ErrUsage)
 				}
-			}
-			a.Config.Login[host] = entry
-			if err := a.SaveConfig(); err != nil {
+				useOrigin := origin
+				if !cmd.Flags().Changed("origin") && exists && existing.Origin != "" {
+					useOrigin = existing.Origin
+				}
+				if useOrigin == "" {
+					useOrigin = "https://" + host
+				}
+				if err := login.MatchOrigin(host, useOrigin, allowHTTP); err != nil {
+					return fmt.Errorf("origin %q does not belong to %s: %w", useOrigin, host, kcerrors.ErrUsage)
+				}
+				if !yes && !interactive.IsTerminal(os.Stdin) {
+					return fmt.Errorf("approval must be run by the user in a terminal (or pass --yes explicitly): %w", kcerrors.ErrUsage)
+				}
+				auto := true
+				if exists && existing.Auto != nil {
+					auto = existing.AutoEnabled()
+				}
+				if cmd.Flags().Changed("no-auto") {
+					auto = !noAuto
+				}
+				entry := config.LoginSite{
+					Credential: strings.TrimSpace(credential),
+					OTP:        strings.TrimSpace(otp),
+					Origin:     useOrigin,
+					Username:   strings.TrimSpace(username),
+					ApprovedAt: time.Now().UTC().Format(time.RFC3339),
+					Auto:       &auto,
+				}
+				if exists {
+					// Flags that were not passed keep the existing approval instead
+					// of silently resetting it (especially auto=false).
+					if !cmd.Flags().Changed("otp") {
+						entry.OTP = existing.OTP
+					}
+					if !cmd.Flags().Changed("username") {
+						entry.Username = existing.Username
+					}
+				}
+				c.Login[host] = entry
+				return nil
+			}); err != nil {
 				return err
 			}
 			_ = login.AppendEvent(a.Home, login.Event{
@@ -289,11 +292,13 @@ func newLoginRevokeCmd(a *app.App) *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("%v: %w", err, kcerrors.ErrUsage)
 			}
-			if _, ok := a.Config.Login[host]; !ok {
-				return fmt.Errorf("%s is not approved: %w", host, kcerrors.ErrNotFound)
-			}
-			delete(a.Config.Login, host)
-			if err := a.SaveConfig(); err != nil {
+			if err := a.UpdateConfig(func(c *config.Config) error {
+				if _, ok := c.Login[host]; !ok {
+					return fmt.Errorf("%s is not approved: %w", host, kcerrors.ErrNotFound)
+				}
+				delete(c.Login, host)
+				return nil
+			}); err != nil {
 				return err
 			}
 			_ = login.AppendEvent(a.Home, login.Event{

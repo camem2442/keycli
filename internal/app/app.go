@@ -72,9 +72,16 @@ func (a *App) StorePath() string {
 	return filepath.Join(a.Home, ".kc", "store.age")
 }
 
-// SaveConfig persists the in-memory config to ConfigPath.
-func (a *App) SaveConfig() error {
-	return config.Save(a.ConfigPath, a.Config)
+// UpdateConfig re-reads config.toml under the writer lock, applies fn, writes
+// it atomically and replaces the in-memory config. Call Reload before relying
+// on a.Resolver after the change.
+func (a *App) UpdateConfig(fn func(*config.Config) error) error {
+	c, err := config.Update(a.Home, fn)
+	if err != nil {
+		return err
+	}
+	a.Config = c
+	return nil
 }
 
 // Reload rebuilds backends and resolver after config mutation.

@@ -21,12 +21,14 @@ func newLinkCmd(a *app.App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if a.Config.Link == nil {
-				a.Config.Link = map[string]config.LinkTarget{}
-			}
-			a.Config.Link[name] = tgt
-			config.EnsureLinkBackend(&a.Config)
-			if err := a.SaveConfig(); err != nil {
+			if err := a.UpdateConfig(func(c *config.Config) error {
+				if c.Link == nil {
+					c.Link = map[string]config.LinkTarget{}
+				}
+				c.Link[name] = tgt
+				config.EnsureLinkBackend(c)
+				return nil
+			}); err != nil {
 				return err
 			}
 			if err := a.Reload(cmd.Context()); err != nil {
@@ -51,18 +53,20 @@ func newUnlinkCmd(a *app.App) *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name := a.Resolver.CanonicalName(args[0])
-			key := ""
-			for k := range a.Config.Link {
-				if strings.EqualFold(k, name) {
-					key = k
-					break
+			if err := a.UpdateConfig(func(c *config.Config) error {
+				key := ""
+				for k := range c.Link {
+					if strings.EqualFold(k, name) {
+						key = k
+						break
+					}
 				}
-			}
-			if key == "" {
-				return fmt.Errorf("%w: %s", kcerrors.ErrNotFound, name)
-			}
-			delete(a.Config.Link, key)
-			if err := a.SaveConfig(); err != nil {
+				if key == "" {
+					return fmt.Errorf("%w: %s", kcerrors.ErrNotFound, name)
+				}
+				delete(c.Link, key)
+				return nil
+			}); err != nil {
 				return err
 			}
 			return a.Reload(cmd.Context())

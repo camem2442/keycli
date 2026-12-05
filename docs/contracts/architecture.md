@@ -54,7 +54,7 @@ flowchart TD
 
 | 경로 | 내용 | 쓰기 |
 |---|---|---|
-| `~/.config/kc/config.toml` | 승인·정책·별칭 (사람 소유 trust input) | `statefile.WriteAtomic` + sidecar flock, 0600 |
+| `~/.config/kc/config.toml` | 승인·정책·별칭 (사람 소유 trust input) | `config.Update`: flock 안에서 다시 읽고 merge, 원자 쓰기, 0600 |
 | `~/.kc/store.age` | age 암호화 비밀 저장소 | temp+fsync+rename, sidecar flock |
 | `~/.kc/passkeys.json` | 패스키 메타데이터 (개인키 없음) | `statefile.WriteAtomic` + flock, 0600 |
 | `~/.kc/otp-state.json` | HOTP counter·마지막 step | `statefile.WriteAtomic` + flock, 0600 |

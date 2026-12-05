@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/camem2442/keycli/internal/app"
+	"github.com/camem2442/keycli/internal/config"
 	"github.com/camem2442/keycli/internal/gitsetup"
 	"github.com/camem2442/keycli/internal/kcerrors"
 	"github.com/spf13/cobra"
@@ -36,7 +37,16 @@ func newSetupGitCmd(a *app.App) *cobra.Command {
 			}
 			if dryRun {
 				fmt.Fprintf(cmd.OutOrStdout(), "git config --global %s %q\n", plan.Key, plan.HelperValue)
-				if spec, added := a.Config.EnsureGitHost(plan.Host); added {
+				// Inspect a copy so a dry run never mutates the live config.
+				preview := a.Config
+				if preview.Git != nil {
+					cloned := make(map[string]config.GitHostSpec, len(preview.Git))
+					for k, v := range preview.Git {
+						cloned[k] = v
+					}
+					preview.Git = cloned
+				}
+				if spec, added := preview.EnsureGitHost(plan.Host); added {
 					fmt.Fprintf(cmd.OutOrStdout(), "would record [git.%q] secret = %q in %s\n", plan.Host, spec.Secret, a.ConfigPath)
 				}
 				if plan.Host == gitsetup.DefaultHost {
@@ -45,11 +55,15 @@ func newSetupGitCmd(a *app.App) *cobra.Command {
 				}
 				return nil
 			}
-			spec, added := a.Config.EnsureGitHost(plan.Host)
+			var spec config.GitHostSpec
+			added := false
+			if err := a.UpdateConfig(func(c *config.Config) error {
+				spec, added = c.EnsureGitHost(plan.Host)
+				return nil
+			}); err != nil {
+				return err
+			}
 			if added {
-				if err := a.SaveConfig(); err != nil {
-					return err
-				}
 				if err := a.Reload(cmd.Context()); err != nil {
 					return err
 				}
