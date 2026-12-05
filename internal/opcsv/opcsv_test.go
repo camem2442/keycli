@@ -1,6 +1,7 @@
 package opcsv
 
 import (
+	"os"
 	"strings"
 	"testing"
 )
@@ -83,5 +84,34 @@ func TestParseKeepsWhitespaceInSecrets(t *testing.T) {
 	}
 	if rows[0].Username != "user" {
 		t.Fatalf("username = %q", rows[0].Username)
+	}
+}
+
+func TestParseOnePassword8ExportFixture(t *testing.T) {
+	f, err := os.Open("testdata/1password8-export.csv")
+	if err != nil {
+		t.Fatalf("open fixture: %v", err)
+	}
+	defer f.Close()
+	rows, err := Parse(f)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if len(rows) != 4 {
+		t.Fatalf("rows = %d", len(rows))
+	}
+	if rows[0].Title != "GitHub" || rows[0].OTP != "JBSWY3DPEHPK3PXP" ||
+		rows[0].Tags != "work" || rows[0].Notes != "dev" {
+		t.Fatalf("row 0 = %+v", rows[0])
+	}
+	if rows[1].Title != "Quoted, Site" || rows[1].Password != "  spaced value  " ||
+		rows[1].Tags != "a,b" || rows[1].Notes != "first line\nsecond line" {
+		t.Fatalf("row 1 = %+v", rows[1])
+	}
+	if !rows[2].Archived {
+		t.Fatalf("archived row not detected: %+v", rows[2])
+	}
+	if rows[3].Title != "한글 사이트" || rows[3].Username != "사용자" {
+		t.Fatalf("row 3 = %+v", rows[3])
 	}
 }
