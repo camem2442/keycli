@@ -163,28 +163,63 @@ const (
   };
   const el = pick('otp') || pick('password');
   if (!el) return false;
-  const form = el.form || (el.closest ? el.closest('form') : null);
-  if (!form) return false;
-  let buttons = [];
-  try {
-    buttons = Array.prototype.slice.call(form.querySelectorAll('button, input[type="submit"], input[type="image"]'));
-  } catch (e) { buttons = []; }
-  const usable = buttons.filter(function (b) { return isVisible(b) && !b.disabled; });
   const intent = function (b) {
     const text = [b.innerText, b.value, b.getAttribute('aria-label')].join(' ').toLowerCase();
     return /(sign\s*in|log\s*in|login|continue|next|submit|verify|확인|로그인|계속|다음)/.test(text);
   };
-  const target = usable.find(intent) || null;
-  if (target) {
-    try { target.click(); return true; } catch (e) {}
+  const form = el.form || (el.closest ? el.closest('form') : null);
+  if (form) {
+    let buttons = [];
+    try {
+      buttons = Array.prototype.slice.call(form.querySelectorAll('button, input[type="submit"], input[type="image"]'));
+    } catch (e) { buttons = []; }
+    const usable = buttons.filter(function (b) { return isVisible(b) && !b.disabled; });
+    const target = usable.find(intent) || null;
+    if (target) {
+      try { target.click(); return true; } catch (e) {}
+    }
+    if (form.requestSubmit) {
+      try { form.requestSubmit(); return true; } catch (e) {}
+    }
+    if (usable.length > 0) {
+      try { usable[0].click(); return true; } catch (e) {}
+    }
+    try { form.submit(); return true; } catch (e) {}
+    return false;
   }
-  if (form.requestSubmit) {
-    try { form.requestSubmit(); return true; } catch (e) {}
+  // Many login pages have no <form>; a visible button runs the page's own
+  // handler. Walk up from the password field and use the nearest container
+  // that holds a matching button, so a page-level SSO or cookie-banner
+  // "Continue" is not clicked. Only exact submit labels count here.
+  const strictIntent = function (b) {
+    const text = [b.innerText, b.value, b.getAttribute('aria-label')].join(' ').replace(/\s+/g, ' ').trim().toLowerCase();
+    if (/with\s+(google|apple|microsoft|github|facebook|sso|saml)|passkey|security key|biometric/.test(text)) return false;
+    return /^(submit|sign in|log in|login|continue|next|verify|확인|로그인|계속|다음)(\s*(→|»|>))?$/.test(text);
+  };
+  const usableButton = function (b) {
+    if (b === el || !isVisible(b) || b.disabled) return false;
+    if (b.getAttribute('aria-disabled') === 'true' || b.inert) return false;
+    return strictIntent(b);
+  };
+  let container = el.parentElement;
+  if (container) {
+    const body = el.ownerDocument.body;
+    while (container && container !== body) {
+      let nodes = [];
+      try {
+        nodes = Array.prototype.slice.call(container.querySelectorAll('button, input[type="submit"], input[type="image"], [role="button"]'));
+      } catch (e) { nodes = []; }
+      const matches = nodes.filter(usableButton);
+      if (matches.length > 0) {
+        const after = matches.find(function (b) {
+          try { return (el.compareDocumentPosition(b) & 4) !== 0; } catch (e) { return false; }
+        });
+        const target = after || matches[0];
+        try { target.click(); return true; } catch (e) {}
+      }
+      container = container.parentElement;
+    }
   }
-  if (usable.length > 0) {
-    try { usable[0].click(); return true; } catch (e) {}
-  }
-  try { form.submit(); return true; } catch (e) {}
   return false;
 })()`
 )

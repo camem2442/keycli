@@ -71,6 +71,10 @@ auto = true                 # false면 매 실행마다 사람 승인 필요
 4. 사용자 이름 필드가 있는데 채울 이름이 없으면 `needs_user:no_username`.
 5. 사용자 이름 → 비밀번호를 `Input.insertText`로 입력한다.
 6. 폼의 **submit 컨트롤**을 클릭한다(없으면 `requestSubmit`, 그다음 `Enter`).
+   `<form>`이 없는 페이지는 비밀번호 필드의 **가장 가까운 상위 컨테이너**에
+   있는, 정확한 submit 라벨(`submit`/`sign in`/`log in`/`continue`/`next`/
+   `verify` 등)의 보이는 버튼만 클릭한다. SSO(`Continue with Google` 등)와
+   페이지 수준 배너는 클릭하지 않고, 해당 버튼이 없으면 `Enter`로 돌아간다.
    iframe 안 폼에는 키 이벤트가 top 문서로 라우팅될 수 있어 Enter만 쓰지 않는다.
 7. 같은 화면에 OTP 필드가 있으면 코드를 입력한다. 없으면 `--otp-wait`
    (기본 6초) 동안 두 번째 단계 코드 필드를 기다린다.
