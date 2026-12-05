@@ -9,6 +9,8 @@ import (
 	"github.com/camem2442/keycli/internal/app"
 	"github.com/camem2442/keycli/internal/cli/cliutil"
 	"github.com/camem2442/keycli/internal/cli/deliverycmd"
+	"github.com/camem2442/keycli/internal/cli/mcpcmd"
+	"github.com/camem2442/keycli/internal/cli/plugincmd"
 	"github.com/camem2442/keycli/internal/cli/rotationcmd"
 	"github.com/camem2442/keycli/internal/interactive"
 	"github.com/camem2442/keycli/internal/kcerrors"
@@ -72,12 +74,12 @@ func newRoot(openApp func(context.Context) (*app.App, error)) *cobra.Command {
 	root.AddCommand(newGitCredentialCmd(a))
 	root.AddCommand(newRulesCmd(a))
 	root.AddCommand(newDoctorCmd(a))
-	root.AddCommand(newPluginCmd(a))
+	root.AddCommand(plugincmd.NewPluginCmd(a))
 	root.AddCommand(newAuditCmd(a))
 	root.AddCommand(newPolicyCmd(a))
 	root.AddCommand(newWireCmd(a))
 	root.AddCommand(newInteractiveCmd(a))
-	root.AddCommand(newMCPCmd(a), delivery, auth, rotation)
+	root.AddCommand(mcpcmd.NewMCPCmd(a), delivery, auth, rotation)
 	// A malformed policy glob must not brick diagnostics. Reads still fail
 	// closed: every command outside the diagnostic set reports the error and
 	// exits non-zero, and the policy middleware denies everything.

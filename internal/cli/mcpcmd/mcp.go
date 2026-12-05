@@ -1,4 +1,4 @@
-package cli
+package mcpcmd
 
 import (
 	"os"
@@ -8,7 +8,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func newMCPCmd(a *app.App) *cobra.Command {
+// NewMCPCmd builds the MCP stdio server command.
+func NewMCPCmd(a *app.App) *cobra.Command {
 	var allowSecretValues bool
 	cmd := &cobra.Command{
 		Use:   "mcp",
