@@ -58,8 +58,8 @@ flowchart TD
 | `~/.kc/store.age` | age 암호화 비밀 저장소 | temp+fsync+rename, sidecar flock |
 | `~/.kc/passkeys.json` | 패스키 메타데이터 (개인키 없음) | `statefile.WriteAtomic` + flock, 0600 |
 | `~/.kc/otp-state.json` | HOTP counter·마지막 step | `statefile.WriteAtomic` + flock, 0600 |
-| `~/.kc/audit.log` | 읽기 감사 (값·해시 없음) | append |
-| `~/.kc/login.log`, `~/.kc/passkey.log` | 사이트·상태·PID (값·코드 없음) | append |
+| `~/.kc/audit.log` | 읽기 감사 (값·해시 없음) | `logfile` append, 5MiB에서 `.1` 회전 |
+| `~/.kc/login.log`, `~/.kc/passkey.log` | 사이트·상태·PID (값·코드 없음) | `logfile` append, 5MiB에서 `.1` 회전 |
 | `~/.kc/ledger.json` | 전송 기록·HMAC | temp+rename |
 | `~/.kc/delivery-journal/` | delivery 적용 기록 | journal store |
 
@@ -99,13 +99,17 @@ cmd/keycli/              같은 CLI의 별칭 바이너리
 cmd/kc-gateway/          운영 게이트웨이
 cmd/kc-effectclient/     효과 클라이언트
 cmd/kc-gateway-r0/       R0 호스트브리지 하네스
-internal/cli/            명령 (그룹별 파일)
+internal/cli/            명령 트리 조립과 비밀 명령
+internal/cli/cliutil/    명령 그룹 공용 오류 타입
+internal/cli/deliverycmd/  offline delivery·auth 명령 그룹
+internal/cli/rotationcmd/  credential rotation 명령 그룹
 internal/app/            의존성 그래프 조립
 internal/config/         ~/.config/kc/config.toml
 internal/resolve/        별칭·순서·읽기 체인
 internal/backend/        인터페이스·레지스트리·env|file|keychain|external
 internal/middleware/     audit·policy 래퍼
 internal/statefile/      원자 쓰기·sidecar 잠금
+internal/logfile/        로그 append·크기 회전
 internal/site/           registrable domain·origin 규칙
 internal/login/          로그인 브로커 (script·runner·audit)
 internal/passkey/        WebAuthn 브로커 (authenticator·runner·store)
@@ -153,6 +157,17 @@ timeout = "15s"
 [alias]
 github = ["gh", "GITHUB_TOKEN", "GH_TOKEN"]
 ```
+
+## 검증 게이트
+
+PR은 `.github/workflows/verify.yml`의 `verify` job을 required check로 둔다.
+이 job은 표준 GitHub-hosted Ubuntu runner에서 `gofmt`, `go vet ./...`,
+`go test -tags=kc_testhooks ./...`, `GOOS=linux GOARCH=arm64 go build ./...`를
+실행한다. 공개 저장소의 표준 runner는 무료다.
+
+기존 `.github/workflows/test.yml`의 `isolated-source` job은 공개
+self-hosted 실행을 피하기 위해 계속 skip된다. 이 job의 skip은 검증을 뜻하지
+않으므로, 브라우저·기기·provider 수용은 PR에 명령·환경·결과를 별도로 남긴다.
 
 ## 알려진 한계
 

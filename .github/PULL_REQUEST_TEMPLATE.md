@@ -8,13 +8,12 @@
 
 ## Verification
 
-This repository has no merge-blocking CI: the only workflow job is intentionally
-disabled for public self-hosted execution, and `main` is unprotected. Paste
-evidence for the exact HEAD you are asking to merge.
+The `verify` check runs gofmt, vet, unit tests and the Linux ARM64 build on
+every PR. It does not cover browsers, devices, providers or a macOS GUI. Paste
+local evidence for the exact HEAD you are asking to merge, especially for those.
 
-- [ ] `./verify.sh --suite unit` (or the narrowest affected suite) on `<sha>`
-- [ ] `go test -tags=kc_testhooks ./...` when a shared package changed
-- [ ] `GOOS=linux GOARCH=arm64 go build ./...`
+- [ ] `verify` check is green on `<sha>`
+- [ ] `./verify.sh --suite unit` (or the narrowest affected suite) when the change is not fully covered by CI
 - [ ] Manual acceptance (browser, device, provider, OS) — command, environment, result
 
 ### Result

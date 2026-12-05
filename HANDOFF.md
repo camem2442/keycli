@@ -18,11 +18,19 @@
   Resolver의 구체 backend 타입 switch를 제거하고 `Link.GetWithSource` 추가.
 - **#128** `test`: `cdp.ValidateURL`·`secretmeta` 병합 테스트 추가,
   미사용 `middleware.Item` 제거.
+- **#130** `ci`: GitHub-hosted `verify` job(gofmt·vet·unit·Linux ARM64 build)을
+  추가하고 `main`의 required check로 지정했다. `isolated-source`는 계속 skip.
+- **#131** `refactor(cli)`: delivery/auth를 `internal/cli/deliverycmd`,
+  rotation을 `internal/cli/rotationcmd`로 분리하고 공용 오류 타입을
+  `internal/cli/cliutil`로 옮겼다.
+- **#132** `fix(logs)`: `internal/logfile`로 login/passkey/audit 로그를
+  5MiB에서 `.1`로 회전. `networkSkip` 인라인, `plugin list`에 `Interactive`
+  표시, doctor/interactive 테스트 추가.
 - 검증: `go test -tags=kc_testhooks ./...`, `./verify.sh --suite docs`,
   `GOOS=linux GOARCH=arm64 go build ./...`.
-- **남음**: F1 실제 required check/runner(현재는 PR 템플릿 규약만), F4 CLI 명령
-  그룹 분리, F10 로그 회전, F11 `networkSkip`/`Interactive` 정리,
-  F12 `interactive`/`doctor` 테스트.
+- **남음**: F4의 나머지 명령 그룹(비밀·MCP·플러그인) 분리, config 섹션
+  merge, `Resolver.FileStore()` 구체 타입 제거, `interactive`·`login`
+  스크립트의 장기 커버리지.
 - **NOT VERIFIED**: 실제 provider(GitHub 등) 로그인, Linux CI 전체 suite,
   Safari/iPhone, Credential Provider.
 
