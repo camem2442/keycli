@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/gofrs/flock"
+
+	"github.com/camem2442/keycli/internal/statefile"
 )
 
 // FileVersion is the on-disk schema for ~/.kc/otp-state.json.
@@ -102,32 +104,7 @@ func Save(home string, f File) error {
 		return fmt.Errorf("otpstate: encode state: %w", err)
 	}
 	raw = append(raw, '\n')
-	dir := filepath.Dir(Path(home))
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("otpstate: create state dir: %w", err)
-	}
-	tmp, err := os.CreateTemp(dir, "otp-state-*.tmp")
-	if err != nil {
-		return fmt.Errorf("otpstate: temp state: %w", err)
-	}
-	name := tmp.Name()
-	defer func() { _ = os.Remove(name) }()
-	if err := tmp.Chmod(0o600); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("otpstate: chmod state: %w", err)
-	}
-	if _, err := tmp.Write(raw); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("otpstate: write state: %w", err)
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("otpstate: sync state: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("otpstate: close state: %w", err)
-	}
-	if err := os.Rename(name, Path(home)); err != nil {
+	if err := statefile.WriteAtomic(Path(home), raw, 0o600); err != nil {
 		return fmt.Errorf("otpstate: replace state: %w", err)
 	}
 	return nil
