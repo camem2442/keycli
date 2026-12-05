@@ -27,9 +27,9 @@ func TestKCKeyStatusNeverEchoesValue(t *testing.T) {
 	if got := kcKeyStatus(); got != "unset" {
 		t.Fatalf("empty KC_KEY = %q", got)
 	}
-	// Split the literal so the tree-wide secret-pattern scan does not flag
-	// this deliberate, non-secret test value.
-	t.Setenv("KC_KEY", "AGE-SECRET-"+"KEY-TEST")
+	// kcKeyStatus only distinguishes empty from non-empty, so an ordinary
+	// marker is enough and keeps the tree-wide secret scan meaningful.
+	t.Setenv("KC_KEY", "test-marker")
 	if got := kcKeyStatus(); got != "set" {
 		t.Fatalf("set KC_KEY = %q", got)
 	}
