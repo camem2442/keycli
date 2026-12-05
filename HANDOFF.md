@@ -44,10 +44,13 @@
   `readCtx`·클립보드·OTP 파생을 `cliutil`/`cliputil`/`otputil`로 옮겼다.
 - 검증: `go test -tags=kc_testhooks ./...`, `./verify.sh --suite
   unit|docs|policy`, `GOOS=darwin` vet, `GOOS=linux GOARCH=arm64 go build ./...`.
-  PR #130~#141과 `main` push의 required `verify`가 모두 green.
-- **남음 (감사 P3)**: `interactive`·`login` 스크립트의 장기 커버리지,
-  `.1` 하나를 넘는 로그 보존 정책이 필요해질 때의 회전 확장. F1~F12의 코드
-  항목은 모두 반영됐다.
+  #139부터 required `verify`가 이 전체 범위를 실행한다. 이전 PR의
+  `verify` 성공은 당시의 좁은 검사 범위에 한정된다. #139 병합 커밋
+  `43289351`의 `main` 검사는 취소됐고, 후속 `main` `e39ea8b8`에서
+  전체 범위가 통과했다.
+- **남음 (감사 P2)**: `config.Save`의 나머지 호출 경로 정리.
+- **남음 (감사 P3)**: `interactive`·`login` 스크립트의 장기 커버리지와
+  `.1` 하나를 넘는 로그 보존이 필요해질 때의 회전 확장.
 - **NOT VERIFIED**: 실제 provider(GitHub 등) 브라우저 로그인, Safari/iPhone,
   Credential Provider, macOS 실기기 수용은 이번 변경 범위가 아니다.
 
