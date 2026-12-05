@@ -42,7 +42,7 @@ const (
   if (otp) otp.setAttribute(KEY, 'otp');
   const captcha = !!document.querySelector('iframe[src*="captcha" i], .g-recaptcha, .h-captcha, [data-sitekey], [id*="turnstile" i], [class*="turnstile" i]');
   const passkey = !pass && !!document.querySelector('[data-passkey], [autocomplete="webauthn"], button[data-testid*="passkey" i], a[href*="passkey" i]');
-  return { user: !!user, pass: !!pass, otp: !!otp, captcha, passkey, top: window.top === window };
+  return { user: !!user, pass: !!pass, otp: !!otp, captcha, passkey };
 })()`
 
 	exprFocusUsername = `/*KC_LOGIN_FOCUS:username*/ (() => {

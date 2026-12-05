@@ -92,8 +92,8 @@ func Parse(r io.Reader) ([]Row, error) {
 			Title:    field(rec, index, "title"),
 			URL:      field(rec, index, "url"),
 			Username: field(rec, index, "username"),
-			Password: field(rec, index, "password"),
-			OTP:      field(rec, index, "otp"),
+			Password: rawField(rec, index, "password"),
+			OTP:      rawField(rec, index, "otp"),
 			Favorite: field(rec, index, "favorite"),
 			Tags:     field(rec, index, "tags"),
 			Notes:    field(rec, index, "notes"),
@@ -137,11 +137,18 @@ func normalizeHeader(h string) string {
 }
 
 func field(rec []string, index map[string]int, key string) string {
+	return strings.TrimSpace(rawField(rec, index, key))
+}
+
+// rawField keeps the exported bytes verbatim. Passwords and one-time-code
+// seeds can start or end with whitespace, and trimming them would silently
+// change a credential during a one-way migration.
+func rawField(rec []string, index map[string]int, key string) string {
 	i, ok := index[key]
 	if !ok || i >= len(rec) {
 		return ""
 	}
-	return strings.TrimSpace(rec[i])
+	return rec[i]
 }
 
 func allEmpty(rec []string) bool {

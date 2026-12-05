@@ -13,7 +13,7 @@ keycli와는 CSV 왕복만 한다. 1Password는 **대체 대상**이다 — `op`
   `~/.kc/login.log` JSONL 감사), `internal/cli/login.go`
   (`kc login`, `approve`, `revoke`, `sites`), config `[login."HOST"]`.
 - 안전 경계: `--cdp`는 loopback `devtools/page`만. 브라우저의 실제
-  `location.href`로 origin 검증(https·registrable domain·top-level·표준 포트).
+  `location.href`로 origin 검증(https·승인 origin과의 정확한 일치·표준 포트).
   에이전트 입력 URL은 신뢰하지 않음. CAPTCHA/passkey/OTP seed 없음은
   `needs_user`(exit 3), 정책 거부는 `denied`(5). 값·OTP 코드·페이지 텍스트를
   stdout/로그/argv에 남기지 않음. `filled`는 제출 완료이며 로그인 성공 판정이 아님.
@@ -35,8 +35,8 @@ keycli와는 CSV 왕복만 한다. 1Password는 **대체 대상**이다 — `op`
   `filled` 반환, 서버가 `username=octocat&password=…` POST 수신, `~/.kc/login.log`에
   값 없음. 초기 `about:blank` 지연 로드에서 origin 검증이 실패하던 문제를
   `waitForDocument`/`waitForFields`로 수정하고 회귀 테스트를 추가했다.
-- 브랜치: `feat/agent-login-cdp-20261205` (로컬 3커밋: feat login, feat import,
-  docs). push/PR/merge 없음.
+- 브랜치: `feat/agent-login-cdp-20261205` (로컬 4커밋: feat login, feat import,
+  docs, late-document fix). push/PR/merge 없음.
 - **NOT VERIFIED**: 실제 provider 사이트 로그인(일회용 계정 필요), Linux CI `verify.sh --suite all`,
   Safari 27 MCP, computer-use(AX) 어댑터, 1Password 연동(대체 대상이라 비목표),
   Apple Passwords

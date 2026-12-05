@@ -76,12 +76,14 @@ KeyCLI는 Go 1.22이므로 SDK 대신 `op` 셸 실행 백엔드가 현실적이�
 3. **값은 에이전트에 주지 않는다.** `kc login`은 상태만 출력하고,
    비밀번호·OTP는 keycli 프로세스가 CDP로 입력한다.
 4. **origin은 브라우저가 보고한 실제 URL로 검증한다.** registrable domain,
-   https, top-level, 표준 포트. 에이전트 입력 URL은 신뢰하지 않는다.
+   https, 승인 origin과의 정확한 일치(scheme·host·port). 에이전트 입력 URL은
+   신뢰하지 않는다. iframe 폼은 지원하지 않는다.
 5. **자동 우회하지 않는다.** CAPTCHA/passkey/OTP seed 없음은 `needs_user`.
 6. **Apple Passwords는 CSV 왕복만.** 실시간 읽기·autofill 자동화는 비목표.
 7. **1Password는 대체 대상이다.** `op` 서비스 계정·SDK·Connect 백엔드를
-   만들지 않는다. 이전은 1Password CSV 내보내기 → keycli import 경로로만
-   검토하며, 현재는 미구현이다.
+   만들지 않는다. 이전은 1Password CSV 내보내기 → keycli
+   `import --format 1password-csv` 경로로 구현했다(실제 내보내기 파일 검증은
+   NOT VERIFIED).
 
 ### 1Password 대체 범위
 

@@ -26,7 +26,6 @@ const (
 	ReasonNoPassword     = "no_password_field"
 	ReasonNoUsername     = "no_username"
 	ReasonOTPMissing     = "otp_missing"
-	ReasonCrossFrame     = "cross_origin_frame"
 	ReasonOriginChanged  = "origin_changed"
 	ReasonOTPUnavailable = "otp_unavailable"
 )

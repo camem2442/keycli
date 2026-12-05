@@ -61,8 +61,8 @@ func newLoginCmd(a *app.App) *cobra.Command {
 				}
 			}
 			if site.Origin != "" {
-				if err := login.MatchOrigin(host, site.Origin, allowHTTP); err != nil {
-					return fmt.Errorf("approved origin for %s is invalid: %w", host, kcerrors.ErrUsage)
+				if err := login.MatchOrigin(host, site.Origin, true); err != nil {
+					return fmt.Errorf("approved origin for %s is invalid; re-run approve --force: %w", host, kcerrors.ErrUsage)
 				}
 			}
 
@@ -187,7 +187,7 @@ func newLoginCmd(a *app.App) *cobra.Command {
 
 func newLoginApproveCmd(a *app.App) *cobra.Command {
 	var credential, otp, origin, username string
-	var noAuto, yes, allowHTTP bool
+	var noAuto, yes, allowHTTP, force bool
 	cmd := &cobra.Command{
 		Use:   "approve HOST",
 		Short: "Approve one site for agent logins (human action)",
@@ -200,6 +200,16 @@ func newLoginApproveCmd(a *app.App) *cobra.Command {
 			if strings.TrimSpace(credential) == "" {
 				return fmt.Errorf("--credential is required: %w", kcerrors.ErrUsage)
 			}
+			if a.Config.Login == nil {
+				a.Config.Login = map[string]config.LoginSite{}
+			}
+			existing, exists := a.Config.Login[host]
+			if exists && !force {
+				return fmt.Errorf("%s is already approved; pass --force to change the approved origin or credential: %w", host, kcerrors.ErrUsage)
+			}
+			if !cmd.Flags().Changed("origin") && exists && existing.Origin != "" {
+				origin = existing.Origin
+			}
 			if origin == "" {
 				origin = "https://" + host
 			}
@@ -209,14 +219,14 @@ func newLoginApproveCmd(a *app.App) *cobra.Command {
 			if !yes && !interactive.IsTerminal(os.Stdin) {
 				return fmt.Errorf("approval must be run by the user in a terminal (or pass --yes explicitly): %w", kcerrors.ErrUsage)
 			}
-			if a.Config.Login == nil {
-				a.Config.Login = map[string]config.LoginSite{}
-			}
 			auto := true
-			if noAuto {
-				auto = false
+			if exists && existing.Auto != nil {
+				auto = existing.AutoEnabled()
 			}
-			a.Config.Login[host] = config.LoginSite{
+			if cmd.Flags().Changed("no-auto") {
+				auto = !noAuto
+			}
+			entry := config.LoginSite{
 				Credential: strings.TrimSpace(credential),
 				OTP:        strings.TrimSpace(otp),
 				Origin:     origin,
@@ -224,6 +234,17 @@ func newLoginApproveCmd(a *app.App) *cobra.Command {
 				ApprovedAt: time.Now().UTC().Format(time.RFC3339),
 				Auto:       &auto,
 			}
+			if exists {
+				// Flags that were not passed keep the existing approval instead
+				// of silently resetting it (especially auto=false).
+				if !cmd.Flags().Changed("otp") {
+					entry.OTP = existing.OTP
+				}
+				if !cmd.Flags().Changed("username") {
+					entry.Username = existing.Username
+				}
+			}
+			a.Config.Login[host] = entry
 			if err := a.SaveConfig(); err != nil {
 				return err
 			}
@@ -246,6 +267,7 @@ func newLoginApproveCmd(a *app.App) *cobra.Command {
 	cmd.Flags().StringVar(&username, "username", "", "Username to fill (default from login metadata)")
 	cmd.Flags().BoolVar(&noAuto, "no-auto", false, "Ask for a human approval on every fill")
 	cmd.Flags().BoolVar(&yes, "yes", false, "Approve without a terminal prompt (for the user's scripts)")
+	cmd.Flags().BoolVar(&force, "force", false, "Change an existing approval (including its origin)")
 	cmd.Flags().BoolVar(&allowHTTP, "allow-http", false, "Allow an http localhost origin")
 	return cmd
 }

@@ -64,3 +64,24 @@ func TestParseKeepsBareOTP(t *testing.T) {
 		t.Fatalf("otp = %q", rows[0].OTP)
 	}
 }
+
+func TestParseKeepsWhitespaceInSecrets(t *testing.T) {
+	in := "Title,Url,Username,Password,OTP\n" +
+		"Fixture,https://example.com,user,  spaced pass  ,  JBSWY3DPEHPK3PXP  \n"
+	rows, err := Parse(strings.NewReader(in))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("rows = %d", len(rows))
+	}
+	if rows[0].Password != "  spaced pass  " {
+		t.Fatalf("password was trimmed: %q", rows[0].Password)
+	}
+	if rows[0].OTP != "  JBSWY3DPEHPK3PXP  " {
+		t.Fatalf("otp was trimmed: %q", rows[0].OTP)
+	}
+	if rows[0].Username != "user" {
+		t.Fatalf("username = %q", rows[0].Username)
+	}
+}

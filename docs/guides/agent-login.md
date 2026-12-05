@@ -61,13 +61,16 @@ kc login --site github.com --cdp 'ws://127.0.0.1:9222/devtools/page/ABC…' --js
 ```bash
 kc login --site github.com --dry-run --json   # 값 읽기·CDP 연결 없음
 kc login sites --json                         # 승인 목록
+kc login approve github.com --credential gh --force --yes   # 기존 승인 변경
 kc audit --since 1h                           # 자격증명 읽기 감사
 ```
 
 | 증상 | 원인 |
 |---|---|
 | `needs_approval` | 사이트 미승인 또는 `auto=false` |
-| `failed` + `origin_mismatch` | 브라우저가 승인 도메인이 아님 |
+| `failed` + `origin_mismatch` | 브라우저가 승인된 **정확한** origin이 아님 |
+| `needs_user` + `origin_changed` | 비밀번호 입력 직전에 페이지가 다른 origin으로 이동 |
+| `needs_user` + `no_password` | 로그인 폼이 iframe 안에 있거나 아직 렌더링되지 않음 |
 | `failed` + `cdp_unreachable` | `--cdp`가 loopback 페이지 대상이 아님 |
 | `needs_user` + `no_username` | `--username` 또는 `kind=login` 메타데이터 필요 |
 | `needs_user` + `otp_missing` | OTP seed 항목이 없음 (`--otp`로 지정) |

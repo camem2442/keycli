@@ -42,14 +42,20 @@ auto = true                 # false면 매 실행마다 사람 승인 필요
 `location.href`를 읽어 다음을 확인한다.
 
 1. `https` (개발용 `http`는 `--allow-http` + localhost만).
-2. 현재 호스트의 registrable domain이 승인된 `HOST`와 같다.
-   `github.com.evil.example`, `evilgithub.com`, `xn--…`는 거부한다.
-3. 표준 포트(443)만 허용한다.
-4. top-level 문서만 채운다(`window.top !== window`면 `cross_origin_frame`).
-5. 사용자 이름 입력 직후 origin을 다시 확인한다. 바뀌면 비밀번호를 넣지 않는다.
+2. 승인된 origin과 **정확히** 같다(scheme·host·port). `kc login approve`의
+   `--origin`은 참고 값이 아니라 강제 값이다. 예를 들어
+   `https://github.com`을 승인하면 `https://gist.github.com`,
+   `https://github.com:8443`, `http://github.com`은 거부한다.
+3. 승인된 origin 자체가 사이트 소속인지도 다시 확인한다(설정 파일을 손으로
+   고쳐 다른 도메인을 넣어도 동작하지 않는다).
+4. 승인된 origin의 **경로**는 고정하지 않는다. 로그인 페이지 경로가 바뀌어도
+   같은 origin이면 동작한다.
+5. 비밀번호 입력 **직전**에 항상 origin을 다시 확인한다(사용자 이름 필드가
+   없는 폼 포함). 바뀌면 비밀번호를 넣지 않고 `needs_user:origin_changed`로
+   끝낸다.
 
-승인된 origin의 **정확한 경로**는 고정하지 않는다. 로그인 페이지 경로가
-바뀌어도 같은 registrable domain이면 동작한다.
+iframe 안의 로그인 폼은 v1에서 지원하지 않는다. CDP 페이지 대상의 메인
+프레임만 검사하므로 필드를 찾지 못하고 `needs_user:no_password`로 끝난다.
 
 ## 채우기 순서
 
@@ -72,7 +78,7 @@ auto = true                 # false면 매 실행마다 사람 승인 필요
 |---|---|---|
 | `filled` | 비밀번호(+OTP) 입력·제출 완료 | 0 |
 | `needs_approval` | 승인 목록에 없음 / `auto=false` | 3 |
-| `needs_user` | CAPTCHA·passkey·프레임·OTP seed 없음 | 3 |
+| `needs_user` | CAPTCHA·passkey·iframe 미지원·origin 변경·OTP seed 없음 | 3 |
 | `denied` | 미들웨어 정책이 자격증명 읽기를 거부 | 5 |
 | `failed` | CDP·페이지 조작 실패 | 1 |
 | usage | 잘못된 `--site`/`--cdp`/플래그 | 64 |
@@ -112,9 +118,9 @@ auto = true                 # false면 매 실행마다 사람 승인 필요
   제약 때문에 에이전트가 직접 읽을 수 없다. keycli는 CSV 왕복만 지원한다.
 - **1Password**: 연동하지 않는다. 사용자 결정(2026-12-05)에 따라 keycli가
   1Password를 **대체**한다. `op`/SDK/Connect 백엔드, 서비스 계정, 실시간
-  동기화는 비목표다. 이전은 1Password CSV 내보내기 → keycli import로만
-  검토하며, 별도 헤더 매핑은 아직 미구현이다. 데스크톱 앱 연동은 Touch ID
-  세션이 필요해 무인 실행에도 부적합하다.
+  동기화는 비목표다. 이전은 1Password CSV 내보내기 →
+  `kc import --format 1password-csv`로 수행한다(헤더 별칭 매핑 구현). 데스크톱
+  앱 연동은 Touch ID 세션이 필요해 무인 실행에도 부적합하다.
 
 ## 비목표
 

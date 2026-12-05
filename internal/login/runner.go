@@ -36,7 +36,6 @@ type pageFields struct {
 	OTP     bool `json:"otp"`
 	Captcha bool `json:"captcha"`
 	Passkey bool `json:"passkey"`
-	Top     bool `json:"top"`
 }
 
 // Run fills one approved login page.
@@ -50,7 +49,7 @@ func Run(ctx context.Context, opt Options) (Result, error) {
 		opt.OTPWait = 6 * time.Second
 	}
 	if opt.PageWait <= 0 {
-		opt.PageWait = 5 * time.Second
+		opt.PageWait = 10 * time.Second
 	}
 	if opt.FieldWait <= 0 {
 		opt.FieldWait = 2 * time.Second
@@ -76,7 +75,7 @@ func Run(ctx context.Context, opt Options) (Result, error) {
 		res.Status, res.Reason = StatusFailed, "page_not_ready"
 		return res, err
 	}
-	if err := MatchOrigin(opt.Site.Host, origin, opt.AllowHTTP); err != nil {
+	if err := verifyOrigin(opt, origin); err != nil {
 		res.Status, res.Reason = StatusFailed, "origin_mismatch"
 		return res, fmt.Errorf("browser is not on the approved site")
 	}
@@ -88,10 +87,6 @@ func Run(ctx context.Context, opt Options) (Result, error) {
 		return res, err
 	}
 	fields = waitForFields(ctx, client, fields, opt.FieldWait)
-	if !fields.Top {
-		res.Status, res.Reason = StatusNeedsUser, ReasonCrossFrame
-		return res, nil
-	}
 	if fields.Captcha {
 		res.Status, res.Reason = StatusNeedsUser, ReasonCaptcha
 		return res, nil
@@ -116,17 +111,19 @@ func Run(ctx context.Context, opt Options) (Result, error) {
 			return res, err
 		}
 		opt.Step("username")
-		// A page must not navigate to another site between the origin check
-		// and the password entry.
-		origin, err = callString(ctx, client, exprLocation)
-		if err != nil {
-			res.Status, res.Reason = StatusFailed, "location_unavailable"
-			return res, err
-		}
-		if err := MatchOrigin(opt.Site.Host, origin, opt.AllowHTTP); err != nil {
-			res.Status, res.Reason = StatusNeedsUser, ReasonOriginChanged
-			return res, nil
-		}
+	}
+
+	// Re-read the browser's own URL immediately before the password, whether or
+	// not a username was typed: a page must not navigate to a different origin
+	// between the check and the secret entry.
+	origin, err = waitForDocument(ctx, client, opt.PageWait)
+	if err != nil {
+		res.Status, res.Reason = StatusFailed, "location_unavailable"
+		return res, err
+	}
+	if err := verifyOrigin(opt, origin); err != nil {
+		res.Status, res.Reason = StatusNeedsUser, ReasonOriginChanged
+		return res, nil
 	}
 
 	if err := typeInto(ctx, client, "password", string(opt.Password)); err != nil {
@@ -231,7 +228,7 @@ func waitForDocument(ctx context.Context, c *cdp, wait time.Duration) (string, e
 
 // waitForFields gives a single-page app a short window to render its form.
 func waitForFields(ctx context.Context, c *cdp, f pageFields, wait time.Duration) pageFields {
-	if f.Pass || f.Captcha || f.Passkey || !f.Top {
+	if f.Pass || f.Captcha || f.Passkey {
 		return f
 	}
 	deadline := time.Now().Add(wait)
@@ -244,11 +241,20 @@ func waitForFields(ctx context.Context, c *cdp, f pageFields, wait time.Duration
 			continue
 		}
 		f = g
-		if f.Pass || f.Captcha || f.Passkey || !f.Top {
+		if f.Pass || f.Captcha || f.Passkey {
 			return f
 		}
 	}
 	return f
+}
+
+// verifyOrigin applies the exact approved origin when one is configured and
+// the registrable-domain rule otherwise.
+func verifyOrigin(opt Options, origin string) error {
+	if opt.Site.Origin != "" {
+		return MatchApprovedOrigin(opt.Site.Host, opt.Site.Origin, origin)
+	}
+	return MatchOrigin(opt.Site.Host, origin, opt.AllowHTTP)
 }
 
 func detect(ctx context.Context, c *cdp) (pageFields, error) {

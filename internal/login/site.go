@@ -122,3 +122,50 @@ func validLabel(label string) error {
 	}
 	return nil
 }
+
+// NormalizeOrigin returns scheme://host[:port], lowercased and without a
+// default port. It rejects anything that is not a bare web origin.
+func NormalizeOrigin(raw string) (string, error) {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", fmt.Errorf("origin is not a valid URL")
+	}
+	if u.User != nil || u.Host == "" {
+		return "", fmt.Errorf("origin must not contain userinfo and must have a host")
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return "", fmt.Errorf("origin scheme must be http or https")
+	}
+	host := strings.ToLower(u.Hostname())
+	port := u.Port()
+	if (scheme == "https" && port == "443") || (scheme == "http" && port == "80") {
+		port = ""
+	}
+	if port != "" {
+		return scheme + "://" + host + ":" + port, nil
+	}
+	return scheme + "://" + host, nil
+}
+
+// MatchApprovedOrigin verifies both that the approved origin belongs to the
+// approved site and that the browser is on that exact origin. The registrable
+// domain alone is not the approval: approving github.com must not let the fill
+// run on gist.github.com or on an unexpected port.
+func MatchApprovedOrigin(siteHost, approved, actual string) error {
+	if err := MatchOrigin(siteHost, approved, true); err != nil {
+		return fmt.Errorf("approved origin is invalid: %w", err)
+	}
+	want, err := NormalizeOrigin(approved)
+	if err != nil {
+		return fmt.Errorf("approved origin is invalid: %w", err)
+	}
+	got, err := NormalizeOrigin(actual)
+	if err != nil {
+		return err
+	}
+	if got != want {
+		return fmt.Errorf("browser origin %q is not the approved origin %q", got, want)
+	}
+	return nil
+}

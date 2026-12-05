@@ -105,3 +105,43 @@ func TestValidateCDPURL(t *testing.T) {
 		}
 	}
 }
+
+func TestMatchApprovedOriginIsExact(t *testing.T) {
+	cases := []struct {
+		name     string
+		approved string
+		actual   string
+		ok       bool
+	}{
+		{"same", "https://github.com", "https://github.com/login?next=x", true},
+		{"default port", "https://github.com:443", "https://github.com/login", true},
+		{"subdomain", "https://github.com", "https://gist.github.com/login", false},
+		{"other port", "https://github.com", "https://github.com:8443/login", false},
+		{"http", "https://github.com", "http://github.com/login", false},
+		{"foreign", "https://github.com", "https://github.com.evil.example/login", false},
+	}
+	for _, tc := range cases {
+		err := MatchApprovedOrigin("github.com", tc.approved, tc.actual)
+		if tc.ok && err != nil {
+			t.Errorf("%s: unexpected error: %v", tc.name, err)
+		}
+		if !tc.ok && err == nil {
+			t.Errorf("%s: expected a mismatch", tc.name)
+		}
+	}
+}
+
+func TestMatchApprovedOriginRejectsForeignApproval(t *testing.T) {
+	if err := MatchApprovedOrigin("github.com", "https://evil.example", "https://evil.example"); err == nil {
+		t.Fatal("an approval for another domain must be rejected")
+	}
+}
+
+func TestMatchApprovedOriginAllowsLocalhostHTTP(t *testing.T) {
+	if err := MatchApprovedOrigin("localhost", "http://localhost:57420", "http://localhost:57420/login"); err != nil {
+		t.Fatalf("localhost http approval: %v", err)
+	}
+	if err := MatchApprovedOrigin("localhost", "http://localhost:57420", "http://localhost:57421/login"); err == nil {
+		t.Fatal("a different localhost port must be rejected")
+	}
+}

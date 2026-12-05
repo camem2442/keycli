@@ -140,3 +140,36 @@ func TestLoginApproveWithoutTerminalNeedsYes(t *testing.T) {
 		t.Fatalf("unapproved command printed success: %s", out)
 	}
 }
+
+func TestLoginApproveRequiresForceToChange(t *testing.T) {
+	home := t.TempDir()
+	run := loginCLI(t, home)
+	if code, out := run("login", "approve", "example.com", "--credential", "demo", "--no-auto", "--yes"); code != 0 {
+		t.Fatalf("first approve code = %d output = %s", code, out)
+	}
+	if code, out := run("login", "approve", "example.com", "--credential", "other", "--yes"); code != 64 {
+		t.Fatalf("re-approve without --force code = %d, want 64; output = %s", code, out)
+	}
+	cfg, _, err := config.Load(home)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Login["example.com"].Credential != "demo" {
+		t.Fatalf("a rejected re-approve changed the entry: %+v", cfg.Login["example.com"])
+	}
+
+	if code, out := run("login", "approve", "example.com", "--credential", "other", "--force", "--yes"); code != 0 {
+		t.Fatalf("forced approve code = %d output = %s", code, out)
+	}
+	cfg, _, err = config.Load(home)
+	if err != nil {
+		t.Fatalf("Load after force: %v", err)
+	}
+	entry := cfg.Login["example.com"]
+	if entry.Credential != "other" {
+		t.Fatalf("credential = %q", entry.Credential)
+	}
+	if entry.AutoEnabled() {
+		t.Fatal("--force without --no-auto reset auto=false")
+	}
+}

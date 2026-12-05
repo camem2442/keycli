@@ -127,17 +127,17 @@ func startFakePage(t *testing.T, f *fakePage) string {
 	return "ws" + strings.TrimPrefix(srv.URL, "http") + "/devtools/page/TEST"
 }
 
-func fields(user, pass, otp, captcha, passkey, top bool) map[string]any {
+func fields(user, pass, otp, captcha, passkey bool) map[string]any {
 	return map[string]any{
 		"user": user, "pass": pass, "otp": otp,
-		"captcha": captcha, "passkey": passkey, "top": top,
+		"captcha": captcha, "passkey": passkey,
 	}
 }
 
 func TestRunFillsPasswordAndSecondStepOTP(t *testing.T) {
 	page := &fakePage{
-		first:       fields(true, true, false, false, false, true),
-		afterSubmit: fields(false, false, true, false, false, true),
+		first:       fields(true, true, false, false, false),
+		afterSubmit: fields(false, false, true, false, false),
 	}
 	url := startFakePage(t, page)
 	password := []byte("synthetic-password")
@@ -182,8 +182,8 @@ func TestRunWaitsForLateDocumentAndForm(t *testing.T) {
 	page := &fakePage{
 		origins: []string{"about:blank", "about:blank", "https://github.com/login"},
 		detects: []map[string]any{
-			fields(false, false, false, false, false, true),
-			fields(true, true, false, false, false, true),
+			fields(false, false, false, false, false),
+			fields(true, true, false, false, false),
 		},
 	}
 	url := startFakePage(t, page)
@@ -233,8 +233,8 @@ func TestRunFailsWhenDocumentNeverLoads(t *testing.T) {
 func TestRunRejectsForeignOriginBeforeTyping(t *testing.T) {
 	page := &fakePage{
 		origin:      "https://github.com.evil.example/login",
-		first:       fields(true, true, false, false, false, true),
-		afterSubmit: fields(false, false, false, false, false, true),
+		first:       fields(true, true, false, false, false),
+		afterSubmit: fields(false, false, false, false, false),
 	}
 	url := startFakePage(t, page)
 	res, err := Run(context.Background(), Options{
@@ -258,8 +258,8 @@ func TestRunRejectsForeignOriginBeforeTyping(t *testing.T) {
 
 func TestRunHandsOffCaptchaWithoutTyping(t *testing.T) {
 	page := &fakePage{
-		first:       fields(true, true, false, true, false, true),
-		afterSubmit: fields(false, false, false, false, false, true),
+		first:       fields(true, true, false, true, false),
+		afterSubmit: fields(false, false, false, false, false),
 	}
 	url := startFakePage(t, page)
 	res, err := Run(context.Background(), Options{
@@ -283,8 +283,8 @@ func TestRunHandsOffCaptchaWithoutTyping(t *testing.T) {
 
 func TestRunHandsOffPasskey(t *testing.T) {
 	page := &fakePage{
-		first:       fields(false, false, false, false, true, true),
-		afterSubmit: fields(false, false, false, false, true, true),
+		first:       fields(false, false, false, false, true),
+		afterSubmit: fields(false, false, false, false, true),
 	}
 	url := startFakePage(t, page)
 	res, err := Run(context.Background(), Options{
@@ -303,8 +303,8 @@ func TestRunHandsOffPasskey(t *testing.T) {
 
 func TestRunHandsOffMissingOTP(t *testing.T) {
 	page := &fakePage{
-		first:       fields(true, true, true, false, false, true),
-		afterSubmit: fields(false, false, true, false, false, true),
+		first:       fields(true, true, true, false, false),
+		afterSubmit: fields(false, false, true, false, false),
 	}
 	url := startFakePage(t, page)
 	res, err := Run(context.Background(), Options{
@@ -328,8 +328,8 @@ func TestRunHandsOffMissingOTP(t *testing.T) {
 
 func TestRunSurfacesNoSecretInResult(t *testing.T) {
 	page := &fakePage{
-		first:       fields(true, true, false, false, false, true),
-		afterSubmit: fields(false, false, false, false, false, true),
+		first:       fields(true, true, false, false, false),
+		afterSubmit: fields(false, false, false, false, false),
 	}
 	url := startFakePage(t, page)
 	res, err := Run(context.Background(), Options{
@@ -344,5 +344,62 @@ func TestRunSurfacesNoSecretInResult(t *testing.T) {
 	blob, _ := json.Marshal(res)
 	if strings.Contains(string(blob), "synthetic-password") || strings.Contains(string(blob), "octocat") {
 		t.Fatalf("result leaked a value: %s", blob)
+	}
+}
+
+func TestRunRefusesPasswordAfterOriginChange(t *testing.T) {
+	for _, withUser := range []bool{true, false} {
+		page := &fakePage{
+			origins: []string{"https://github.com/login", "https://evil.example/login"},
+			first:   fields(withUser, true, false, false, false),
+		}
+		url := startFakePage(t, page)
+		res, err := Run(context.Background(), Options{
+			Site:     Site{Host: "github.com", Credential: "demo", Origin: "https://github.com"},
+			CDPURL:   url,
+			Username: "octocat",
+			Password: []byte("synthetic-password"),
+		})
+		if err != nil {
+			t.Fatalf("user=%v Run: %v", withUser, err)
+		}
+		if res.Status != StatusNeedsUser || res.Reason != ReasonOriginChanged {
+			t.Fatalf("user=%v result = %+v", withUser, res)
+		}
+		page.mu.Lock()
+		typed := append([]string(nil), page.typed...)
+		page.mu.Unlock()
+		want := []string(nil)
+		if withUser {
+			want = []string{"octocat"}
+		}
+		if strings.Join(typed, "|") != strings.Join(want, "|") {
+			t.Fatalf("user=%v typed = %v, want %v", withUser, typed, want)
+		}
+	}
+}
+
+func TestRunFillsPasswordOnlyForm(t *testing.T) {
+	page := &fakePage{
+		origins: []string{"https://github.com/login", "https://github.com/login"},
+		first:   fields(false, true, false, false, false),
+	}
+	url := startFakePage(t, page)
+	res, err := Run(context.Background(), Options{
+		Site:     Site{Host: "github.com", Credential: "demo", Origin: "https://github.com"},
+		CDPURL:   url,
+		Username: "octocat",
+		Password: []byte("synthetic-password"),
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.Status != StatusFilled {
+		t.Fatalf("result = %+v", res)
+	}
+	page.mu.Lock()
+	defer page.mu.Unlock()
+	if strings.Join(page.typed, "|") != "synthetic-password" {
+		t.Fatalf("typed = %v", page.typed)
 	}
 }
