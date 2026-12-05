@@ -31,6 +31,10 @@ kc cp                         # 목록에서 골라 복사, 30초 뒤 자동 삭
 kc cp mybank_otp --otp        # 2FA 코드를 복사(30초 뒤 삭제)
 kc otp mybank_otp             # 터미널에서만 코드 확인, 파이프는 --stdout 필요
 
+# 에이전트 브라우저 로그인 (사이트별 1회 승인)
+kc login approve github.com --credential gh-login
+kc login --site github.com --cdp ws://127.0.0.1:9222/devtools/page/ID --json
+
 # 맥 → 클라우드
 kc push cursor --env-id … TOKEN   # Cursor 환경 시크릿
 kc push gh --user MY_TOKEN        # gh secret (stdin)
@@ -38,6 +42,7 @@ kc push cloudflare --worker NAME TOKEN  # Worker secret (wrangler, stdin)
 kc export --format dotenv A B       # 클립보드 dotenv
 kc export A --to age1… | ssh vm kc import
 kc export A --format csv --output-file /tmp/kc.csv --allow-plaintext  # Apple Passwords 가져오기용
+kc import --format 1password-csv --input-file 1password.csv --allow-plaintext --dry-run  # 1Password 대체 이전
 ```
 
 ## 시작

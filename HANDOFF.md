@@ -1,5 +1,47 @@
 # HANDOFF — keycli (`kc`)
 
+## 2026-12-05 — 에이전트 브라우저 로그인 P1 (Chrome CDP)
+
+사용자 결정(2026-12-05): **Chrome CDP 먼저**, **사이트별 최초 1회 사람 승인 +
+승인 후 allowlist 자율**. Apple Passwords는 사람용 자동 입력을 유지하고
+keycli와는 CSV 왕복만 한다. 1Password는 **대체 대상**이다 — `op`/SDK/Connect
+연동은 만들지 않고, 이전은 1Password CSV 내보내기 → keycli import 경로로만
+검토한다(헤더 매핑 미구현).
+
+- 추가: `internal/login`(사이트/allowlist, registrable-domain origin 검증,
+  최소 CDP 클라이언트, 입력 시퀀스, 2단계 OTP, `filled`/`needs_user` 상태,
+  `~/.kc/login.log` JSONL 감사), `internal/cli/login.go`
+  (`kc login`, `approve`, `revoke`, `sites`), config `[login."HOST"]`.
+- 안전 경계: `--cdp`는 loopback `devtools/page`만. 브라우저의 실제
+  `location.href`로 origin 검증(https·registrable domain·top-level·표준 포트).
+  에이전트 입력 URL은 신뢰하지 않음. CAPTCHA/passkey/OTP seed 없음은
+  `needs_user`(exit 3), 정책 거부는 `denied`(5). 값·OTP 코드·페이지 텍스트를
+  stdout/로그/argv에 남기지 않음. `filled`는 제출 완료이며 로그인 성공 판정이 아님.
+- 승인: `kc login approve HOST --credential NAME`(TTY 필요, `--yes`는 사용자
+  스크립트용). `auto=false`는 매 실행 재승인. 승인 게이트는 보안 경계가 아닌
+  가드레일이다.
+- 1Password 대체: `internal/opcsv`(Title/Url|Website/Username/Password/OTP|OTPAuth/
+  One-Time Password/Favorite/Archived/Tags/Notes 헤더 허용) + `kc import
+  --format 1password-csv`. `--keep-otp`는 이 형식에서 기본 on, archived는 기본
+  제외, Notes는 기본 미보관. `internal/cli/import_1password_test.go` PASS.
+- 검증: `go test -tags=kc_testhooks ./...` **PASS**(Go 1.27.3, macOS; 가짜 CDP
+  서버로 채우기·OTP·origin 거부·CAPTCHA·passkey·OTP 없음·값 비노출),
+  `verify.sh --suite docs`·`policy` **PASS**, `GOOS=linux GOARCH=amd64|arm64
+  go build ./...` **PASS**, `GOTOOLCHAIN=go1.22.12 go build ./...` **PASS**.
+  Go 1.22로 빌드한 테스트 바이너리는 이 macOS에서 `dyld: missing LC_UUID`로
+  실행 불가(기존 환경 문제, 코드 아님). `kc audit` 경로는 기존 미들웨어를
+  그대로 사용한다.
+- 브랜치: `feat/agent-login-cdp-20261205` (로컬 3커밋: feat login, feat import,
+  docs). push/PR/merge 없음.
+- **NOT VERIFIED**: 실제 Chrome·실 사이트 로그인, Linux CI `verify.sh --suite all`,
+  Safari 27 MCP, computer-use(AX) 어댑터, 1Password 연동(대체 대상이라 비목표),
+  Apple Passwords
+  직접 읽기(BLOCKED: Data Protection keychain/서명/헬퍼 제약), 패스키 자동화
+  (BLOCKED). 실 사이트 스모크는 일회용 계정과 사용자 승인 후에만 한다.
+- 조사·계약·가이드: [research](docs/reviews/2026-12-05-agent-login-research.md),
+  [agent-login-v1](docs/contracts/agent-login-v1.md),
+  [guide](docs/guides/agent-login.md).
+
 ## 2026-11-26 — 시크릿 종류(`kind`)와 일회용 코드(S2)
 
 시크릿에 **종류**를 붙였다: `kc set --kind login|token|key|otp|note`, 그리고

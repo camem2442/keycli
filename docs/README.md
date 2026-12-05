@@ -18,6 +18,9 @@
 | 코딩 에이전트 설정 | [guides/agents.md](guides/agents.md) |
 | 비밀 종류(`kind`)와 일회용 코드(TOTP) | [guides/one-time-codes.md](guides/one-time-codes.md) |
 | Apple Passwords CSV 왕복 | [guides/apple-passwords-csv.md](guides/apple-passwords-csv.md) |
+| 1Password → keycli 이전(대체) | [guides/1password-migration.md](guides/1password-migration.md) |
+| 에이전트 브라우저 로그인(Chrome CDP) | [contracts/agent-login-v1.md](contracts/agent-login-v1.md) · [guides/agent-login.md](guides/agent-login.md) |
+| Apple Passwords·1Password·CDP 조사 | [reviews/2026-12-05-agent-login-research.md](reviews/2026-12-05-agent-login-research.md) |
 | 자동 채움·주기 출력(S3) 보류 이유 | [planning/keycli-otp-s3-watch-20261126.md](planning/keycli-otp-s3-watch-20261126.md) |
 | v0.9/v0.10 소스 랜딩 증거 | [reviews/2026-11-10-v010-source-landing/README.md](reviews/2026-11-10-v010-source-landing/README.md) |
 | 선행 구현 조사 | [reviews/2026-10-24-prior-art.md](reviews/2026-10-24-prior-art.md) |
