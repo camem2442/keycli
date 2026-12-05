@@ -8,9 +8,10 @@
 
 ## Verification
 
-The `verify` check runs gofmt, vet, unit tests and the Linux ARM64 build on
-every PR. It does not cover browsers, devices, providers or a macOS GUI. Paste
-local evidence for the exact HEAD you are asking to merge, especially for those.
+The `verify` check runs the format/vet/unit, docs and policy suites, a macOS
+cross-vet and the Linux ARM64 build on every PR. It does not cover browsers,
+devices, providers or a macOS GUI. Paste local evidence for the exact HEAD you
+are asking to merge, especially for those.
 
 - [ ] `verify` check is green on `<sha>`
 - [ ] `./verify.sh --suite unit` (or the narrowest affected suite) when the change is not fully covered by CI
