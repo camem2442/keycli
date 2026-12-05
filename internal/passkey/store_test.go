@@ -142,3 +142,17 @@ func TestFindPrefersUserAndReturnsSuspect(t *testing.T) {
 		t.Fatalf("suspect credential was preferred: %+v ok=%v", got, ok)
 	}
 }
+
+func TestFindPrefersUsableMatchForTheSameUser(t *testing.T) {
+	f := File{V: FileVersion}
+	old := cred("old", "octocat")
+	old.Suspect = true
+	fresh := cred("fresh", "octocat")
+	f.Upsert(old)
+	f.Upsert(fresh)
+
+	got, ok := f.Find("github.com", "octocat")
+	if !ok || got.Suspect || got.CredentialID != fresh.CredentialID {
+		t.Fatalf("suspect twin won over the usable credential: %+v ok=%v", got, ok)
+	}
+}

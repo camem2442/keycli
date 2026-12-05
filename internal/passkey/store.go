@@ -119,16 +119,13 @@ func Save(home string, f File) error {
 // credentials are returned so the caller can report them instead of silently
 // treating the RP as unregistered.
 func (f File) Find(rpID, userName string) (Credential, bool) {
-	var fallback, suspect *Credential
+	var usable, suspect *Credential
 	for i := range f.Credentials {
 		c := f.Credentials[i]
 		if c.RPID != rpID {
 			continue
 		}
-		if userName != "" {
-			if c.UserName == userName {
-				return c, true
-			}
+		if userName != "" && c.UserName != userName {
 			continue
 		}
 		if c.Suspect {
@@ -139,12 +136,12 @@ func (f File) Find(rpID, userName string) (Credential, bool) {
 			}
 			continue
 		}
-		if fallback == nil {
-			fallback = &f.Credentials[i]
+		if usable == nil {
+			usable = &f.Credentials[i]
 		}
 	}
-	if fallback != nil {
-		return *fallback, true
+	if usable != nil {
+		return *usable, true
 	}
 	if suspect != nil {
 		return *suspect, true
