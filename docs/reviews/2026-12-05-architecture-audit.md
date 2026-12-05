@@ -21,12 +21,12 @@
 | F4 | Medium | `internal/cli`가 내부 44개 패키지를 import하고 4,701 LOC/37 파일. 명령 그룹 분리가 없다. | `internal/cli` | 미해결. external handshake는 실제로 `Available`까지 지연되므로 “즉시 플러그인 실행”은 과장 |
 | F5 | Medium | config가 trust input인데 `os.WriteFile`로 직접 덮어써 크래시 시 잘릴 수 있었다. | `config/config.go` `Save` | **수정** #123: `statefile` 원자 쓰기 + flock. read-modify-write lost update는 남음 |
 | F6 | Medium | signCount 갱신이 last-writer-wins라 동시 로그인에서 카운터가 역행할 수 있었다. | `passkey/runner.go` | **수정** #124: 최댓값 유지 + out-of-order 테스트 |
-| F7 | Medium | Resolver가 구체 backend 타입(`env`/`link`/`keychain`)을 switch해 레지스트리 확장점을 침식한다. | `resolve.go` `getFromBackend` | 미해결 |
+| F7 | Medium | Resolver가 구체 backend 타입(`env`/`link`/`keychain`)을 switch해 레지스트리 확장점을 침식한다. | `resolve.go` `getFromBackend` | **수정** #127: `SourceProvider`/`SourceNamer` 인터페이스, `Link.GetWithSource` |
 | F8 | Medium-Low | `passkey → login` 전체 의존, `secretmeta → app` 역전, `canonicalForPolicy`가 `config.CanonicalName` 재구현. | `passkey/approval.go`, `secretmeta/secretmeta.go`, `middleware/policy.go` | **부분 수정** #125: `internal/site` 추출, `secretmeta`는 `resolve.Resolver`만 받음. canonical 중복은 남음 |
 | F9 | Medium | 아키텍처 문서가 실제와 불일치. login/passkey/otp/rotation/effect 언급 0회, README의 “네트워크는 target만”도 부정확. | `architecture.md` 70줄, README | **수정**: architecture.md 재작성, README 네트워크 문장 정정 |
 | F10 | Low | 상태 파일마다 temp+rename/flock 구현이 중복되고 로그 회전이 없다. | `passkey`, `otpstate`, `ledger`, `config` | **부분 수정** #123: `statefile` 공용화. 로그 회전은 미해결 |
-| F11 | Low | `middleware.Item` 미사용, `networkSkip()` 항상 true, `Capabilities.Interactive`는 설정만 하고 읽지 않음. | 각 패키지 | 미해결 |
-| F12 | Low | `interactive` 984 LOC/테스트 1파일, `cdp`·`secretmeta`·`doctor` 단위 테스트 0, node 테스트는 node 없으면 skip. | 패키지별 LOC | **부분**: 정책·상태·signCount·저장소 회귀 테스트 추가. 나머지 미해결 |
+| F11 | Low | `middleware.Item` 미사용, `networkSkip()` 항상 true, `Capabilities.Interactive`는 설정만 하고 읽지 않음. | 각 패키지 | **부분** #128: `middleware.Item` 제거. `networkSkip`/`Interactive`는 의도 확인 필요 |
+| F12 | Low | `interactive` 984 LOC/테스트 1파일, `cdp`·`secretmeta`·`doctor` 단위 테스트 0, node 테스트는 node 없으면 skip. | 패키지별 LOC | **부분** #128: `cdp.ValidateURL`·`secretmeta` 병합 테스트 추가. `interactive`·`doctor`는 미해결 |
 
 ## 잘 지켜지는 경계
 
@@ -39,8 +39,8 @@
 ## 남은 작업
 
 1. **P0**: 실제 required check 또는 “증거 없는 병합 금지”를 강제하는 운영 규약. runner 복구 전에는 PR 템플릿이 유일한 장치다.
-2. **P2**: Resolver의 `Source` 인터페이스(F7), CLI 명령 그룹 분리(F4), config 섹션 merge.
-3. **P3**: 로그 회전·상태 헬퍼 통합(F10), 죽은 확장점 정리(F11), `interactive`·`cdp` 테스트(F12).
+2. **P2**: CLI 명령 그룹 분리(F4), config 섹션 merge, `Resolver.FileStore()`의 구체 타입 제거.
+3. **P3**: 로그 회전(F10), `networkSkip`/`Capabilities.Interactive` 정리(F11), `interactive`·`doctor` 테스트(F12).
 
 ## 감사 한계
 

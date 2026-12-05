@@ -14,11 +14,15 @@
 - **#126** `docs`: PR 검증 증거 템플릿, 파생 secret 이름 정책
   ([ADR 0009](docs/decisions/0009-derived-secret-policy.md)), architecture.md
   재작성, README 네트워크 문장 정정, 감사 기록.
+- **#127** `refactor(resolve)`: `backend.SourceProvider`/`SourceNamer`로
+  Resolver의 구체 backend 타입 switch를 제거하고 `Link.GetWithSource` 추가.
+- **#128** `test`: `cdp.ValidateURL`·`secretmeta` 병합 테스트 추가,
+  미사용 `middleware.Item` 제거.
 - 검증: `go test -tags=kc_testhooks ./...`, `./verify.sh --suite docs`,
   `GOOS=linux GOARCH=arm64 go build ./...`.
 - **남음**: F1 실제 required check/runner(현재는 PR 템플릿 규약만), F4 CLI 명령
-  그룹 분리, F7 Resolver의 구체 타입 switch, F10 로그 회전, F11 dead code,
-  F12 `interactive`/`cdp` 테스트.
+  그룹 분리, F10 로그 회전, F11 `networkSkip`/`Interactive` 정리,
+  F12 `interactive`/`doctor` 테스트.
 - **NOT VERIFIED**: 실제 provider(GitHub 등) 로그인, Linux CI 전체 suite,
   Safari/iPhone, Credential Provider.
 
