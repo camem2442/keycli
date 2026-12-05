@@ -11,6 +11,11 @@ Connect 백엔드는 만들지 않고, 1Password 8의 CSV 내보내기를 한 �
 - CSV에는 Login/Password 항목만 들어간다. Secure Note, 카드, 신원, 첨부파일,
   커스텀 필드, 패스키는 포함되지 않는다.
 - SSO로 잠금 해제하는 계정은 관리자가 내보내기를 막았을 수 있다.
+- 1Password 8의 실제 헤더는 `Title,Url,Username,Password,OTP,Favorite,Archived,Tags,Notes`
+  순서다. keycli는 이 철자와 `Website`·`OTPAuth`·`One-Time Password` 변형을 모두 읽는다.
+- **폴더/보관함 구조는 CSV에 없다.** vault·folder는 내보내기에 실리지 않으므로
+  keycli로 옮길 수 없다(필요하면 이름 접두사로 직접 구분한다). `Tags`·`Favorite`도
+  읽기만 하고 저장하지 않는다.
 
 ## 2. 미리보기
 
@@ -40,6 +45,38 @@ kc import --format 1password-csv \
 | 기존 이름 | `--force` 없이는 덮어쓰지 않음 |
 | OTP 없는 행 | 경고 후 비밀번호만 가져옴 |
 
+### 결과 요약 (`--report`)
+
+에이전트나 스크립트로 옮길 때는 카운트 전용 JSON을 받는다. 이름·URL·값은
+포함되지 않으므로 로그에 남겨도 된다.
+
+```bash
+kc import --format 1password-csv --input-file ~/Downloads/1password.csv \
+  --allow-plaintext --report
+```
+
+```json
+{
+  "v": 1,
+  "source": "1password",
+  "dry_run": false,
+  "rows": 42,
+  "imported": 45,
+  "skipped": {"archived": 3, "no_password": 1, "verification_codes": 0},
+  "otp": {"stored": 4, "not_stored": 0},
+  "renamed": 2,
+  "conflicts": 0
+}
+```
+
+- `rows`: 입력 행 수(archived 포함)
+- `imported`: 실제로 쓴 항목 수(로그인 + `NAME.otp`)
+- `skipped.archived` / `no_password` / `verification_codes`: 각각 건너뛴 이유
+- `otp.stored` / `not_stored`: seed 저장/미저장
+- `renamed`: 같은 제목이 겹쳐 `-2` 등으로 바뀐 수
+- `conflicts`: `--force` 없이는 덮어쓸 수 없는 기존 이름 수
+- `--dry-run --report`를 함께 쓰면 쓰기 없이 같은 요약을 받는다.
+
 가져오기 후:
 
 ```bash
@@ -60,7 +97,9 @@ rm ~/Downloads/1password.csv
 ## 이전되지 않는 것
 
 - 패스키 (1Password 데스크톱 CSV에도 없음)
-- 공유 그룹, 첨부파일, 커스텀 필드, 보안 질문, 2FA 백업 코드
+- 공유 그룹, 폴더/보관함 구조(CSV에 없음), 첨부파일, 커스텀 필드, 보안 질문,
+  2FA 백업 코드
+- Tags·Favorite 값(읽지만 저장하지 않음)
 - 1Password Watchtower·브라우저 확장 UI
 
 이 항목이 필요하면 1Password를 유지하거나 각 사이트에서 새로 등록해야 한다.

@@ -1,5 +1,21 @@
 # HANDOFF — keycli (`kc`)
 
+## 2026-12-05 — 1Password CSV 이전 마무리 (`--report`)
+
+P1(#108)의 1Password 대체 경로를 마무리했다.
+
+- `kc import --report`가 카운트 전용 JSON을 stdout에 쓴다: `rows`, `imported`,
+  `skipped{archived,no_password,verification_codes}`, `otp{stored,not_stored}`,
+  `renamed`, `conflicts`. 이름·URL·값은 포함하지 않으며 `--dry-run --report`도 된다.
+- 1Password 8 실제 내보내기 헤더 순서(`Title,Url,Username,Password,OTP,Favorite,
+  Archived,Tags,Notes`)를 합성 fixture(`internal/opcsv/testdata/1password8-export.csv`)로
+  고정했다. 따옴표 안 쉼표·개행 Notes·비밀번호 앞뒤 공백·archived·한글 제목을 포함한다.
+- 폴더/보관함 구조는 CSV에 없고, Tags·Favorite는 읽기만 하고 저장하지 않는다고
+  계약·가이드에 명시했다.
+- 검증: `go test -tags=kc_testhooks ./internal/cli ./internal/opcsv` **PASS**,
+  `verify.sh --suite docs`·`policy` **PASS**. 실제 사용자 1Password 내보내기 파일
+  검증은 **NOT VERIFIED**(fixture는 합성 값).
+
 ## 2026-12-05 — 에이전트 브라우저 로그인 P2 (결과 판정·세션 상태·iframe)
 
 P1(#108) 후속. `kc login`이 제출 후 verdict를 판정하고, `kc login status`가
