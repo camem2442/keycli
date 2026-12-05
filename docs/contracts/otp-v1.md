@@ -20,7 +20,8 @@ scope: OTP generation contract (TOTP, HOTP, Steam); no provider acceptance
 | bare Base32 | TOTP 기본값(SHA1, 6자, 30초) |
 
 - query 값은 `%XX`를 디코딩하되 `+`는 그대로 둔다(Base64 secret).
-- Steam secret은 Base64를 먼저 시도하고 Base32로 폴백한다.
+- Steam secret은 소문자·`+`·`/`·`=`가 있으면 Base64로, 없으면 Base32로 먼저
+  해석하고 실패 시 다른 쪽을 시도한다. Steam의 실제 secret은 Base64다.
 - 오류 메시지는 seed를 반복하지 않는다.
 
 ## 2. HOTP 카운터
