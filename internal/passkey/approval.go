@@ -1,6 +1,7 @@
 package passkey
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -77,4 +78,44 @@ func CheckOrigin(host string, site config.PasskeySite, browserOrigin string, all
 		return err
 	}
 	return nil
+}
+
+// ErrNotApproved is returned when the relying party has no approval entry.
+var ErrNotApproved = errors.New("passkey: relying party is not approved")
+
+// ErrOriginMismatch is returned when the browser is on another origin.
+var ErrOriginMismatch = errors.New("passkey: browser origin does not match the approval")
+
+// ErrConsentRequired is returned when a per-run human confirmation is needed
+// and no confirmation could be obtained (for example a non-interactive shell).
+var ErrConsentRequired = errors.New("passkey: human consent is required")
+
+// ErrConsentDeclined is returned when the person explicitly refused.
+var ErrConsentDeclined = errors.New("passkey: human consent was declined")
+
+// Consent asks the user to confirm one signature or registration.
+type Consent func(host string) error
+
+// Authorize is the gate every key read must pass.
+//
+// Approval is a guardrail, not proof of owner authority: the caller must also
+// bind the browser-reported origin to the approval and, for auto=false, obtain
+// a fresh human confirmation. No key is read when this returns an error.
+func Authorize(cfg config.Config, host, browserOrigin string, allowHTTP bool, consent Consent) (config.PasskeySite, error) {
+	site, ok := Approval(cfg, host)
+	if !ok {
+		return config.PasskeySite{}, ErrNotApproved
+	}
+	if err := CheckOrigin(host, site, browserOrigin, allowHTTP); err != nil {
+		return config.PasskeySite{}, fmt.Errorf("%w: %v", ErrOriginMismatch, err)
+	}
+	if !site.AutoEnabled() {
+		if consent == nil {
+			return config.PasskeySite{}, ErrConsentRequired
+		}
+		if err := consent(host); err != nil {
+			return config.PasskeySite{}, err
+		}
+	}
+	return site, nil
 }

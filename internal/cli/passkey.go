@@ -1,12 +1,19 @@
 package cli
 
 import (
+	"bufio"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"sort"
+	"strings"
+	"time"
 
 	"github.com/camem2442/keycli/internal/app"
+	"github.com/camem2442/keycli/internal/backend"
+	"github.com/camem2442/keycli/internal/cdp"
 	"github.com/camem2442/keycli/internal/interactive"
 	"github.com/camem2442/keycli/internal/kcerrors"
 	"github.com/camem2442/keycli/internal/passkey"
@@ -26,6 +33,8 @@ func newPasskeyCmd(a *app.App) *cobra.Command {
 	cmd.AddCommand(newPasskeyRevokeCmd(a))
 	cmd.AddCommand(newPasskeySitesCmd(a))
 	cmd.AddCommand(newPasskeyListCmd(a))
+	cmd.AddCommand(newPasskeyRegisterCmd(a))
+	cmd.AddCommand(newPasskeyLoginCmd(a))
 	return cmd
 }
 
@@ -177,7 +186,7 @@ func newPasskeyListCmd(a *app.App) *cobra.Command {
 				Site       string `json:"site"`
 				UserName   string `json:"user_name,omitempty"`
 				Credential string `json:"credential"`
-				SignCount  uint32 `json:"sign_count"`
+				SignCount  int64  `json:"sign_count"`
 				CreatedAt  string `json:"created_at,omitempty"`
 				UsedAt     string `json:"last_used_at,omitempty"`
 				Suspect    bool   `json:"suspect,omitempty"`
@@ -218,4 +227,164 @@ func newPasskeyListCmd(a *app.App) *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Print versioned JSON")
 	return cmd
+}
+
+func newPasskeyRegisterCmd(a *app.App) *cobra.Command {
+	var siteFlag, cdpURL, userName string
+	var asJSON, allowHTTP bool
+	cmd := &cobra.Command{
+		Use:   "register",
+		Short: "Create a passkey on an approved page and store the key",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runPasskeyOp(cmd, a, "register", siteFlag, cdpURL, userName, asJSON, allowHTTP)
+		},
+	}
+	cmd.Flags().StringVar(&siteFlag, "site", "", "Approved relying party (for example github.com)")
+	cmd.Flags().StringVar(&cdpURL, "cdp", "", "Chrome DevTools page WebSocket URL (loopback only)")
+	cmd.Flags().StringVar(&userName, "user-name", "", "User name for the new credential")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "Print versioned JSON")
+	cmd.Flags().BoolVar(&allowHTTP, "allow-http", false, "Allow an http localhost origin")
+	_ = cmd.MarkFlagRequired("site")
+	_ = cmd.MarkFlagRequired("cdp")
+	return cmd
+}
+
+func newPasskeyLoginCmd(a *app.App) *cobra.Command {
+	var siteFlag, cdpURL, userName string
+	var asJSON, allowHTTP bool
+	cmd := &cobra.Command{
+		Use:   "login",
+		Short: "Sign in with a stored passkey for an approved page",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runPasskeyOp(cmd, a, "login", siteFlag, cdpURL, userName, asJSON, allowHTTP)
+		},
+	}
+	cmd.Flags().StringVar(&siteFlag, "site", "", "Approved relying party (for example github.com)")
+	cmd.Flags().StringVar(&cdpURL, "cdp", "", "Chrome DevTools page WebSocket URL (loopback only)")
+	cmd.Flags().StringVar(&userName, "user-name", "", "Stored user name to use")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "Print versioned JSON")
+	cmd.Flags().BoolVar(&allowHTTP, "allow-http", false, "Allow an http localhost origin")
+	_ = cmd.MarkFlagRequired("site")
+	_ = cmd.MarkFlagRequired("cdp")
+	return cmd
+}
+
+// resolverSecrets adapts the resolver (policy + audit aware) for the broker.
+type resolverSecrets struct {
+	app *app.App
+}
+
+func (r resolverSecrets) Get(ctx context.Context, name string) ([]byte, error) {
+	value, _, err := r.app.Resolver.Get(ctx, name)
+	return value, err
+}
+
+func (r resolverSecrets) Set(ctx context.Context, name string, value []byte) error {
+	return r.app.Resolver.Set(ctx, name, value, backend.Meta{})
+}
+
+func runPasskeyOp(cmd *cobra.Command, a *app.App, op, rawSite, cdpURL, userName string, asJSON, allowHTTP bool) error {
+	host, err := passkey.NormalizeRP(rawSite)
+	if err != nil {
+		return fmt.Errorf("%v: %w", err, kcerrors.ErrUsage)
+	}
+	if err := cdp.ValidateURL(cdpURL); err != nil {
+		return fmt.Errorf("%v: %w", err, kcerrors.ErrUsage)
+	}
+	ctx, cancel := context.WithTimeout(cmd.Context(), 60*time.Second)
+	defer cancel()
+	client, err := cdp.Dial(ctx, cdpURL)
+	if err != nil {
+		return fmt.Errorf("browser is not reachable: %w", kcerrors.ErrBlocked)
+	}
+	defer client.Close()
+
+	origin, err := passkey.BrowserOrigin(ctx, client)
+	if err != nil {
+		return fmt.Errorf("browser origin is not readable: %w", kcerrors.ErrBlocked)
+	}
+	consent := func(host string) error {
+		if !interactive.IsTerminal(os.Stdin) {
+			// Not a refusal: a human can still finish the step.
+			return passkey.ErrConsentRequired
+		}
+		fmt.Fprintf(cmd.ErrOrStderr(), "sign with a passkey for %s? [y/N] ", host)
+		line, readErr := bufio.NewReader(os.Stdin).ReadString('\n')
+		if readErr != nil {
+			return passkey.ErrConsentRequired
+		}
+		switch strings.ToLower(strings.TrimSpace(line)) {
+		case "y", "yes":
+			return nil
+		default:
+			return passkey.ErrConsentDeclined
+		}
+	}
+	gate := func() error {
+		_, gateErr := passkey.Authorize(a.Config, host, origin, allowHTTP, consent)
+		return gateErr
+	}
+	deps := passkey.Deps{
+		Home:      a.Home,
+		Secrets:   resolverSecrets{app: a},
+		Origin:    origin,
+		Authorize: gate,
+	}
+	var res passkey.Result
+	if op == "register" {
+		res, err = passkey.Register(ctx, client, passkey.Options{Site: host, UserName: userName}, deps)
+	} else {
+		res, err = passkey.Login(ctx, client, passkey.Options{Site: host, UserName: userName}, deps)
+	}
+	if err != nil && errors.Is(err, kcerrors.ErrDenied) {
+		res.Status, res.Reason = passkey.StatusDenied, "policy_denied"
+	}
+	event := "passkey." + op
+	_ = passkey.AppendEvent(a.Home, passkey.Event{
+		Event:      event,
+		Site:       host,
+		Credential: res.Credential,
+		Status:     string(res.Status),
+		Reason:     res.Reason,
+		Agent:      a.Resolver.CurrentAgent(),
+		PID:        os.Getpid(),
+	})
+	printPasskeyResult(cmd, res, asJSON)
+	switch res.ExitCode() {
+	case 0:
+		return nil
+	case 3:
+		if err != nil {
+			return fmt.Errorf("%v: %w", err, kcerrors.ErrBlocked)
+		}
+		return fmt.Errorf("%s: %w", res.Reason, kcerrors.ErrBlocked)
+	case 5:
+		return fmt.Errorf("%s: %w", res.Reason, kcerrors.ErrDenied)
+	default:
+		if err != nil {
+			return err
+		}
+		return fmt.Errorf("%s", res.Reason)
+	}
+}
+
+func printPasskeyResult(cmd *cobra.Command, res passkey.Result, asJSON bool) {
+	if asJSON {
+		enc := json.NewEncoder(cmd.OutOrStdout())
+		_ = enc.Encode(res)
+		return
+	}
+	line := string(res.Status)
+	if res.Site != "" {
+		line += "\t" + res.Site
+	}
+	if res.Credential != "" {
+		line += "\t" + res.Credential
+	}
+	if res.Reason != "" {
+		line += "\t" + res.Reason
+	}
+	fmt.Fprintln(cmd.OutOrStdout(), line)
 }

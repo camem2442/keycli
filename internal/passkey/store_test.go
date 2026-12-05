@@ -8,13 +8,19 @@ import (
 )
 
 func cred(id, user string) Credential {
+	credentialID := base64.RawURLEncoding.EncodeToString([]byte(id))
+	name, err := SecretName("github.com", credentialID)
+	if err != nil {
+		panic(err)
+	}
 	return Credential{
-		RPID:         "github.com",
-		CredentialID: base64.RawURLEncoding.EncodeToString([]byte(id)),
-		UserName:     user,
-		Alg:          AlgES256,
-		Secret:       "passkey-github-com-00112233",
-		CreatedAt:    "2026-12-05T00:00:00Z",
+		RPID:          "github.com",
+		CredentialID:  credentialID,
+		UserName:      user,
+		Alg:           AlgES256,
+		PublicKeyCOSE: base64.RawURLEncoding.EncodeToString([]byte("cose")),
+		Secret:        name,
+		CreatedAt:     "2026-12-05T00:00:00Z",
 	}
 }
 
@@ -104,7 +110,7 @@ func TestUpsertReplacesSameCredential(t *testing.T) {
 	}
 }
 
-func TestFindPrefersUserAndSkipsSuspect(t *testing.T) {
+func TestFindPrefersUserAndReturnsSuspect(t *testing.T) {
 	f := File{V: FileVersion}
 	a := cred("one", "alice")
 	b := cred("two", "bob")
@@ -120,10 +126,33 @@ func TestFindPrefersUserAndSkipsSuspect(t *testing.T) {
 	if got, ok := f.Find("github.com", ""); !ok || got.UserName != "alice" {
 		t.Fatalf("did not fall back to the first credential: %+v ok=%v", got, ok)
 	}
-	if _, ok := f.Find("github.com", "carol"); ok {
-		t.Fatal("a suspect credential was returned")
+	// A suspect credential must come back so Login can report it instead of
+	// pretending the RP has no credential.
+	if got, ok := f.Find("github.com", "carol"); !ok || !got.Suspect {
+		t.Fatalf("suspect credential was hidden: %+v ok=%v", got, ok)
 	}
 	if _, ok := f.Find("example.com", ""); ok {
 		t.Fatal("credential returned for an unregistered rp")
+	}
+	if f.CountUsable("github.com") != 2 || f.CountUsable("example.com") != 0 {
+		t.Fatalf("usable counts: github=%d example=%d", f.CountUsable("github.com"), f.CountUsable("example.com"))
+	}
+	// A suspect entry must not hide a usable one when no user name is given.
+	if got, ok := f.Find("github.com", ""); !ok || got.Suspect {
+		t.Fatalf("suspect credential was preferred: %+v ok=%v", got, ok)
+	}
+}
+
+func TestFindPrefersUsableMatchForTheSameUser(t *testing.T) {
+	f := File{V: FileVersion}
+	old := cred("old", "octocat")
+	old.Suspect = true
+	fresh := cred("fresh", "octocat")
+	f.Upsert(old)
+	f.Upsert(fresh)
+
+	got, ok := f.Find("github.com", "octocat")
+	if !ok || got.Suspect || got.CredentialID != fresh.CredentialID {
+		t.Fatalf("suspect twin won over the usable credential: %+v ok=%v", got, ok)
 	}
 }

@@ -84,6 +84,9 @@ func Save(home string, f File) error {
 	}
 	raw = append(raw, '\n')
 	dir := filepath.Dir(Path(home))
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("passkey: create metadata dir: %w", err)
+	}
 	tmp, err := os.CreateTemp(dir, "passkeys-*.tmp")
 	if err != nil {
 		return fmt.Errorf("passkey: temp metadata: %w", err)
@@ -112,31 +115,49 @@ func Save(home string, f File) error {
 }
 
 // Find returns the first credential for an RP, preferring a user name match.
-// A requested user name never falls back to a different account.
+// A requested user name never falls back to a different account. Suspect
+// credentials are returned so the caller can report them instead of silently
+// treating the RP as unregistered.
 func (f File) Find(rpID, userName string) (Credential, bool) {
-	var fallback *Credential
+	var usable, suspect *Credential
 	for i := range f.Credentials {
 		c := f.Credentials[i]
 		if c.RPID != rpID {
 			continue
 		}
-		if userName != "" {
-			if c.UserName == userName && !c.Suspect {
-				return c, true
-			}
+		if userName != "" && c.UserName != userName {
 			continue
 		}
 		if c.Suspect {
+			// Still returned when nothing usable exists, so the caller can
+			// report suspect_credential instead of no_credential.
+			if suspect == nil {
+				suspect = &f.Credentials[i]
+			}
 			continue
 		}
-		if fallback == nil {
-			fallback = &f.Credentials[i]
+		if usable == nil {
+			usable = &f.Credentials[i]
 		}
 	}
-	if fallback != nil {
-		return *fallback, true
+	if usable != nil {
+		return *usable, true
+	}
+	if suspect != nil {
+		return *suspect, true
 	}
 	return Credential{}, false
+}
+
+// CountUsable returns how many non-suspect credentials exist for an RP.
+func (f File) CountUsable(rpID string) int {
+	n := 0
+	for i := range f.Credentials {
+		if f.Credentials[i].RPID == rpID && !f.Credentials[i].Suspect {
+			n++
+		}
+	}
+	return n
 }
 
 // Upsert replaces the credential with the same ID, or appends a new one.

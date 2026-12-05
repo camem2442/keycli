@@ -47,10 +47,11 @@ kc CLI
  ├─ internal/passkey
  │   ├─ model.go      Credential 메타데이터(비밀 아님)
  │   ├─ store.go      ~/.kc/passkeys.json (0600, 원자적 쓰기)
- │   ├─ approval.go   config [passkey."HOST"] 승인 게이트
- │   ├─ cdp.go        WebAuthn 도메인 시퀀스
- │   ├─ verify.go     attestation/assertion 최소 검증
+ │   ├─ approval.go   config [passkey."HOST"] 승인 + Authorize 게이트
+ │   ├─ authenticator.go  CDP WebAuthn 가상 인증자
+ │   ├─ runner.go     register/login 시퀀스
  │   └─ result.go     상태·이유·종료 코드
+ │   (verify.go는 assertion 오프라인 검증이 필요해질 때)
  ├─ internal/cdp      login에서 추출한 공용 CDP 클라이언트
  └─ backend            개인키(PKCS#8)는 기존 secret 저장소
      ├─ keychain       현재: login keychain generic password
@@ -82,8 +83,9 @@ kc CLI
 }
 ```
 
-secret 이름은 RP ID를 `[a-z0-9-]`로 정규화하고 credential ID 앞 8hex를 붙인다.
-한 RP·한 사용자에 기본 1개, `--force`로만 추가한다.
+secret 이름은 `passkey-<정규화 RP>-<RP해시8>-<credential해시8>`이다. 정규화가
+손실돼도 RP 해시가 구분한다. 한 RP에 credential이 여럿이면 로그인에
+`--user-name`이 필요하다.
 
 ### 3.2 CDP 시퀀스
 
@@ -118,6 +120,26 @@ login:    승인 확인 → addCredential{저장된 PKCS#8, rpId, userHandle, si
 
 P1의 잔여 위험: 같은 사용자 세션의 프로세스가 `security` ACL을 통과하면 키를
 읽을 수 있다. 이는 현재 비밀번호 저장과 같은 수준이며, P2에서 좁힌다.
+
+### 3.4 P2 서명 제약 (2026-12-05 조사 추가)
+
+P2를 약속하기 전에 확인해야 할 사실:
+
+- Data Protection keychain의 `kSecAttrAccessControl`(`.userPresence`,
+  `.biometryCurrentSet`)은 **서명·provisioning profile이 있는 앱**에서만 동작한다.
+  서명되지 않았거나 ad-hoc 서명된 CLI는 `SecItemAdd`에서 `-34018`을 받는다
+  ([Apple Forums 794851](https://developer.apple.com/forums/thread/794851),
+  [721649](https://developer.apple.com/forums/thread/721649)).
+- Secure Enclave 키(`kSecAttrTokenIDSecureEnclave`)도 등록된 App ID가 필요하다
+  ([Apple Forums 728150](https://developer.apple.com/forums/thread/728150)).
+- 반면 legacy file-based keychain의 항목 ACL은 ad-hoc 서명 바이너리에서도
+  동작하지만, 그것은 생체 인증 프롬프트가 아니라 앱 신뢰 ACL이다
+  ([lox/keyring-keychain](https://github.com/lox/keyring-keychain)).
+
+따라서 P2 착수 조건은 **(a)** 사용자의 Developer ID 서명 identity와
+notarization 경로 확인, 또는 **(b)** legacy ACL만으로 만족하는 범위 축소다.
+둘 중 어느 것도 아직 확인되지 않았으므로 P2의 Touch ID 보장은
+**NOT VERIFIED**다.
 
 ### 3.4 2FA 처리
 
@@ -161,10 +183,11 @@ P1의 잔여 위험: 같은 사용자 세션의 프로세스가 `security` ACL�
 
 ### P1 — 소프트웨어 인증자 (약 1주)
 
-진행 상황(2026-12-05): 승인·저장 기반을 먼저 넣었다.
-`kc passkey approve|revoke|sites|list`, `internal/passkey`의 model/store/approval/
-result/audit, config `[passkey."HOST"]`가 구현됐다. CDP 등록·로그인과 검증기는
-다음 PR이다.
+진행 상황(2026-12-05): 승인·저장 기반과 CDP 등록/로그인까지 구현했다.
+`kc passkey approve|revoke|sites|list|register|login`, `internal/passkey`의
+model/store/approval/authorize/authenticator/runner/result/audit,
+`internal/cdp` 공용 클라이언트, config `[passkey."HOST"]`.
+실제 provider 등록·로그인과 assertion 오프라인 검증은 아직 **NOT VERIFIED**다.
 
 - `internal/cdp`: `internal/login/cdp.go`에서 dial/call/eval을 추출, login 회귀 테스트 유지
 - `internal/passkey`: model/store/approval/cdp/verify/result
@@ -203,15 +226,16 @@ result/audit, config `[passkey."HOST"]`가 구현됐다. CDP 등록·로그인�
 - headless Chrome에서 `WebAuthn` 도메인이 항상 사용 가능한지 **NOT VERIFIED**.
 - 사이트가 UV/attestation을 요구할 때의 실패율은 fixture로 측정 불가.
 
-## 8. 결정이 필요한 것
+## 8. 결정 (2026-12-05)
 
-1. P1에서 UV를 자동 충족(에이전트 자율)할지, `auto=false`처럼 매번 사람 확인을
-   요구할지. 권장: 승인 후 자율, `kc passkey approve --no-auto`로 예외.
-2. P1 키 저장을 generic secret으로 시작할지, P2 헬퍼를 먼저 만들지.
-   권장: P1 generic secret → 실사용 후 P2.
-3. 최소 WebAuthn 검증기의 CBOR 의존(`fxamacker/cbor` 등)을 추가할지,
-   필요한 맵/바이트만 파싱하는 자체 디코더를 둘지.
-4. Safari를 P1 범위에 넣을지. 권장: P3까지 Chrome만.
+1. **UV는 승인 후 자율.** `kc passkey approve --no-auto`로 매 실행 확인을
+   요구할 수 있다. 승인 게이트가 보상 통제다.
+2. **P1 키 보호는 generic secret.** PKCS#8을 기존 keychain/file backend에
+   저장한다. Touch ID는 P2 서명 헬퍼에서 붙인다.
+3. **CBOR 런타임 의존은 추가하지 않는다.** P1은 CDP가 돌려주는 credential만
+   사용하고, 공개키는 개인키에서 유도해 최소 CBOR 인코딩으로 기록한다.
+   assertion 오프라인 검증이 필요해지면 그때 최소 디코더를 검토한다.
+4. **Safari는 P3까지 범위 밖.** Chrome+CDP만 지원한다.
 
 ## 9. 참고
 

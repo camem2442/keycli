@@ -38,11 +38,17 @@ func TestSecretNameRejectsEmptyRP(t *testing.T) {
 }
 
 func TestCredentialValidate(t *testing.T) {
+	id := base64.RawURLEncoding.EncodeToString([]byte("id"))
+	name, err := SecretName("github.com", id)
+	if err != nil {
+		t.Fatal(err)
+	}
 	good := Credential{
-		RPID:         "github.com",
-		CredentialID: base64.RawURLEncoding.EncodeToString([]byte("id")),
-		Alg:          AlgES256,
-		Secret:       "passkey-github-com-00112233",
+		RPID:          "github.com",
+		CredentialID:  id,
+		Alg:           AlgES256,
+		PublicKeyCOSE: base64.RawURLEncoding.EncodeToString([]byte("cose")),
+		Secret:        name,
 	}
 	if err := good.Validate(); err != nil {
 		t.Fatalf("valid credential rejected: %v", err)
@@ -53,6 +59,10 @@ func TestCredentialValidate(t *testing.T) {
 		{RPID: good.RPID, CredentialID: "!!!", Alg: AlgES256, Secret: "s"},
 		{RPID: good.RPID, CredentialID: good.CredentialID, Alg: -257, Secret: "s"},
 		{RPID: good.RPID, CredentialID: good.CredentialID, Alg: AlgES256},
+		{RPID: good.RPID, CredentialID: good.CredentialID, Alg: AlgES256, Secret: "github"},
+		{RPID: good.RPID, CredentialID: good.CredentialID, Alg: AlgES256, Secret: name, PublicKeyCOSE: ""},
+		{RPID: good.RPID, CredentialID: good.CredentialID, Alg: AlgES256, Secret: name, PublicKeyCOSE: "!!"},
+		{RPID: good.RPID, CredentialID: good.CredentialID, Alg: AlgES256, Secret: name, PublicKeyCOSE: good.PublicKeyCOSE, SignCount: -2},
 	}
 	for i, c := range bad {
 		if err := c.Validate(); err == nil {

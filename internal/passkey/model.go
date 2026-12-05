@@ -20,13 +20,15 @@ const AlgES256 = -7
 
 // Credential is one registered WebAuthn credential (metadata only).
 type Credential struct {
-	RPID           string `json:"rp_id"`
-	CredentialID   string `json:"credential_id"`
-	UserHandle     string `json:"user_handle,omitempty"`
-	UserName       string `json:"user_name,omitempty"`
-	Alg            int    `json:"alg"`
-	PublicKeyCOSE  string `json:"public_key_cose,omitempty"`
-	SignCount      uint32 `json:"sign_count"`
+	RPID          string `json:"rp_id"`
+	CredentialID  string `json:"credential_id"`
+	UserHandle    string `json:"user_handle,omitempty"`
+	UserName      string `json:"user_name,omitempty"`
+	Alg           int    `json:"alg"`
+	PublicKeyCOSE string `json:"public_key_cose,omitempty"`
+	// SignCount is the last seen signature counter. -1 means the authenticator
+	// has no counter and will report 0 on every assertion.
+	SignCount      int64  `json:"sign_count"`
 	BackupEligible bool   `json:"backup_eligible,omitempty"`
 	Secret         string `json:"secret"`
 	CreatedAt      string `json:"created_at"`
@@ -54,19 +56,41 @@ func (c Credential) Validate() error {
 	if _, err := base64.RawURLEncoding.DecodeString(c.CredentialID); err != nil {
 		return errors.New("passkey: credential_id is not base64url")
 	}
+	if c.SignCount < -1 {
+		return fmt.Errorf("passkey: invalid sign_count %d", c.SignCount)
+	}
 	if c.Alg != AlgES256 {
 		return fmt.Errorf("passkey: unsupported alg %d", c.Alg)
 	}
 	if c.Secret == "" {
 		return errors.New("passkey: empty secret name")
 	}
+	if c.PublicKeyCOSE == "" {
+		// Without the recorded public key the login path cannot prove that the
+		// secret still belongs to this credential.
+		return errors.New("passkey: empty public_key_cose")
+	}
+	if _, err := base64.RawURLEncoding.DecodeString(c.PublicKeyCOSE); err != nil {
+		return errors.New("passkey: public_key_cose is not base64url")
+	}
+	want, err := SecretName(c.RPID, c.CredentialID)
+	if err != nil {
+		return err
+	}
+	if c.Secret != want {
+		// A metadata file that points at another credential or an unrelated
+		// secret must never be consumed. See the 2026-12-05 review: a readable
+		// file alone does not prove the reference belongs to this RP.
+		return fmt.Errorf("passkey: secret %q does not belong to this credential (want %q)", c.Secret, want)
+	}
 	return nil
 }
 
 // SecretName derives the keycli secret name for one credential.
 //
-// RP IDs are sanitized to [a-z0-9-] and the first 8 hex characters of the
-// credential ID keep two credentials of the same RP apart.
+// The readable prefix is sanitized to [a-z0-9-], which is lossy (a.b and a-b
+// both become a-b), so the full RP ID and the credential ID contribute their
+// own hashes. Two different relying parties can never share a secret name.
 func SecretName(rpID, credentialID string) (string, error) {
 	rp := sanitizeRP(rpID)
 	if rp == "" {
@@ -76,8 +100,9 @@ func SecretName(rpID, credentialID string) (string, error) {
 	if err != nil {
 		raw = []byte(credentialID)
 	}
-	sum := sha256.Sum256(raw)
-	return fmt.Sprintf("passkey-%s-%s", rp, hex.EncodeToString(sum[:4])), nil
+	rpSum := sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(rpID))))
+	credSum := sha256.Sum256(raw)
+	return fmt.Sprintf("passkey-%s-%s-%s", rp, hex.EncodeToString(rpSum[:4]), hex.EncodeToString(credSum[:4])), nil
 }
 
 func sanitizeRP(rpID string) string {
