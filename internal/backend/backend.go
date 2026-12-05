@@ -49,5 +49,18 @@ type Backend interface {
 	Delete(ctx context.Context, name string) error
 }
 
+// SourceProvider is implemented by backends that can name where a value came
+// from without exposing the value. The resolver uses it for source labels; a
+// backend that does not implement it simply reports no source.
+type SourceProvider interface {
+	GetWithSource(ctx context.Context, name string) ([]byte, string, error)
+}
+
+// SourceNamer is implemented by backends that can label an already-listed
+// name (for `ls`), where the value itself is not read.
+type SourceNamer interface {
+	SourceFor(name string) string
+}
+
 // Factory builds a backend from config.
 type Factory func(ctx context.Context, instanceName string, spec any) (Backend, error)

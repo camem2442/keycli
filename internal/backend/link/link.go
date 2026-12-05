@@ -63,6 +63,15 @@ func (l *Link) Get(ctx context.Context, name string) ([]byte, error) {
 	return nil, fmt.Errorf("%w", kcerrors.ErrNotFound)
 }
 
+// GetWithSource implements backend.SourceProvider.
+func (l *Link) GetWithSource(ctx context.Context, name string) ([]byte, string, error) {
+	val, err := l.Get(ctx, name)
+	if err != nil {
+		return nil, "", err
+	}
+	return val, l.SourceFor(name), nil
+}
+
 // SourceFor returns a stable source label for a linked name.
 func (l *Link) SourceFor(name string) string {
 	canon := strings.ToLower(strings.TrimSpace(name))

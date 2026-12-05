@@ -6,10 +6,7 @@ import (
 	"strings"
 
 	"github.com/camem2442/keycli/internal/backend"
-	"github.com/camem2442/keycli/internal/backend/env"
 	"github.com/camem2442/keycli/internal/backend/file"
-	"github.com/camem2442/keycli/internal/backend/keychain"
-	"github.com/camem2442/keycli/internal/backend/link"
 	"github.com/camem2442/keycli/internal/config"
 	"github.com/camem2442/keycli/internal/kcerrors"
 	"github.com/camem2442/keycli/internal/middleware"
@@ -159,21 +156,11 @@ func backendFromSource(src string) string {
 }
 
 func (r *Resolver) getFromBackend(ctx context.Context, b backend.Backend, name string) ([]byte, string, error) {
-	switch x := b.(type) {
-	case *env.Env:
-		return x.GetWithSource(ctx, name)
-	case *link.Link:
-		val, err := x.Get(ctx, name)
-		if err != nil {
-			return nil, "", err
-		}
-		return val, x.SourceFor(name), nil
-	case *keychain.Keychain:
-		return x.GetWithSource(ctx, name)
-	default:
-		val, err := b.Get(ctx, name)
-		return val, "", err
+	if sp, ok := b.(backend.SourceProvider); ok {
+		return sp.GetWithSource(ctx, name)
 	}
+	val, err := b.Get(ctx, name)
+	return val, "", err
 }
 
 // networkSkip is always true for resolver reads: kc never uses the network to
@@ -238,8 +225,8 @@ func (r *Resolver) List(ctx context.Context) ([]ListItem, error) {
 					exp = &s
 				}
 				src := ""
-				if lk, ok := b.(*link.Link); ok {
-					src = lk.SourceFor(canon)
+				if sn, ok := b.(backend.SourceNamer); ok {
+					src = sn.SourceFor(canon)
 				}
 				li = ListItem{
 					Name:     canon,
