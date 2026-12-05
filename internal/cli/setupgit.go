@@ -59,6 +59,10 @@ func newSetupGitCmd(a *app.App) *cobra.Command {
 			added := false
 			if err := a.UpdateConfig(func(c *config.Config) error {
 				spec, added = c.EnsureGitHost(plan.Host)
+				if !added {
+					// Re-running setup-git must not rewrite the user's TOML.
+					return config.ErrNoChange
+				}
 				return nil
 			}); err != nil {
 				return err
