@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/camem2442/keycli/internal/app"
+	"github.com/camem2442/keycli/internal/cli/cliutil"
 	"github.com/camem2442/keycli/internal/kcerrors"
 	"github.com/spf13/cobra"
 )
@@ -95,7 +96,7 @@ func newExecCmd(a *app.App) *cobra.Command {
 			c.Stderr = os.Stderr
 			if err := c.Run(); err != nil {
 				if exit, ok := err.(*exec.ExitError); ok {
-					return ExitCodeError{Code: exit.ExitCode()}
+					return cliutil.ExitCodeError{Code: exit.ExitCode()}
 				}
 				return err
 			}

@@ -1,4 +1,4 @@
-package cli
+package rotationcmd
 
 import (
 	"encoding/json"

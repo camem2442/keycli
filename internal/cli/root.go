@@ -7,6 +7,9 @@ import (
 	"strings"
 
 	"github.com/camem2442/keycli/internal/app"
+	"github.com/camem2442/keycli/internal/cli/cliutil"
+	"github.com/camem2442/keycli/internal/cli/deliverycmd"
+	"github.com/camem2442/keycli/internal/cli/rotationcmd"
 	"github.com/camem2442/keycli/internal/interactive"
 	"github.com/camem2442/keycli/internal/kcerrors"
 	"github.com/camem2442/keycli/internal/version"
@@ -20,7 +23,7 @@ func Execute() int {
 
 func runRoot(root *cobra.Command) int {
 	if err := root.Execute(); err != nil {
-		var ec ExitCodeError
+		var ec cliutil.ExitCodeError
 		if errors.As(err, &ec) {
 			return ec.Code
 		}
@@ -33,9 +36,9 @@ func newRoot(openApp func(context.Context) (*app.App, error)) *cobra.Command {
 	// Constructors capture the pointer. Populate it only for commands that
 	// need the application graph, after Cobra has selected the command.
 	a := &app.App{}
-	delivery := newDeliveryCmd()
-	auth := newAuthCmd()
-	rotation := newRotationCmd()
+	delivery := deliverycmd.NewDeliveryCmd()
+	auth := deliverycmd.NewAuthCmd()
+	rotation := rotationcmd.NewRotationCmd()
 	root := &cobra.Command{
 		Use:          "kc",
 		Short:        "keycli — personal secrets CLI",

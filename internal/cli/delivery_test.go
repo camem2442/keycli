@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/camem2442/keycli/internal/app"
+	"github.com/camem2442/keycli/internal/cli/deliverycmd"
 	"github.com/camem2442/keycli/internal/delivery"
 )
 
@@ -107,10 +108,10 @@ func TestReadPrivateDeliveryInputRejectsPublicAndSpecialFiles(t *testing.T) {
 	if err := os.Chmod(path, 0644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := readPrivateDeliveryInput(path, "delivery configuration"); err == nil {
+	if _, err := deliverycmd.ReadPrivateDeliveryInput(path, "delivery configuration"); err == nil {
 		t.Fatal("delivery config readable by other users accepted")
 	}
-	if _, err := readPrivateDeliveryInput("/dev/null", "delivery configuration"); err == nil {
+	if _, err := deliverycmd.ReadPrivateDeliveryInput("/dev/null", "delivery configuration"); err == nil {
 		t.Fatal("special file accepted")
 	}
 	if err := os.Chmod(path, 0600); err != nil {
@@ -119,7 +120,7 @@ func TestReadPrivateDeliveryInputRejectsPublicAndSpecialFiles(t *testing.T) {
 	if err := os.Truncate(path, 1<<20+1); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := readPrivateDeliveryInput(path, "delivery configuration"); err == nil {
+	if _, err := deliverycmd.ReadPrivateDeliveryInput(path, "delivery configuration"); err == nil {
 		t.Fatal("oversized delivery config accepted")
 	}
 }
