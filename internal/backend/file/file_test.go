@@ -131,3 +131,39 @@ func TestSetIfAbsentConcurrentStores(t *testing.T) {
 		t.Fatalf("expected one winner, got %d", winners)
 	}
 }
+
+func TestFileStoreRoundtripBinaryValue(t *testing.T) {
+	dir := t.TempDir()
+	key, err := file.GenerateKCKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("KC_KEY", key)
+	cfg := config.Config{Order: []string{"store"}, Backend: map[string]config.BackendSpec{"store": {Type: "file", Path: filepath.Join(dir, "store.age")}}}
+	backends, err := backend.Build(context.Background(), cfg, backend.Deps{Home: dir, Config: cfg})
+	if err != nil || len(backends) != 1 {
+		t.Fatalf("build: %v len=%d", err, len(backends))
+	}
+	store := backends[0]
+	ctx := context.Background()
+	// Invalid UTF-8, NUL and a high byte: JSON-string storage corrupts these
+	// into U+FFFD, which is how a DER private key became unusable.
+	value := []byte{0x30, 0x82, 0x00, 0xff, 0xfe, 0x80, 'k', 'c'}
+	if err := store.Set(ctx, "binary", value, backend.Meta{}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.Get(ctx, "binary")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(value) {
+		t.Fatalf("binary value corrupted: got %x want %x", got, value)
+	}
+	if err := store.Set(ctx, "text", []byte("plain text"), backend.Meta{}); err != nil {
+		t.Fatal(err)
+	}
+	got, err = store.Get(ctx, "text")
+	if err != nil || string(got) != "plain text" {
+		t.Fatalf("text roundtrip: %q %v", got, err)
+	}
+}

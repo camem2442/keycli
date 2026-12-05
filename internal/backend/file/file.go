@@ -3,6 +3,7 @@ package file
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -42,12 +43,33 @@ func init() {
 }
 
 type secretRecord struct {
-	Value    string     `json:"value"`
+	// Value is the legacy plain-text spelling written by older builds. It is
+	// read for compatibility and never written again.
+	Value string `json:"value,omitempty"`
+	// ValueB64 is the raw secret bytes in standard Base64. JSON strings cannot
+	// carry arbitrary bytes: invalid UTF-8 is replaced with U+FFFD on encode,
+	// which corrupts keys and encrypted blobs. Every new value uses this field
+	// so the store contract is "opaque bytes", not "text".
+	ValueB64 string     `json:"value_b64,omitempty"`
 	Note     string     `json:"note,omitempty"`
 	Expires  *time.Time `json:"expires,omitempty"`
 	Kind     string     `json:"kind,omitempty"`
 	URL      string     `json:"url,omitempty"`
 	Username string     `json:"username,omitempty"`
+}
+
+// decodeValue returns the stored bytes. A legacy text record decodes as its
+// raw UTF-8 bytes; a new record decodes Base64. A malformed Base64 payload is
+// an error rather than a silent empty value.
+func (r secretRecord) decodeValue() ([]byte, error) {
+	if r.ValueB64 == "" {
+		return []byte(r.Value), nil
+	}
+	value, err := base64.StdEncoding.DecodeString(r.ValueB64)
+	if err != nil {
+		return nil, fmt.Errorf("file store: secret value is not valid base64: %w", err)
+	}
+	return value, nil
 }
 
 type storeData struct {
@@ -99,7 +121,7 @@ func (s *Store) Get(ctx context.Context, name string) ([]byte, error) {
 	if !ok {
 		return nil, fmt.Errorf("%w", kcerrors.ErrNotFound)
 	}
-	return []byte(rec.Value), nil
+	return rec.decodeValue()
 }
 
 func (s *Store) List(ctx context.Context) ([]backend.Item, error) {
@@ -141,7 +163,7 @@ func (s *Store) Set(ctx context.Context, name string, value []byte, meta backend
 	}
 	key := strings.ToLower(name)
 	data.Secrets[key] = secretRecord{
-		Value:    string(value),
+		ValueB64: base64.StdEncoding.EncodeToString(value),
 		Note:     meta.Note,
 		Expires:  meta.Expires,
 		Kind:     meta.Kind,
@@ -178,7 +200,7 @@ func (s *Store) SetIfAbsent(ctx context.Context, name string, value []byte, meta
 		}
 	}
 	data.Secrets[key] = secretRecord{
-		Value:    string(value),
+		ValueB64: base64.StdEncoding.EncodeToString(value),
 		Note:     meta.Note,
 		Expires:  meta.Expires,
 		Kind:     meta.Kind,
