@@ -19,8 +19,10 @@ type fakePage struct {
 	enters      int
 	detectCalls int
 	origin      string
+	origins     []string
 	first       map[string]any
 	afterSubmit map[string]any
+	detects     []map[string]any
 }
 
 func (f *fakePage) handler(t *testing.T) http.HandlerFunc {
@@ -54,7 +56,15 @@ func (f *fakePage) handler(t *testing.T) http.HandlerFunc {
 				var value any = true
 				switch {
 				case strings.Contains(p.Expression, "KC_LOGIN_LOCATION"):
+					f.mu.Lock()
 					value = f.origin
+					if len(f.origins) > 0 {
+						value = f.origins[0]
+						if len(f.origins) > 1 {
+							f.origins = f.origins[1:]
+						}
+					}
+					f.mu.Unlock()
 					if value == "" {
 						value = "https://github.com/login"
 					}
@@ -62,10 +72,18 @@ func (f *fakePage) handler(t *testing.T) http.HandlerFunc {
 					f.mu.Lock()
 					f.detectCalls++
 					n := f.detectCalls
+					seq := f.detects
 					f.mu.Unlock()
-					if n == 1 {
+					switch {
+					case len(seq) > 0:
+						idx := n - 1
+						if idx >= len(seq) {
+							idx = len(seq) - 1
+						}
+						value = seq[idx]
+					case n == 1:
 						value = f.first
-					} else {
+					default:
 						value = f.afterSubmit
 					}
 				}
@@ -157,6 +175,58 @@ func TestRunFillsPasswordAndSecondStepOTP(t *testing.T) {
 		if b != 0 {
 			t.Fatalf("password buffer was not zeroed: %v", password)
 		}
+	}
+}
+
+func TestRunWaitsForLateDocumentAndForm(t *testing.T) {
+	page := &fakePage{
+		origins: []string{"about:blank", "about:blank", "https://github.com/login"},
+		detects: []map[string]any{
+			fields(false, false, false, false, false, true),
+			fields(true, true, false, false, false, true),
+		},
+	}
+	url := startFakePage(t, page)
+	res, err := Run(context.Background(), Options{
+		Site:     Site{Host: "github.com", Credential: "demo"},
+		CDPURL:   url,
+		Username: "octocat",
+		Password: []byte("synthetic-password"),
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.Status != StatusFilled {
+		t.Fatalf("result = %+v", res)
+	}
+	page.mu.Lock()
+	defer page.mu.Unlock()
+	if strings.Join(page.typed, "|") != "octocat|synthetic-password" {
+		t.Fatalf("typed = %v", page.typed)
+	}
+}
+
+func TestRunFailsWhenDocumentNeverLoads(t *testing.T) {
+	page := &fakePage{origins: []string{"about:blank"}}
+	url := startFakePage(t, page)
+	res, err := Run(context.Background(), Options{
+		Site:      Site{Host: "github.com", Credential: "demo"},
+		CDPURL:    url,
+		Username:  "octocat",
+		Password:  []byte("synthetic-password"),
+		PageWait:  200 * time.Millisecond,
+		FieldWait: 200 * time.Millisecond,
+	})
+	if err == nil {
+		t.Fatal("expected a page error")
+	}
+	if res.Status != StatusFailed || res.Reason != "page_not_ready" {
+		t.Fatalf("result = %+v", res)
+	}
+	page.mu.Lock()
+	defer page.mu.Unlock()
+	if len(page.typed) != 0 {
+		t.Fatalf("typed before the page loaded: %v", page.typed)
 	}
 }
 

@@ -31,13 +31,17 @@ keycli와는 CSV 왕복만 한다. 1Password는 **대체 대상**이다 — `op`
   Go 1.22로 빌드한 테스트 바이너리는 이 macOS에서 `dyld: missing LC_UUID`로
   실행 불가(기존 환경 문제, 코드 아님). `kc audit` 경로는 기존 미들웨어를
   그대로 사용한다.
+- 실 Chrome 스모크 **PASS**(headless Chrome + 로컬 합성 로그인 폼): `kc login`이
+  `filled` 반환, 서버가 `username=octocat&password=…` POST 수신, `~/.kc/login.log`에
+  값 없음. 초기 `about:blank` 지연 로드에서 origin 검증이 실패하던 문제를
+  `waitForDocument`/`waitForFields`로 수정하고 회귀 테스트를 추가했다.
 - 브랜치: `feat/agent-login-cdp-20261205` (로컬 3커밋: feat login, feat import,
   docs). push/PR/merge 없음.
-- **NOT VERIFIED**: 실제 Chrome·실 사이트 로그인, Linux CI `verify.sh --suite all`,
+- **NOT VERIFIED**: 실제 provider 사이트 로그인(일회용 계정 필요), Linux CI `verify.sh --suite all`,
   Safari 27 MCP, computer-use(AX) 어댑터, 1Password 연동(대체 대상이라 비목표),
   Apple Passwords
   직접 읽기(BLOCKED: Data Protection keychain/서명/헬퍼 제약), 패스키 자동화
-  (BLOCKED). 실 사이트 스모크는 일회용 계정과 사용자 승인 후에만 한다.
+  (BLOCKED). provider 사이트 스모크는 일회용 계정과 사용자 승인 후에만 한다.
 - 조사·계약·가이드: [research](docs/reviews/2026-12-05-agent-login-research.md),
   [agent-login-v1](docs/contracts/agent-login-v1.md),
   [guide](docs/guides/agent-login.md).

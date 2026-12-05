@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -21,6 +22,10 @@ type Options struct {
 	WaitForOTP bool
 	OTPWait    time.Duration
 	AllowHTTP  bool
+	// PageWait bounds how long Run waits for location.href to leave about:blank.
+	PageWait time.Duration
+	// FieldWait bounds how long Run waits for a late-rendered form.
+	FieldWait time.Duration
 	// Step is an optional observer for audit/test; it receives step names only.
 	Step func(string)
 }
@@ -44,6 +49,12 @@ func Run(ctx context.Context, opt Options) (Result, error) {
 	if opt.OTPWait <= 0 {
 		opt.OTPWait = 6 * time.Second
 	}
+	if opt.PageWait <= 0 {
+		opt.PageWait = 5 * time.Second
+	}
+	if opt.FieldWait <= 0 {
+		opt.FieldWait = 2 * time.Second
+	}
 	if opt.Step == nil {
 		opt.Step = func(string) {}
 	}
@@ -60,9 +71,9 @@ func Run(ctx context.Context, opt Options) (Result, error) {
 	defer client.close()
 	opt.Step("connected")
 
-	origin, err := callString(ctx, client, exprLocation)
+	origin, err := waitForDocument(ctx, client, opt.PageWait)
 	if err != nil {
-		res.Status, res.Reason = StatusFailed, "location_unavailable"
+		res.Status, res.Reason = StatusFailed, "page_not_ready"
 		return res, err
 	}
 	if err := MatchOrigin(opt.Site.Host, origin, opt.AllowHTTP); err != nil {
@@ -76,6 +87,7 @@ func Run(ctx context.Context, opt Options) (Result, error) {
 		res.Status, res.Reason = StatusFailed, "detect_failed"
 		return res, err
 	}
+	fields = waitForFields(ctx, client, fields, opt.FieldWait)
 	if !fields.Top {
 		res.Status, res.Reason = StatusNeedsUser, ReasonCrossFrame
 		return res, nil
@@ -192,6 +204,51 @@ func Run(ctx context.Context, opt Options) (Result, error) {
 		}
 	}
 	return res, nil
+}
+
+// waitForDocument waits for the page target to hold a real document. Chrome's
+// target URL can already be the requested URL while location.href is still
+// about:blank, which would otherwise look like a foreign origin.
+func waitForDocument(ctx context.Context, c *cdp, wait time.Duration) (string, error) {
+	deadline := time.Now().Add(wait)
+	var last string
+	for {
+		s, err := callString(ctx, c, exprLocation)
+		if err == nil {
+			last = s
+			if s != "" && s != "about:blank" && !strings.HasPrefix(s, "chrome-error:") {
+				return s, nil
+			}
+		}
+		if time.Now().After(deadline) {
+			return last, fmt.Errorf("page did not finish loading")
+		}
+		if err := sleep(ctx, 100*time.Millisecond); err != nil {
+			return last, err
+		}
+	}
+}
+
+// waitForFields gives a single-page app a short window to render its form.
+func waitForFields(ctx context.Context, c *cdp, f pageFields, wait time.Duration) pageFields {
+	if f.Pass || f.Captcha || f.Passkey || !f.Top {
+		return f
+	}
+	deadline := time.Now().Add(wait)
+	for time.Now().Before(deadline) {
+		if err := sleep(ctx, 100*time.Millisecond); err != nil {
+			return f
+		}
+		g, err := detect(ctx, c)
+		if err != nil {
+			continue
+		}
+		f = g
+		if f.Pass || f.Captcha || f.Passkey || !f.Top {
+			return f
+		}
+	}
+	return f
 }
 
 func detect(ctx context.Context, c *cdp) (pageFields, error) {

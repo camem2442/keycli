@@ -8,8 +8,9 @@ owner: delivery
 에이전트에게 비밀 값을 주는 것이 아니라, **에이전트가 사람에게 묻지 않고
 로그인을 끝내되 값은 에이전트 컨텍스트·로그·argv에 남기지 않는 것**이다.
 
-이 문서는 P1 소스 계약이다. 실제 Chrome·실 사이트 로그인과 Safari 27 MCP,
-Apple Passwords 직접 읽기는 **NOT VERIFIED**다. 1Password는 연동 대상이 아니라
+이 문서는 P1 소스 계약이다. headless Chrome + 로컬 합성 로그인 폼은 **PASS**,
+실제 provider 사이트 로그인과 Safari 27 MCP, Apple Passwords 직접 읽기는
+**NOT VERIFIED**다. 1Password는 연동 대상이 아니라
 **대체 대상**이며, CSV 이전 가져오기는 소스·단위 테스트 **COMPLETE**,
 실제 1Password 내보내기 파일 검증은 **NOT VERIFIED**다.
 

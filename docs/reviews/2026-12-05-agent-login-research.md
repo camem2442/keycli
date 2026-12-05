@@ -110,7 +110,8 @@ KeyCLI는 Go 1.22이므로 SDK 대신 `op` 셸 실행 백엔드가 현실적이�
 |---|---|
 | 단위·가짜 CDP 통합 테스트 | PASS (로컬) |
 | Linux CI (`verify.sh --suite all`) | NOT VERIFIED |
-| 실제 Chrome + 실 사이트 로그인 | NOT VERIFIED |
+| 실제 Chrome + 로컬 합성 로그인 폼 | PASS (headless Chrome, `filled`, POST 수신, 로그에 값 없음) |
+| 실제 provider 사이트 로그인 | NOT VERIFIED (일회용 계정 필요) |
 | Safari 27 MCP 어댑터 | NOT IMPLEMENTED |
 | 1Password `op`/SDK/Connect 연동 | NOT ADOPTED (대체 대상) |
 | 1Password CSV 이전 가져오기 | COMPLETE (소스·단위 테스트); 실제 1Password 내보내기 파일 **NOT VERIFIED** |
@@ -124,5 +125,5 @@ KeyCLI는 Go 1.22이므로 SDK 대신 `op` 셸 실행 백엔드가 현실적이�
   노출만 막는다. 강한 격리는 전용 브라우저 인스턴스가 필요하다.
 - `filled`는 로그인 성공이 아니다. 사이트별 성공 판정은 별도 계약이 필요하다.
 - 승인 게이트는 TTY/`--yes` 가드레일이지 보안 경계가 아니다.
-- 실 사이트의 React controlled input·2단계 리다이렉트·iframe 로그인은
-  실제 스모크 전까지 **NOT VERIFIED**다.
+- 로컬 합성 폼은 확인했다. 실 사이트의 React controlled input·2단계
+  리다이렉트·iframe 로그인은 provider 스모크 전까지 **NOT VERIFIED**다.
