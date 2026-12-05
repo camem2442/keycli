@@ -13,6 +13,8 @@ import (
 
 	_ "github.com/camem2442/keycli/internal/backend/env"
 	_ "github.com/camem2442/keycli/internal/backend/file"
+	_ "github.com/camem2442/keycli/internal/backend/keychain"
+	_ "github.com/camem2442/keycli/internal/backend/link"
 )
 
 func TestResolveAliasEnv(t *testing.T) {
