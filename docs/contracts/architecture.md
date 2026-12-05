@@ -58,8 +58,8 @@ flowchart TD
 | `~/.kc/store.age` | age 암호화 비밀 저장소 | temp+fsync+rename, sidecar flock |
 | `~/.kc/passkeys.json` | 패스키 메타데이터 (개인키 없음) | `statefile.WriteAtomic` + flock, 0600 |
 | `~/.kc/otp-state.json` | HOTP counter·마지막 step | `statefile.WriteAtomic` + flock, 0600 |
-| `~/.kc/audit.log` | 읽기 감사 (값·해시 없음) | `logfile` append, 5MiB에서 `.1` 회전 |
-| `~/.kc/login.log`, `~/.kc/passkey.log` | 사이트·상태·PID (값·코드 없음) | `logfile` append, 5MiB에서 `.1` 회전 |
+| `~/.kc/audit.log` | 읽기 감사 (값·해시 없음) | `logfile` append, 5MiB마다 회전, 최근 2개(`.1`·`.2`) 보존 |
+| `~/.kc/login.log`, `~/.kc/passkey.log` | 사이트·상태·PID (값·코드 없음) | `logfile` append, 5MiB마다 회전, 최근 2개(`.1`·`.2`) 보존 |
 | `~/.kc/ledger.json` | 전송 기록·HMAC | temp+rename |
 | `~/.kc/delivery-journal/` | delivery 적용 기록 | journal store |
 

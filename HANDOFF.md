@@ -48,9 +48,10 @@
   `verify` 성공은 당시의 좁은 검사 범위에 한정된다. #139 병합 커밋
   `43289351`의 `main` 검사는 취소됐고, 후속 `main` `e39ea8b8`에서
   전체 범위가 통과했다.
+- **#143** `feat(logs)`: 로그 보존을 `.1`·`.2` 2세대로 확장하고
+  `AppendLineKeep`으로 보존 개수를 지정할 수 있게 했다.
 - **남음 (감사 P2)**: `config.Save`의 나머지 호출 경로 정리.
-- **남음 (감사 P3)**: `interactive`·`login` 스크립트의 장기 커버리지와
-  `.1` 하나를 넘는 로그 보존이 필요해질 때의 회전 확장.
+- **남음 (감사 P3)**: `interactive`·`login` 스크립트의 장기 커버리지.
 - **NOT VERIFIED**: 실제 provider(GitHub 등) 브라우저 로그인, Safari/iPhone,
   Credential Provider, macOS 실기기 수용은 이번 변경 범위가 아니다.
 
