@@ -2,9 +2,10 @@ package login
 
 import (
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/camem2442/keycli/internal/logfile"
 )
 
 // Event is one login-broker audit record. It deliberately has no field for a
@@ -25,15 +26,9 @@ func AppendEvent(home string, ev Event) error {
 	if ev.TS == "" {
 		ev.TS = time.Now().UTC().Format(time.RFC3339)
 	}
-	dir := filepath.Join(home, ".kc")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	f, err := os.OpenFile(filepath.Join(dir, "login.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	line, err := json.Marshal(ev)
 	if err != nil {
 		return err
 	}
-	defer f.Close()
-	enc := json.NewEncoder(f)
-	return enc.Encode(ev)
+	return logfile.AppendLine(filepath.Join(home, ".kc", "login.log"), line, logfile.DefaultMaxBytes, 0o600)
 }

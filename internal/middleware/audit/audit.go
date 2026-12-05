@@ -4,11 +4,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"sync"
 	"time"
 
 	"github.com/camem2442/keycli/internal/config"
 	"github.com/camem2442/keycli/internal/kcerrors"
+	"github.com/camem2442/keycli/internal/logfile"
 )
 
 const defaultMaxBytes = 5 * 1024 * 1024
@@ -34,7 +34,6 @@ type Writer struct {
 	maxBytes int64
 	required bool
 	enabled  bool
-	mu       sync.Mutex
 	warn     func(string)
 }
 
@@ -83,28 +82,11 @@ func (w *Writer) Append(rec Record) error {
 	if !w.enabled {
 		return nil
 	}
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if err := os.MkdirAll(filepath.Dir(w.path), 0o700); err != nil {
-		return err
-	}
-	if err := w.rotateIfNeeded(); err != nil {
-		return err
-	}
-	f, err := os.OpenFile(w.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	_ = os.Chmod(w.path, 0o600)
 	line, err := json.Marshal(rec)
 	if err != nil {
 		return err
 	}
-	if _, err := f.Write(append(line, '\n')); err != nil {
-		return err
-	}
-	return nil
+	return logfile.AppendLine(w.path, line, w.maxBytes, 0o600)
 }
 
 // Path returns the log file path.
@@ -135,25 +117,6 @@ func NowTS() string {
 // CWD returns the process working directory.
 func CWD() string {
 	return cwd()
-}
-
-func (w *Writer) rotateIfNeeded() error {
-	info, err := os.Stat(w.path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil
-		}
-		return err
-	}
-	if info.Size() < w.maxBytes {
-		return nil
-	}
-	rotated := w.path + ".1"
-	_ = os.Remove(rotated)
-	if err := os.Rename(w.path, rotated); err != nil {
-		return err
-	}
-	return nil
 }
 
 func cwd() string {
