@@ -79,7 +79,7 @@ func Run(ctx context.Context, opt Options) (Result, error) {
 		res.Status, res.Reason = StatusFailed, "cdp_unreachable"
 		return res, err
 	}
-	defer client.close()
+	defer client.Close()
 	opt.Step("connected")
 
 	origin, err := waitForDocument(ctx, client, opt.PageWait)
@@ -458,31 +458,31 @@ const cdpCallTimeout = 5 * time.Second
 func callRaw(ctx context.Context, c *cdp, expr string) (json.RawMessage, error) {
 	cctx, cancel := context.WithTimeout(ctx, cdpCallTimeout)
 	defer cancel()
-	return c.eval(cctx, expr)
+	return c.Eval(cctx, expr)
 }
 
 func callString(ctx context.Context, c *cdp, expr string) (string, error) {
 	cctx, cancel := context.WithTimeout(ctx, cdpCallTimeout)
 	defer cancel()
-	return c.evalString(cctx, expr)
+	return c.EvalString(cctx, expr)
 }
 
 func callBool(ctx context.Context, c *cdp, expr string) (bool, error) {
 	cctx, cancel := context.WithTimeout(ctx, cdpCallTimeout)
 	defer cancel()
-	return c.evalBool(cctx, expr)
+	return c.EvalBool(cctx, expr)
 }
 
 func callInput(ctx context.Context, c *cdp, text string) error {
 	cctx, cancel := context.WithTimeout(ctx, cdpCallTimeout)
 	defer cancel()
-	return c.insertText(cctx, text)
+	return c.InsertText(cctx, text)
 }
 
 func callEnter(ctx context.Context, c *cdp) error {
 	cctx, cancel := context.WithTimeout(ctx, cdpCallTimeout)
 	defer cancel()
-	return c.pressEnter(cctx)
+	return c.PressEnter(cctx)
 }
 
 // submit uses the form's own submit control first: a key event is routed to the

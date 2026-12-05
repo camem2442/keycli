@@ -32,6 +32,7 @@ const (
 	ReasonUserVerificationFail = "user_verification_failed"
 	ReasonSuspectCredential    = "suspect_credential"
 	ReasonKeychainHelperAbsent = "keychain_helper_missing"
+	ReasonKeyMismatch          = "key_mismatch"
 )
 
 // Result is printed as a single status line or versioned JSON.

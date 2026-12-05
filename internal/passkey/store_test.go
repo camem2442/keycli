@@ -8,12 +8,17 @@ import (
 )
 
 func cred(id, user string) Credential {
+	credentialID := base64.RawURLEncoding.EncodeToString([]byte(id))
+	name, err := SecretName("github.com", credentialID)
+	if err != nil {
+		panic(err)
+	}
 	return Credential{
 		RPID:         "github.com",
-		CredentialID: base64.RawURLEncoding.EncodeToString([]byte(id)),
+		CredentialID: credentialID,
 		UserName:     user,
 		Alg:          AlgES256,
-		Secret:       "passkey-github-com-00112233",
+		Secret:       name,
 		CreatedAt:    "2026-12-05T00:00:00Z",
 	}
 }

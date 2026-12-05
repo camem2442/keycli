@@ -161,10 +161,11 @@ P1의 잔여 위험: 같은 사용자 세션의 프로세스가 `security` ACL�
 
 ### P1 — 소프트웨어 인증자 (약 1주)
 
-진행 상황(2026-12-05): 승인·저장 기반을 먼저 넣었다.
-`kc passkey approve|revoke|sites|list`, `internal/passkey`의 model/store/approval/
-result/audit, config `[passkey."HOST"]`가 구현됐다. CDP 등록·로그인과 검증기는
-다음 PR이다.
+진행 상황(2026-12-05): 승인·저장 기반과 CDP 등록/로그인까지 구현했다.
+`kc passkey approve|revoke|sites|list|register|login`, `internal/passkey`의
+model/store/approval/authorize/authenticator/runner/result/audit,
+`internal/cdp` 공용 클라이언트, config `[passkey."HOST"]`.
+실제 provider 등록·로그인과 assertion 오프라인 검증은 아직 **NOT VERIFIED**다.
 
 - `internal/cdp`: `internal/login/cdp.go`에서 dial/call/eval을 추출, login 회귀 테스트 유지
 - `internal/passkey`: model/store/approval/cdp/verify/result
@@ -203,15 +204,16 @@ result/audit, config `[passkey."HOST"]`가 구현됐다. CDP 등록·로그인�
 - headless Chrome에서 `WebAuthn` 도메인이 항상 사용 가능한지 **NOT VERIFIED**.
 - 사이트가 UV/attestation을 요구할 때의 실패율은 fixture로 측정 불가.
 
-## 8. 결정이 필요한 것
+## 8. 결정 (2026-12-05)
 
-1. P1에서 UV를 자동 충족(에이전트 자율)할지, `auto=false`처럼 매번 사람 확인을
-   요구할지. 권장: 승인 후 자율, `kc passkey approve --no-auto`로 예외.
-2. P1 키 저장을 generic secret으로 시작할지, P2 헬퍼를 먼저 만들지.
-   권장: P1 generic secret → 실사용 후 P2.
-3. 최소 WebAuthn 검증기의 CBOR 의존(`fxamacker/cbor` 등)을 추가할지,
-   필요한 맵/바이트만 파싱하는 자체 디코더를 둘지.
-4. Safari를 P1 범위에 넣을지. 권장: P3까지 Chrome만.
+1. **UV는 승인 후 자율.** `kc passkey approve --no-auto`로 매 실행 확인을
+   요구할 수 있다. 승인 게이트가 보상 통제다.
+2. **P1 키 보호는 generic secret.** PKCS#8을 기존 keychain/file backend에
+   저장한다. Touch ID는 P2 서명 헬퍼에서 붙인다.
+3. **CBOR 런타임 의존은 추가하지 않는다.** P1은 CDP가 돌려주는 credential만
+   사용하고, 공개키는 개인키에서 유도해 최소 CBOR 인코딩으로 기록한다.
+   assertion 오프라인 검증이 필요해지면 그때 최소 디코더를 검토한다.
+4. **Safari는 P3까지 범위 밖.** Chrome+CDP만 지원한다.
 
 ## 9. 참고
 

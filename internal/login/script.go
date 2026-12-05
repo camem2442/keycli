@@ -16,7 +16,7 @@ const jsFrames = `
       for (let i = 0; i < out.length; i++) if (out[i] === doc) return;
       out.push(doc);
       let frames = [];
-      try { frames = Array.prototype.slice.call(doc.querySelectorAll('iframe,frame')); } catch (e) { return; }
+      try { frames = Array.prototype.slice.Call(doc.querySelectorAll('iframe,frame')); } catch (e) { return; }
       for (let i = 0; i < frames.length; i++) {
         let child = null;
         try { child = frames[i].contentDocument; } catch (e) { child = null; }
@@ -39,7 +39,7 @@ const jsFrames = `
     const walk = function (doc, depth) {
       if (!doc || depth > 3 || cross) return;
       let frames = [];
-      try { frames = Array.prototype.slice.call(doc.querySelectorAll('iframe,frame')); } catch (e) { return; }
+      try { frames = Array.prototype.slice.Call(doc.querySelectorAll('iframe,frame')); } catch (e) { return; }
       for (let i = 0; i < frames.length; i++) {
         let child = null;
         try { child = frames[i].contentDocument; } catch (e) { child = null; }
@@ -75,7 +75,7 @@ const (
   const perDoc = [];
   for (let d = 0; d < DOCS.length; d++) {
     let inputs = [];
-    try { inputs = Array.prototype.slice.call(DOCS[d].querySelectorAll('input')).filter(isVisible); } catch (e) { inputs = []; }
+    try { inputs = Array.prototype.slice.Call(DOCS[d].querySelectorAll('input')).filter(isVisible); } catch (e) { inputs = []; }
     const local = { pass: null, user: null, otp: null };
     for (let i = 0; i < inputs.length; i++) {
       const el = inputs[i];
@@ -124,7 +124,7 @@ const (
   for (let i = 0; i < DOCS.length && !error; i++) {
     let nodes = [];
     try {
-      nodes = Array.prototype.slice.call(DOCS[i].querySelectorAll('[role="alert"], [aria-live], [class*="error" i], [id*="error" i], [class*="alert" i], [data-error]'));
+      nodes = Array.prototype.slice.Call(DOCS[i].querySelectorAll('[role="alert"], [aria-live], [class*="error" i], [id*="error" i], [class*="alert" i], [data-error]'));
     } catch (e) { nodes = []; }
     for (let j = 0; j < nodes.length; j++) {
       if (!isVisible(nodes[j])) continue;
@@ -137,7 +137,7 @@ const (
   let session = false;
   for (let i = 0; i < DOCS.length && !session; i++) {
     let nodes = [];
-    try { nodes = Array.prototype.slice.call(DOCS[i].querySelectorAll('a,button,[role="button"]')); } catch (e) { nodes = []; }
+    try { nodes = Array.prototype.slice.Call(DOCS[i].querySelectorAll('a,button,[role="button"]')); } catch (e) { nodes = []; }
     for (let j = 0; j < nodes.length; j++) {
       if (!isVisible(nodes[j])) continue;
       let text = '';
@@ -167,7 +167,7 @@ const (
   if (!form) return false;
   let buttons = [];
   try {
-    buttons = Array.prototype.slice.call(form.querySelectorAll('button, input[type="submit"], input[type="image"]'));
+    buttons = Array.prototype.slice.Call(form.querySelectorAll('button, input[type="submit"], input[type="image"]'));
   } catch (e) { buttons = []; }
   const usable = buttons.filter(function (b) { return isVisible(b) && !b.disabled; });
   const intent = function (b) {

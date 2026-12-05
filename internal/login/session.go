@@ -48,7 +48,7 @@ func Observe(ctx context.Context, opt Options) (Session, error) {
 	if err != nil {
 		return res, err
 	}
-	defer client.close()
+	defer client.Close()
 
 	origin, err := waitForDocument(ctx, client, opt.PageWait)
 	if err != nil {

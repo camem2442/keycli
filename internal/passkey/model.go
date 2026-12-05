@@ -20,13 +20,15 @@ const AlgES256 = -7
 
 // Credential is one registered WebAuthn credential (metadata only).
 type Credential struct {
-	RPID           string `json:"rp_id"`
-	CredentialID   string `json:"credential_id"`
-	UserHandle     string `json:"user_handle,omitempty"`
-	UserName       string `json:"user_name,omitempty"`
-	Alg            int    `json:"alg"`
-	PublicKeyCOSE  string `json:"public_key_cose,omitempty"`
-	SignCount      uint32 `json:"sign_count"`
+	RPID          string `json:"rp_id"`
+	CredentialID  string `json:"credential_id"`
+	UserHandle    string `json:"user_handle,omitempty"`
+	UserName      string `json:"user_name,omitempty"`
+	Alg           int    `json:"alg"`
+	PublicKeyCOSE string `json:"public_key_cose,omitempty"`
+	// SignCount is the last seen signature counter. -1 means the authenticator
+	// has no counter and will report 0 on every assertion.
+	SignCount      int64  `json:"sign_count"`
 	BackupEligible bool   `json:"backup_eligible,omitempty"`
 	Secret         string `json:"secret"`
 	CreatedAt      string `json:"created_at"`
@@ -54,11 +56,24 @@ func (c Credential) Validate() error {
 	if _, err := base64.RawURLEncoding.DecodeString(c.CredentialID); err != nil {
 		return errors.New("passkey: credential_id is not base64url")
 	}
+	if c.SignCount < -1 {
+		return fmt.Errorf("passkey: invalid sign_count %d", c.SignCount)
+	}
 	if c.Alg != AlgES256 {
 		return fmt.Errorf("passkey: unsupported alg %d", c.Alg)
 	}
 	if c.Secret == "" {
 		return errors.New("passkey: empty secret name")
+	}
+	want, err := SecretName(c.RPID, c.CredentialID)
+	if err != nil {
+		return err
+	}
+	if c.Secret != want {
+		// A metadata file that points at another credential or an unrelated
+		// secret must never be consumed. See the 2026-12-05 review: a readable
+		// file alone does not prove the reference belongs to this RP.
+		return fmt.Errorf("passkey: secret %q does not belong to this credential (want %q)", c.Secret, want)
 	}
 	return nil
 }

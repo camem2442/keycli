@@ -84,6 +84,9 @@ func Save(home string, f File) error {
 	}
 	raw = append(raw, '\n')
 	dir := filepath.Dir(Path(home))
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("passkey: create metadata dir: %w", err)
+	}
 	tmp, err := os.CreateTemp(dir, "passkeys-*.tmp")
 	if err != nil {
 		return fmt.Errorf("passkey: temp metadata: %w", err)

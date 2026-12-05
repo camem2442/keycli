@@ -1,0 +1,90 @@
+---
+status: draft
+owner: delivery
+date: 2026-12-05
+scope: passkey approval, storage and browser sequence; no real-provider acceptance
+---
+
+# 패스키 브로커 v1 (초안)
+
+`kc passkey`가 승인된 RP에서 WebAuthn 등록·로그인을 수행하는 계약이다.
+개인키는 keycli 저장소에만 있고 에이전트 출력에는 상태만 나간다.
+
+## 1. 승인 모델
+
+승인은 **보안 경계가 아니라 가드레일**이다. TTY 입력이나 `--yes`는 소유자
+권한의 증명이 아니다. 따라서 키를 읽는 모든 경로는 다음을 독립적으로 확인한다.
+
+1. `[passkey."HOST"]` 승인 항목이 있다.
+2. 브라우저가 보고한 `location.origin`이 승인 origin과 **정확히** 일치한다
+   (scheme·host·port, 끝 슬래시 제외).
+3. `auto=false`면 실행마다 사람 확인을 받는다. 확인이 없으면 키를 읽지 않는다.
+
+`internal/passkey.Authorize`가 이 게이트이며, `Deps.Authorize`가 nil이면
+등록·로그인은 fail-closed로 실패한다.
+
+## 2. 참조 결속
+
+메타데이터는 `~/.kc/passkeys.json`(0600)에 있고 개인키는 secret backend에 있다.
+파일을 읽을 수 있다는 사실만으로 키 참조를 신뢰하지 않는다.
+
+- secret 이름은 `SecretName(rp_id, credential_id)`로 유도한 값과 **정확히**
+  일치해야 한다. 다르면 로드 단계에서 거부한다(다른 credential·일반 비밀 참조 차단).
+- 로그인 시 저장된 개인키에서 공개키(COSE)를 유도해 메타데이터의
+  `public_key_cose`와 비교한다. 다르면 브라우저에 키를 넘기지 않고
+  `failed`/`key_mismatch`로 끝낸다.
+
+## 3. 브라우저 시퀀스
+
+공통: `WebAuthn.enable` → `WebAuthn.addVirtualAuthenticator`
+(ctap2, internal, resident, UV, `isUserVerified=true`,
+`automaticPresenceSimulation=true`).
+
+| 동작 | 순서 |
+|---|---|
+| register | 승인 게이트 → 기존 credential 스냅숏 → 패스키 생성 컨트롤 클릭 → `getCredentials` 폴링 → **RP ID가 승인 site와 같은지 확인** → PKCS#8 저장 + 메타데이터 기록 |
+| login | 승인 게이트 → 메타데이터·키 로드 → COSE 일치 확인 → `addCredential` → 패스키 로그인 컨트롤 클릭 → `signCount` 증가 또는 URL 변경 관찰 → signCount 갱신 |
+
+CDP가 붙어 있는 동안만 유효하며, 브라우저 재시작 뒤에는 `addCredential`로
+다시 주입한다.
+
+## 4. 상태와 종료 코드
+
+| status | 의미 | exit |
+|---|---|---|
+| `registered` | 새 credential 저장 완료 | 0 |
+| `asserted` | 저장된 credential로 서명 완료 | 0 |
+| `needs_approval` | RP 미승인 | 3 |
+| `needs_user` | 버튼 없음·타임아웃·자격증명 없음·consent 필요 | 3 |
+| `denied` | origin 불일치·정책 거부 | 5 |
+| `failed` | 키/메타데이터/CDP 오류 | 1 |
+
+이유 문자열: `not_approved`, `origin_mismatch`, `consent_required`,
+`no_credential`, `suspect_credential`, `passkey_button_not_found`,
+`timeout`, `private_key_invalid`, `key_mismatch`, `secret_unavailable`,
+`metadata_read_failed`, `cdp_unavailable`.
+
+## 5. 저장 형식
+
+```json
+{"v":1,"credentials":[{"rp_id":"github.com","credential_id":"…",
+ "user_handle":"…","user_name":"…","alg":-7,"public_key_cose":"…",
+ "sign_count":3,"secret":"passkey-github-com-1a2b3c4d",
+ "created_at":"…","last_used_at":"…","suspect":false}]}
+```
+
+`sign_count`가 `-1`이면 인증자가 카운터를 제공하지 않는 것이며, 매 assertion이
+0을 보고한다(CDP `Credential.signCount` 계약). 이 경우 로그인 성공 판정은
+페이지 전환으로만 하고 값을 0으로 덮어쓰지 않는다.
+
+감사 로그 `~/.kc/passkey.log`(0600)는 `passkey.approve|revoke|register|login`
+이벤트와 site·credential 앞 8자·status·reason·agent·pid만 기록한다. 키·서명·
+user handle 필드는 없다.
+
+## 6. 한계
+
+- UV는 소프트웨어로 충족된다. 승인 게이트가 보상 통제다.
+- attestation은 기본 `none`이며, attestation을 요구하는 RP는 실패한다.
+- iCloud/Chrome/1Password의 기존 패스키는 가져올 수 없다.
+- Chrome+CDP에서만 동작한다. Safari 통합은 계획 단계다.
+- 실제 provider 등록·로그인은 아직 **NOT VERIFIED**다.
