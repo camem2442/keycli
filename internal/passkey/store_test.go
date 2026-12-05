@@ -134,7 +134,11 @@ func TestFindPrefersUserAndReturnsSuspect(t *testing.T) {
 	if _, ok := f.Find("example.com", ""); ok {
 		t.Fatal("credential returned for an unregistered rp")
 	}
-	if f.Count("github.com") != 3 || f.Count("example.com") != 0 {
-		t.Fatalf("counts: github=%d example=%d", f.Count("github.com"), f.Count("example.com"))
+	if f.CountUsable("github.com") != 2 || f.CountUsable("example.com") != 0 {
+		t.Fatalf("usable counts: github=%d example=%d", f.CountUsable("github.com"), f.CountUsable("example.com"))
+	}
+	// A suspect entry must not hide a usable one when no user name is given.
+	if got, ok := f.Find("github.com", ""); !ok || got.Suspect {
+		t.Fatalf("suspect credential was preferred: %+v ok=%v", got, ok)
 	}
 }

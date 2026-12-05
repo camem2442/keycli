@@ -22,13 +22,14 @@ import (
 
 // fakeBrowser implements the CDP methods passkey uses.
 type fakeBrowser struct {
-	mu      sync.Mutex
-	origin  string
-	href    string
-	creds   []RemoteCredential
-	added   []RemoteCredential
-	onClick func(*fakeBrowser)
-	clicked int
+	mu       sync.Mutex
+	origin   string
+	href     string
+	creds    []RemoteCredential
+	rawCreds string
+	added    []RemoteCredential
+	onClick  func(*fakeBrowser)
+	clicked  int
 }
 
 func (f *fakeBrowser) serve(t *testing.T) (*httptest.Server, string) {
@@ -75,6 +76,9 @@ func (f *fakeBrowser) handle(t *testing.T, method string, params json.RawMessage
 	case "WebAuthn.removeVirtualAuthenticator":
 		return map[string]any{}
 	case "WebAuthn.getCredentials":
+		if f.rawCreds != "" {
+			return map[string]any{"credentials": json.RawMessage(f.rawCreds)}
+		}
 		return map[string]any{"credentials": f.creds}
 	case "WebAuthn.addCredential":
 		var p struct {
@@ -456,25 +460,45 @@ func TestLoginAcceptsAuthenticatorWithoutCounter(t *testing.T) {
 	}
 }
 
-func TestCredentialsDecodeMissingCounter(t *testing.T) {
-	f := &fakeBrowser{origin: "https://github.com", href: "https://github.com"}
+func TestCredentialsDecodeMissingCounterAsZero(t *testing.T) {
+	// Chrome always sends signCount today, but the decoder must not fail if a
+	// build omits it. 0 is the only safe reading, so a counter credential then
+	// requires an increment before login is accepted.
+	f := &fakeBrowser{
+		origin:   "https://github.com",
+		href:     "https://github.com",
+		rawCreds: `[{"credentialId":"abc","rpId":"github.com","privateKey":"a2V5","isResidentCredential":true}]`,
+	}
 	client, done := dialFake(t, f)
 	defer done()
 	auth, err := NewAuthenticator(context.Background(), client)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := auth.AddCredential(context.Background(), RemoteCredential{
-		CredentialID: "abc",
-		RPID:         "github.com",
-		PrivateKey:   "a2V5",
-		SignCount:    -1,
-	}); err != nil {
+	creds, err := auth.Credentials(context.Background())
+	if err != nil {
+		t.Fatalf("missing signCount did not decode: %v", err)
+	}
+	if len(creds) != 1 || creds[0].SignCount != 0 {
+		t.Fatalf("unexpected credentials: %+v", creds)
+	}
+}
+
+func TestCredentialsDecodeNegativeCounter(t *testing.T) {
+	f := &fakeBrowser{
+		origin:   "https://github.com",
+		href:     "https://github.com",
+		rawCreds: `[{"credentialId":"abc","rpId":"github.com","privateKey":"a2V5","isResidentCredential":true,"signCount":-1}]`,
+	}
+	client, done := dialFake(t, f)
+	defer done()
+	auth, err := NewAuthenticator(context.Background(), client)
+	if err != nil {
 		t.Fatal(err)
 	}
 	creds, err := auth.Credentials(context.Background())
 	if err != nil {
-		t.Fatalf("credentials with signCount -1 did not decode: %v", err)
+		t.Fatalf("signCount -1 did not decode: %v", err)
 	}
 	if len(creds) != 1 || creds[0].SignCount != -1 {
 		t.Fatalf("unexpected credentials: %+v", creds)
@@ -661,5 +685,47 @@ func TestLoginRejectsAmbiguousCredentials(t *testing.T) {
 	}
 	if secrets.gets != 0 || f.clicked != 0 {
 		t.Fatalf("ambiguous choice touched the key or the page: gets=%d clicks=%d", secrets.gets, f.clicked)
+	}
+}
+
+func TestLoginPrefersUsableCredentialOverSuspect(t *testing.T) {
+	key, cose := genKey(t)
+	validID := base64.RawURLEncoding.EncodeToString([]byte("valid"))
+	suspectID := base64.RawURLEncoding.EncodeToString([]byte("suspect"))
+	validName, _ := SecretName("github.com", validID)
+	suspectName, _ := SecretName("github.com", suspectID)
+	home := t.TempDir()
+	if _, err := Update(home, func(f *File) error {
+		f.Upsert(Credential{RPID: "github.com", CredentialID: suspectID, UserName: "old", Alg: AlgES256, PublicKeyCOSE: cose, Secret: suspectName, Suspect: true})
+		f.Upsert(Credential{RPID: "github.com", CredentialID: validID, UserName: "current", Alg: AlgES256, PublicKeyCOSE: cose, Secret: validName, SignCount: 2})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeBrowser{origin: "https://github.com", href: "https://github.com/login"}
+	f.onClick = func(f *fakeBrowser) {
+		if len(f.creds) != 1 || f.creds[0].CredentialID != validID {
+			t.Errorf("wrong credential injected: %+v", f.creds)
+		}
+		for i := range f.creds {
+			f.creds[i].SignCount++
+		}
+	}
+	client, done := dialFake(t, f)
+	defer done()
+	secrets := &memSecrets{values: map[string][]byte{validName: key}}
+	res, err := Login(context.Background(), client, Options{Site: "github.com"}, Deps{
+		Home:      home,
+		Secrets:   secrets,
+		Origin:    "https://github.com",
+		Authorize: func() error { return nil },
+		Poll:      time.Millisecond,
+		Timeout:   time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != StatusAsserted {
+		t.Fatalf("result = %+v", res)
 	}
 }

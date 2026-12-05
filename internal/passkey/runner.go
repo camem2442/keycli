@@ -173,7 +173,7 @@ func Login(ctx context.Context, client *cdp.Client, opt Options, deps Deps) (Res
 	if err != nil {
 		return failed(res, "metadata_read_failed"), err
 	}
-	if opt.UserName == "" && file.Count(opt.Site) > 1 {
+	if opt.UserName == "" && file.CountUsable(opt.Site) > 1 {
 		// Picking one of several credentials silently would hide the choice
 		// from both the agent and the user.
 		return needsUser(res, ReasonAmbiguousCredential), nil

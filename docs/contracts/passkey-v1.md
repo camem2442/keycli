@@ -76,6 +76,10 @@ CDP가 붙어 있는 동안만 유효하며, 브라우저 재시작 뒤에는 `a
 서명을 증명하지 못한다. 카운터가 줄거나 사라지면 credential을 `suspect`로
 표시하고 다시 등록할 때까지 사용하지 않는다.
 
+같은 RP에 **사용 가능한** credential이 여럿이면 `--user-name`이 필요하다
+(`needs_user`/`ambiguous_credential`). `suspect` credential은 사용 가능한
+것이 없을 때만 선택되어 `suspect_credential`로 보고된다.
+
 ## 5. 저장 형식
 
 ```json
@@ -88,6 +92,10 @@ CDP가 붙어 있는 동안만 유효하며, 브라우저 재시작 뒤에는 `a
 `sign_count`가 `-1`이면 인증자가 카운터를 제공하지 않는 것이며, 매 assertion이
 0을 보고한다(CDP `Credential.signCount` 계약). 이 경우 로그인 성공 판정은
 페이지 전환으로만 하고 값을 0으로 덮어쓰지 않는다.
+
+CDP가 만든 credential은 항상 카운터를 가지며 Chrome은 `signCount` 필드를
+항상 보낸다. 필드가 없으면 0으로 읽는다. 따라서 `-1`은 keycli가 직접 넣거나
+가져온 메타데이터에만 유효하고, 일반 등록 경로에서는 카운터 증가가 필수다.
 
 감사 로그 `~/.kc/passkey.log`(0600)는 `passkey.approve|revoke|register|login`
 이벤트와 site·credential 앞 8자·status·reason·agent·pid만 기록한다. 키·서명·

@@ -119,7 +119,7 @@ func Save(home string, f File) error {
 // credentials are returned so the caller can report them instead of silently
 // treating the RP as unregistered.
 func (f File) Find(rpID, userName string) (Credential, bool) {
-	var fallback *Credential
+	var fallback, suspect *Credential
 	for i := range f.Credentials {
 		c := f.Credentials[i]
 		if c.RPID != rpID {
@@ -131,6 +131,14 @@ func (f File) Find(rpID, userName string) (Credential, bool) {
 			}
 			continue
 		}
+		if c.Suspect {
+			// Still returned when nothing usable exists, so the caller can
+			// report suspect_credential instead of no_credential.
+			if suspect == nil {
+				suspect = &f.Credentials[i]
+			}
+			continue
+		}
 		if fallback == nil {
 			fallback = &f.Credentials[i]
 		}
@@ -138,15 +146,17 @@ func (f File) Find(rpID, userName string) (Credential, bool) {
 	if fallback != nil {
 		return *fallback, true
 	}
+	if suspect != nil {
+		return *suspect, true
+	}
 	return Credential{}, false
 }
 
-// Count returns how many credentials are stored for an RP, suspect ones
-// included: the user still has to choose or re-register them.
-func (f File) Count(rpID string) int {
+// CountUsable returns how many non-suspect credentials exist for an RP.
+func (f File) CountUsable(rpID string) int {
 	n := 0
 	for i := range f.Credentials {
-		if f.Credentials[i].RPID == rpID {
+		if f.Credentials[i].RPID == rpID && !f.Credentials[i].Suspect {
 			n++
 		}
 	}

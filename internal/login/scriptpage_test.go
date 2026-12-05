@@ -2,6 +2,7 @@ package login
 
 import (
 	"encoding/json"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -38,9 +39,6 @@ func TestScriptsUseLowercaseJSMethods(t *testing.T) {
 		if err != nil {
 			t.Fatalf("unquote %s: %v", fset.Position(lit.Pos()), err)
 		}
-		if !strings.Contains(text, "document") {
-			return true
-		}
 		for _, bad := range offenders {
 			if strings.Contains(text, bad) {
 				t.Errorf("%s: page script contains Go-style %q", fset.Position(lit.Pos()), bad)
@@ -65,7 +63,23 @@ func TestFrameScriptWalksFrames(t *testing.T) {
 	if err != nil {
 		t.Skip("node is not installed")
 	}
-	harness := `
+	// Compile every page script as well: a syntax error would also be caught
+	// at runtime by the same try/catch and look like "no fields".
+	compile := []string{
+		exprLocation, exprDetect, exprOutcome, exprSubmit,
+		exprFocusUsername, exprFocusPassword, exprFocusOTP,
+		exprChangeUsername, exprChangePassword, exprChangeOTP,
+	}
+	var checks strings.Builder
+	for _, expr := range compile {
+		quoted, err := json.Marshal(expr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprintf(&checks, "new Function(%s);\n", quoted)
+	}
+	harness := `globalThis.location = {href: 'https://example.test/'};
+` + checks.String() + `
 const style = () => ({display: 'block', visibility: 'visible', opacity: '1'});
 const sameDoc = {
   querySelectorAll: () => [],
