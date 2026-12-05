@@ -6,6 +6,7 @@ require (
 	filippo.io/age v1.2.0
 	github.com/BurntSushi/toml v1.4.0
 	github.com/atotto/clipboard v0.1.4
+	github.com/gofrs/flock v0.8.1
 	github.com/oracle/oci-go-sdk/v65 v65.90.0
 	github.com/spf13/cobra v1.8.1
 	golang.org/x/crypto v0.26.0
@@ -17,7 +18,6 @@ require (
 
 require (
 	filippo.io/edwards25519 v1.1.0 // indirect
-	github.com/gofrs/flock v0.8.1 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
 	github.com/sony/gobreaker v0.5.0 // indirect
 	github.com/spf13/pflag v1.0.5 // indirect

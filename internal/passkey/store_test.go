@@ -1,0 +1,129 @@
+package passkey
+
+import (
+	"encoding/base64"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func cred(id, user string) Credential {
+	return Credential{
+		RPID:         "github.com",
+		CredentialID: base64.RawURLEncoding.EncodeToString([]byte(id)),
+		UserName:     user,
+		Alg:          AlgES256,
+		Secret:       "passkey-github-com-00112233",
+		CreatedAt:    "2026-12-05T00:00:00Z",
+	}
+}
+
+func TestLoadMissingFileIsEmpty(t *testing.T) {
+	home := t.TempDir()
+	f, err := Load(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.V != FileVersion || len(f.Credentials) != 0 {
+		t.Fatalf("unexpected file: %+v", f)
+	}
+}
+
+func TestUpdatePersistsWithOwnerOnlyPermissions(t *testing.T) {
+	home := t.TempDir()
+	_, err := Update(home, func(f *File) error {
+		f.Upsert(cred("one", "octocat"))
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(Path(home))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if perm := info.Mode().Perm(); perm != 0o600 {
+		t.Fatalf("metadata permissions = %o, want 600", perm)
+	}
+	loaded, err := Load(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(loaded.Credentials) != 1 {
+		t.Fatalf("got %d credentials", len(loaded.Credentials))
+	}
+}
+
+func TestUpdateRejectsCorruptMetadataWithoutOverwriting(t *testing.T) {
+	home := t.TempDir()
+	if err := os.MkdirAll(filepath.Dir(Path(home)), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(Path(home), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Update(home, func(f *File) error {
+		f.Upsert(cred("one", "octocat"))
+		return nil
+	}); err == nil {
+		t.Fatal("expected an error for corrupt metadata")
+	}
+	raw, err := os.ReadFile(Path(home))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(raw) != "{not json" {
+		t.Fatal("corrupt metadata was overwritten")
+	}
+}
+
+func TestUpdateRejectsUnsupportedVersion(t *testing.T) {
+	home := t.TempDir()
+	if err := os.MkdirAll(filepath.Dir(Path(home)), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(Path(home), []byte(`{"v":99,"credentials":[]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(home); err == nil {
+		t.Fatal("expected an error for an unsupported version")
+	}
+}
+
+func TestUpsertReplacesSameCredential(t *testing.T) {
+	f := File{V: FileVersion}
+	c := cred("one", "octocat")
+	f.Upsert(c)
+	c.SignCount = 7
+	f.Upsert(c)
+	if len(f.Credentials) != 1 {
+		t.Fatalf("got %d credentials after upsert", len(f.Credentials))
+	}
+	if f.Credentials[0].SignCount != 7 {
+		t.Fatalf("sign count = %d", f.Credentials[0].SignCount)
+	}
+}
+
+func TestFindPrefersUserAndSkipsSuspect(t *testing.T) {
+	f := File{V: FileVersion}
+	a := cred("one", "alice")
+	b := cred("two", "bob")
+	suspect := cred("three", "carol")
+	suspect.Suspect = true
+	f.Upsert(a)
+	f.Upsert(b)
+	f.Upsert(suspect)
+
+	if got, ok := f.Find("github.com", "bob"); !ok || got.UserName != "bob" {
+		t.Fatalf("did not prefer bob: %+v ok=%v", got, ok)
+	}
+	if got, ok := f.Find("github.com", ""); !ok || got.UserName != "alice" {
+		t.Fatalf("did not fall back to the first credential: %+v ok=%v", got, ok)
+	}
+	if _, ok := f.Find("github.com", "carol"); ok {
+		t.Fatal("a suspect credential was returned")
+	}
+	if _, ok := f.Find("example.com", ""); ok {
+		t.Fatal("credential returned for an unregistered rp")
+	}
+}

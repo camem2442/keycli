@@ -161,6 +161,11 @@ P1의 잔여 위험: 같은 사용자 세션의 프로세스가 `security` ACL�
 
 ### P1 — 소프트웨어 인증자 (약 1주)
 
+진행 상황(2026-12-05): 승인·저장 기반을 먼저 넣었다.
+`kc passkey approve|revoke|sites|list`, `internal/passkey`의 model/store/approval/
+result/audit, config `[passkey."HOST"]`가 구현됐다. CDP 등록·로그인과 검증기는
+다음 PR이다.
+
 - `internal/cdp`: `internal/login/cdp.go`에서 dial/call/eval을 추출, login 회귀 테스트 유지
 - `internal/passkey`: model/store/approval/cdp/verify/result
 - `internal/config`: `PasskeySite` 추가(`[passkey."HOST"]`)
