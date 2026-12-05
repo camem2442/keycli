@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -88,6 +90,8 @@ func (f *fakeBrowser) handle(t *testing.T, method string, params json.RawMessage
 			t.Errorf("addCredential params: %v", err)
 			return map[string]any{}
 		}
+		// Chrome echoes the id exactly as it was added (standard Base64), so
+		// store it verbatim; canonicalisation must happen on our side.
 		f.added = append(f.added, p.Credential)
 		f.creds = append(f.creds, p.Credential)
 		return map[string]any{}
@@ -294,7 +298,7 @@ func TestLoginAssertsAndAdvancesSignCount(t *testing.T) {
 	if res.Status != StatusAsserted {
 		t.Fatalf("status = %s (%s)", res.Status, res.Reason)
 	}
-	if len(f.added) != 1 || f.added[0].CredentialID != credID {
+	if len(f.added) != 1 || canonicalID(t, f.added[0].CredentialID) != credID {
 		t.Fatalf("credential was not injected: %+v", f.added)
 	}
 	file, err := Load(home)
@@ -304,6 +308,87 @@ func TestLoginAssertsAndAdvancesSignCount(t *testing.T) {
 	if file.Credentials[0].SignCount != 4 {
 		t.Fatalf("sign count = %d, want 4", file.Credentials[0].SignCount)
 	}
+}
+
+func TestLoginMatchesCredentialStoredInStandardBase64(t *testing.T) {
+	key, cose := genKey(t)
+	rawID := []byte{0xfb, 0xff, 0xbf, 0x01}
+	canonical := base64.RawURLEncoding.EncodeToString(rawID)
+	std := base64.StdEncoding.EncodeToString(rawID) // Chrome's CDP spelling
+	if !strings.Contains(std, "+") || !strings.Contains(std, "/") {
+		t.Fatalf("test id does not exercise the standard alphabet: %q", std)
+	}
+	name, err := SecretName("github.com", canonical)
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := t.TempDir()
+	// Write the older spelling straight to disk; Save would canonicalise it.
+	stored := Credential{
+		RPID:          "github.com",
+		CredentialID:  std,
+		UserName:      "octocat",
+		Alg:           AlgES256,
+		PublicKeyCOSE: cose,
+		Secret:        name,
+		SignCount:     3,
+	}
+	if err := os.MkdirAll(filepath.Dir(Path(home)), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(File{V: FileVersion, Credentials: []Credential{stored}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(Path(home), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeBrowser{origin: "https://github.com", href: "https://github.com/login"}
+	f.onClick = func(f *fakeBrowser) {
+		for i := range f.creds {
+			f.creds[i].SignCount++
+		}
+	}
+	client, done := dialFake(t, f)
+	defer done()
+	secrets := &memSecrets{values: map[string][]byte{name: key}}
+
+	res, err := Login(context.Background(), client, Options{Site: "github.com"}, Deps{
+		Home:      home,
+		Secrets:   secrets,
+		Origin:    "https://github.com",
+		Authorize: func() error { return nil },
+		Poll:      time.Millisecond,
+		Timeout:   time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != StatusAsserted {
+		t.Fatalf("status = %s (%s)", res.Status, res.Reason)
+	}
+	if len(f.added) != 1 || f.added[0].CredentialID != std {
+		t.Fatalf("browser did not receive standard Base64: %+v", f.added)
+	}
+	if canonicalID(t, f.added[0].CredentialID) != canonical {
+		t.Fatalf("injected id does not match the stored credential: %+v", f.added)
+	}
+	file, err := Load(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if file.Credentials[0].SignCount != 4 {
+		t.Fatalf("sign count = %d, want 4", file.Credentials[0].SignCount)
+	}
+}
+
+func canonicalID(t *testing.T, id string) string {
+	t.Helper()
+	raw, err := decodeCredentialID(id)
+	if err != nil {
+		t.Fatalf("decode credential id: %v", err)
+	}
+	return base64.RawURLEncoding.EncodeToString(raw)
 }
 
 func TestLoginDoesNotReadKeyWhenOriginMismatches(t *testing.T) {
@@ -704,7 +789,7 @@ func TestLoginPrefersUsableCredentialOverSuspect(t *testing.T) {
 	}
 	f := &fakeBrowser{origin: "https://github.com", href: "https://github.com/login"}
 	f.onClick = func(f *fakeBrowser) {
-		if len(f.creds) != 1 || f.creds[0].CredentialID != validID {
+		if len(f.creds) != 1 || canonicalID(t, f.creds[0].CredentialID) != validID {
 			t.Errorf("wrong credential injected: %+v", f.creds)
 		}
 		for i := range f.creds {

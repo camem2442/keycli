@@ -231,7 +231,7 @@ func Login(ctx context.Context, client *cdp.Client, opt Options, deps Deps) (Res
 		return needsUser(res, ReasonTimeout), nil
 	}
 	if how == assertionRegressed {
-		if _, err := markSuspect(deps.Home, cred.CredentialID); err != nil {
+		if _, err := markSuspect(deps.Home, cred.RPID, cred.CredentialID); err != nil {
 			return failed(res, "metadata_write_failed"), err
 		}
 		return needsUser(res, ReasonSignCountRegression), nil
@@ -239,7 +239,7 @@ func Login(ctx context.Context, client *cdp.Client, opt Options, deps Deps) (Res
 	if how == assertionCounter {
 		if _, err := Update(deps.Home, func(f *File) error {
 			for i := range f.Credentials {
-				if f.Credentials[i].CredentialID == cred.CredentialID {
+				if f.Credentials[i].CredentialID == cred.CredentialID && f.Credentials[i].RPID == cred.RPID {
 					f.Credentials[i].SignCount = newCount
 					f.Credentials[i].LastUsedAt = deps.now().UTC().Format(time.RFC3339)
 				}
@@ -261,10 +261,10 @@ func removeAuthenticator(ctx context.Context, auth *Authenticator) {
 	_ = auth.Remove(cleanup)
 }
 
-func markSuspect(home, credentialID string) (File, error) {
+func markSuspect(home, rpID, credentialID string) (File, error) {
 	return Update(home, func(f *File) error {
 		for i := range f.Credentials {
-			if f.Credentials[i].CredentialID == credentialID {
+			if f.Credentials[i].CredentialID == credentialID && f.Credentials[i].RPID == rpID {
 				f.Credentials[i].Suspect = true
 			}
 		}

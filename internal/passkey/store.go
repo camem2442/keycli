@@ -45,6 +45,10 @@ func Load(home string) (File, error) {
 			return File{}, fmt.Errorf("passkey: entry %d: %w", i, err)
 		}
 	}
+	// Metadata written by an older build or another tool may spell the id as
+	// standard Base64. Normalise on load so every identity comparison (Find,
+	// Upsert, signCount matching) sees one spelling.
+	canonicalizeCredentialIDs(f.Credentials)
 	return f, nil
 }
 
@@ -67,6 +71,8 @@ func Update(home string, fn func(*File) error) (File, error) {
 	if err := fn(&f); err != nil {
 		return f, err
 	}
+	// Keep the returned value identical to what Save writes.
+	canonicalizeCredentialIDs(f.Credentials)
 	if err := Save(home, f); err != nil {
 		return f, err
 	}
@@ -77,6 +83,14 @@ func Update(home string, fn func(*File) error) (File, error) {
 func Save(home string, f File) error {
 	if f.V == 0 {
 		f.V = FileVersion
+	}
+	// Never write an id in a second spelling, even for callers that skipped
+	// Load/Upsert. Copy the slice so the caller's values are not mutated.
+	if f.Credentials != nil {
+		creds := make([]Credential, len(f.Credentials))
+		copy(creds, f.Credentials)
+		canonicalizeCredentialIDs(creds)
+		f.Credentials = creds
 	}
 	raw, err := json.MarshalIndent(f, "", "  ")
 	if err != nil {
@@ -118,6 +132,16 @@ func Save(home string, f File) error {
 // A requested user name never falls back to a different account. Suspect
 // credentials are returned so the caller can report them instead of silently
 // treating the RP as unregistered.
+// canonicalizeCredentialIDs rewrites ids to the one spelling used in metadata
+// and in every identity comparison.
+func canonicalizeCredentialIDs(creds []Credential) {
+	for i := range creds {
+		if id, err := canonicalCredentialID(creds[i].CredentialID); err == nil {
+			creds[i].CredentialID = id
+		}
+	}
+}
+
 func (f File) Find(rpID, userName string) (Credential, bool) {
 	var usable, suspect *Credential
 	for i := range f.Credentials {
@@ -162,6 +186,11 @@ func (f File) CountUsable(rpID string) int {
 
 // Upsert replaces the credential with the same ID, or appends a new one.
 func (f *File) Upsert(c Credential) {
+	canonicalizeCredentialIDs([]Credential{c})
+	if id, err := canonicalCredentialID(c.CredentialID); err == nil {
+		c.CredentialID = id
+	}
+	canonicalizeCredentialIDs(f.Credentials)
 	for i := range f.Credentials {
 		if f.Credentials[i].CredentialID == c.CredentialID && f.Credentials[i].RPID == c.RPID {
 			f.Credentials[i] = c

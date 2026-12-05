@@ -231,6 +231,15 @@ model/store/approval/authorize/authenticator/runner/result/audit,
   키 반출을 Touch ID로 게이트하거나, (b) P1의 승인 게이트(`auto=false`)를
   유지한다. 둘 다 아직 **NOT VERIFIED**다.
 
+결정(2026-12-05): **기본 권장**을 따른다.
+
+- P2 Touch ID는 지금 구현하지 않는다. 매 사용 생체 인증은 "에이전트 자율
+  로그인"이라는 목적과 충돌하고, 세션 언락도 App ID/provisioning이 필요하다.
+- P1의 승인 게이트(`auto=true` 기본, `--no-auto` 예외)를 일상 경로로 유지한다.
+- P3 Credential Provider는 **사람이 Safari/Chrome에서 직접 패스키를 쓰는 용도**로
+  분리한다. 에이전트 로그인 경로에는 쓰지 않는다.
+- 다음 우선순위는 실제 provider 수용이다.
+
 ### P3 — Credential Provider (수 주)
 
 - 앱 번들 + `ASCredentialProviderViewController` 확장, notarization
