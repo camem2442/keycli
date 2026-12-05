@@ -241,13 +241,9 @@ func Login(ctx context.Context, client *cdp.Client, opt Options, deps Deps) (Res
 		return needsUser(res, ReasonSignCountRegression), nil
 	}
 	if how == assertionCounter {
+		usedAt := deps.now().UTC().Format(time.RFC3339)
 		if _, err := Update(deps.Home, func(f *File) error {
-			for i := range f.Credentials {
-				if f.Credentials[i].CredentialID == cred.CredentialID && f.Credentials[i].RPID == cred.RPID {
-					f.Credentials[i].SignCount = newCount
-					f.Credentials[i].LastUsedAt = deps.now().UTC().Format(time.RFC3339)
-				}
-			}
+			advanceSignCount(f, cred.RPID, cred.CredentialID, newCount, usedAt)
 			return nil
 		}); err != nil {
 			return failed(res, "metadata_write_failed"), err
@@ -255,6 +251,28 @@ func Login(ctx context.Context, client *cdp.Client, opt Options, deps Deps) (Res
 	}
 	res.Status = StatusAsserted
 	return res, nil
+}
+
+// advanceSignCount records one assertion counter without ever moving the
+// stored value backwards.
+//
+// Two logins can observe counters 6 and 7 and finish in either order. The
+// authenticator's counter is monotonic, so the store must be too: a later
+// write that carries the smaller value must not undo the larger one. Without
+// this, the next verification can look like a regression and a legitimate
+// credential can be marked suspect.
+func advanceSignCount(f *File, rpID, credentialID string, count int64, usedAt string) bool {
+	for i := range f.Credentials {
+		if f.Credentials[i].CredentialID != credentialID || f.Credentials[i].RPID != rpID {
+			continue
+		}
+		if count > f.Credentials[i].SignCount {
+			f.Credentials[i].SignCount = count
+		}
+		f.Credentials[i].LastUsedAt = usedAt
+		return true
+	}
+	return false
 }
 
 func removeAuthenticator(ctx context.Context, auth *Authenticator) {
