@@ -116,7 +116,10 @@ func (r *Resolver) lookupBackendsWithMeta(ctx context.Context, name string) ([]b
 		tryNames = append(tryNames, aliases...)
 	}
 	for _, b := range r.backends {
-		if b.Caps().NeedsNetwork && r.networkSkip() {
+		// kc never reads values over the network. Network-capable backends are
+		// skipped rather than contacted; explicit commands (target push,
+		// verify, auth, rotation) own their network policy.
+		if b.Caps().NeedsNetwork {
 			continue
 		}
 		ok, _, err := b.Available(ctx)
@@ -163,13 +166,6 @@ func (r *Resolver) getFromBackend(ctx context.Context, b backend.Backend, name s
 	return val, "", err
 }
 
-// networkSkip is always true for resolver reads: kc never uses the network to
-// list or read values (see AGENTS.md invariant 3). Network-capable backends are
-// skipped instead of being contacted.
-func (r *Resolver) networkSkip() bool {
-	return true
-}
-
 // ListItem is one entry for ls / ls --json.
 type ListItem struct {
 	Name         string   `json:"name"`
@@ -191,7 +187,10 @@ type ListItem struct {
 func (r *Resolver) List(ctx context.Context) ([]ListItem, error) {
 	byName := map[string]ListItem{}
 	for _, b := range r.backends {
-		if b.Caps().NeedsNetwork && r.networkSkip() {
+		// kc never reads values over the network. Network-capable backends are
+		// skipped rather than contacted; explicit commands (target push,
+		// verify, auth, rotation) own their network policy.
+		if b.Caps().NeedsNetwork {
 			continue
 		}
 		ok, _, err := b.Available(ctx)

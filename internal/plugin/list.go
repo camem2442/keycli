@@ -97,8 +97,8 @@ func PrintHuman(w *os.File, entries []Entry) {
 			fmt.Fprintf(w, "  protocol: v%d\n", e.Protocol)
 		}
 		if e.Capabilities != nil {
-			fmt.Fprintf(w, "  capabilities: write=%v list=%v network=%v\n",
-				e.Capabilities.CanWrite, e.Capabilities.CanList, e.Capabilities.NeedsNetwork)
+			fmt.Fprintf(w, "  capabilities: write=%v list=%v network=%v interactive=%v\n",
+				e.Capabilities.CanWrite, e.Capabilities.CanList, e.Capabilities.NeedsNetwork, e.Capabilities.Interactive)
 		}
 		if e.ProbeError != "" {
 			fmt.Fprintf(w, "  probe: %s\n", e.ProbeError)

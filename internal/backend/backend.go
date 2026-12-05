@@ -7,8 +7,11 @@ import (
 
 // Capabilities describes backend behavior.
 type Capabilities struct {
-	CanWrite     bool
-	CanList      bool
+	CanWrite bool
+	CanList  bool
+	// Interactive reports that reads may prompt the user (for example the
+	// macOS keychain). It is advisory: it is shown by `kc plugin list` and must
+	// not be used to skip a backend in a non-interactive context.
 	Interactive  bool
 	NeedsNetwork bool
 	// HasMetadata reports whether the backend persists Kind/URL/Username.

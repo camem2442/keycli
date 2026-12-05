@@ -113,3 +113,28 @@ func TestCopySecretRequiresAutoClearHandler(t *testing.T) {
 		t.Fatalf("unsafe clipboard fallback was accepted: status=%q, error=%v", status, isError)
 	}
 }
+
+func TestMatchItemRequiresWholeQuery(t *testing.T) {
+	item := resolve.ListItem{Name: "github", Aliases: []string{"gh"}, Note: "personal token"}
+	if !MatchItem(item, "  GIT  ") {
+		t.Fatal("trimmed case-insensitive name match failed")
+	}
+	if MatchItem(item, "git hub") {
+		t.Fatal("non-contiguous query must not match")
+	}
+	if MatchItem(item, "aws") {
+		t.Fatal("unrelated query matched")
+	}
+}
+
+func TestFormattingHelpersUseRunes(t *testing.T) {
+	if got := TruncateString("가나다라마", 4); got != "가..." {
+		t.Errorf("unicode truncate: %q", got)
+	}
+	if got := TruncateString("가나다", 2); got != "가나" {
+		t.Errorf("short maxLen: %q", got)
+	}
+	if got := PadRight("가나", 4); got != "가나  " {
+		t.Errorf("unicode pad: %q", got)
+	}
+}
