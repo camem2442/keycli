@@ -1,4 +1,4 @@
-package cli
+package secretcmd
 
 import (
 	"fmt"
@@ -10,7 +10,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func newRmCmd(a *app.App) *cobra.Command {
+// NewRmCmd builds the rmcmd command.
+func NewRmCmd(a *app.App) *cobra.Command {
 	return &cobra.Command{
 		Use:   "rm [NAME]",
 		Short: "Delete a secret",

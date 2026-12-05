@@ -7,11 +7,13 @@ import (
 	"strings"
 
 	"github.com/camem2442/keycli/internal/app"
+	"github.com/camem2442/keycli/internal/cli/cliputil"
 	"github.com/camem2442/keycli/internal/cli/cliutil"
 	"github.com/camem2442/keycli/internal/cli/deliverycmd"
 	"github.com/camem2442/keycli/internal/cli/mcpcmd"
 	"github.com/camem2442/keycli/internal/cli/plugincmd"
 	"github.com/camem2442/keycli/internal/cli/rotationcmd"
+	"github.com/camem2442/keycli/internal/cli/secretcmd"
 	"github.com/camem2442/keycli/internal/interactive"
 	"github.com/camem2442/keycli/internal/kcerrors"
 	"github.com/camem2442/keycli/internal/version"
@@ -48,20 +50,20 @@ func newRoot(openApp func(context.Context) (*app.App, error)) *cobra.Command {
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if interactive.IsTerminal(os.Stdin) && interactive.IsTerminal(os.Stdout) {
-				return interactive.RunManager(cmd.Context(), a, clipboardCopyWithAutoClear)
+				return interactive.RunManager(cmd.Context(), a, cliputil.CopyWithAutoClear)
 			}
 			return cmd.Help()
 		},
 	}
-	root.AddCommand(newLSCmd(a))
-	root.AddCommand(newGetCmd(a))
-	root.AddCommand(newSetCmd(a))
-	root.AddCommand(newExecCmd(a))
-	root.AddCommand(newCpCmd(a))
+	root.AddCommand(secretcmd.NewLSCmd(a))
+	root.AddCommand(secretcmd.NewGetCmd(a))
+	root.AddCommand(secretcmd.NewSetCmd(a))
+	root.AddCommand(secretcmd.NewExecCmd(a))
+	root.AddCommand(secretcmd.NewCpCmd(a))
 	root.AddCommand(newOtpCmd(a))
 	root.AddCommand(newLoginCmd(a))
 	root.AddCommand(newPasskeyCmd(a))
-	root.AddCommand(newRmCmd(a))
+	root.AddCommand(secretcmd.NewRmCmd(a))
 	root.AddCommand(newInitCmd(a))
 	root.AddCommand(newPushCmd(a))
 	root.AddCommand(newExportCmd(a))

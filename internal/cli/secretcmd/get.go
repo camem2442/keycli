@@ -1,4 +1,4 @@
-package cli
+package secretcmd
 
 import (
 	"fmt"
@@ -10,7 +10,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func newGetCmd(a *app.App) *cobra.Command {
+// NewGetCmd builds the getcmd command.
+func NewGetCmd(a *app.App) *cobra.Command {
 	var noNewline bool
 	var showSource bool
 	cmd := &cobra.Command{

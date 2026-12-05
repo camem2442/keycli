@@ -14,6 +14,7 @@ import (
 	"github.com/camem2442/keycli/internal/login"
 	"github.com/camem2442/keycli/internal/resolve"
 
+	"github.com/camem2442/keycli/internal/cli/otputil"
 	"github.com/camem2442/keycli/internal/kcerrors"
 	"github.com/camem2442/keycli/internal/otpstate"
 	"github.com/camem2442/keycli/internal/totp"
@@ -33,7 +34,7 @@ func TestOTPCodeForHOTPUsesFreshCounters(t *testing.T) {
 	cfg := parseOTP(t, "otpauth://hotp/Bank?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&counter=0")
 	seen := map[string]bool{}
 	for i := 0; i < 3; i++ {
-		code, err := otpCodeFor(home, "bank.otp", cfg, time.Now(), false)
+		code, err := otputil.CodeFor(home, "bank.otp", cfg, time.Now(), false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -103,10 +104,10 @@ func TestOTPCodeForFreshRefusesReusedStep(t *testing.T) {
 	home := t.TempDir()
 	cfg := parseOTP(t, "otpauth://totp/GitHub?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&period=30")
 	now := time.Unix(1700000000, 0)
-	if _, err := otpCodeFor(home, "gh.otp", cfg, now, true); err != nil {
+	if _, err := otputil.CodeFor(home, "gh.otp", cfg, now, true); err != nil {
 		t.Fatal(err)
 	}
-	_, err := otpCodeFor(home, "gh.otp", cfg, now, true)
+	_, err := otputil.CodeFor(home, "gh.otp", cfg, now, true)
 	if !errors.Is(err, kcerrors.ErrBlocked) {
 		t.Fatalf("got %v, want ErrBlocked for a reused step", err)
 	}
@@ -114,11 +115,11 @@ func TestOTPCodeForFreshRefusesReusedStep(t *testing.T) {
 		t.Fatalf("error does not tell the caller when to retry: %v", err)
 	}
 	// The next step is fine.
-	if _, err := otpCodeFor(home, "gh.otp", cfg, now.Add(30*time.Second), true); err != nil {
+	if _, err := otputil.CodeFor(home, "gh.otp", cfg, now.Add(30*time.Second), true); err != nil {
 		t.Fatal(err)
 	}
 	// Without --fresh the same step is still printable for a human.
-	if _, err := otpCodeFor(home, "gh.otp", cfg, now, false); err != nil {
+	if _, err := otputil.CodeFor(home, "gh.otp", cfg, now, false); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -126,7 +127,7 @@ func TestOTPCodeForFreshRefusesReusedStep(t *testing.T) {
 func TestOTPCodeForSteam(t *testing.T) {
 	home := t.TempDir()
 	cfg := parseOTP(t, "otpauth://totp/Steam:me?secret=MTIzNDU2Nzg5MDEyMzQ1Njc4OTA%3D&encoder=steam")
-	code, err := otpCodeFor(home, "steam.otp", cfg, time.Unix(59, 0), false)
+	code, err := otputil.CodeFor(home, "steam.otp", cfg, time.Unix(59, 0), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +148,7 @@ func TestOTPCodeForHOTPIgnoresFresh(t *testing.T) {
 	if _, err := cfg.Code(time.Now()); err == nil {
 		t.Fatal("HOTP accepted a time step")
 	}
-	if _, err := otpCodeFor(home, "bank.otp", cfg, time.Now(), true); err != nil {
+	if _, err := otputil.CodeFor(home, "bank.otp", cfg, time.Now(), true); err != nil {
 		t.Fatalf("HOTP with fresh failed: %v", err)
 	}
 }
@@ -181,7 +182,7 @@ func TestOTPStateKeyFoldsCase(t *testing.T) {
 	cfg := config.Default(home)
 	a := &app.App{Home: home, Config: cfg}
 	a.Resolver = resolve.New(cfg, nil, home, func(string) {})
-	if got, want := otpStateKey(a, "Bank.otp"), otpStateKey(a, "bank.OTP"); got != want {
+	if got, want := otputil.StateKey(a, "Bank.otp"), otputil.StateKey(a, "bank.OTP"); got != want {
 		t.Fatalf("state keys differ: %q vs %q", got, want)
 	}
 }

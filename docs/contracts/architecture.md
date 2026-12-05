@@ -100,11 +100,14 @@ cmd/kc-gateway/          운영 게이트웨이
 cmd/kc-effectclient/     효과 클라이언트
 cmd/kc-gateway-r0/       R0 호스트브리지 하네스
 internal/cli/            명령 트리 조립과 비밀 명령
-internal/cli/cliutil/    명령 그룹 공용 오류 타입
+internal/cli/cliutil/    명령 그룹 공용 오류 타입·read context
+internal/cli/cliputil/   클립보드 복사·자동 삭제 공용
 internal/cli/deliverycmd/  offline delivery·auth 명령 그룹
 internal/cli/mcpcmd/       MCP stdio 서버 명령
+internal/cli/otputil/     OTP 코드 파생 공용
 internal/cli/plugincmd/    외부 backend plugin 명령
 internal/cli/rotationcmd/  credential rotation 명령 그룹
+internal/cli/secretcmd/   get/set/ls/rm/cp/exec 비밀 명령
 internal/app/            의존성 그래프 조립
 internal/config/         ~/.config/kc/config.toml
 internal/resolve/        별칭·순서·읽기 체인
