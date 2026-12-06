@@ -1,5 +1,27 @@
 # HANDOFF — keycli (`kc`)
 
+## 2026-12-06 — 다중 계정 로그인 브로커 + 실제 provider 수용
+
+- **#160**: 승인 키 `HOST`/`HOST#ACCOUNT`, `--account`(login·status·revoke·approve),
+  `sites --json`의 `account`. 라벨은 keycli 내부 값이며 사이트로 보내지 않는다.
+  같은 credential·origin 재승인은 `--force` 없이 `otp_path`만 추가할 수 있다.
+- **#161**: 분할 OTP 입력(Cloudflare)은 `Input.insertText`를 버린다. OTP는 문자별
+  key event로 입력한다. 실제 Cloudflare 2단계에서 6/6 채워짐 확인.
+- **#162**: Naver `name=id`·한국어 라벨 감지, Google `/challenge/pk`를 패스키 단계로
+  인식, `otp_path`가 비밀번호 필드도 드러낼 수 있게 확장, 제출 실패 직후 Turnstile
+  재확인(0.5초). 가이드 카탈로그에 Google 경로 추가.
+- **실제 수용**: Cloudflare mocktimer24(PASS, TOTP), Cloudflare camem2442(사람이
+  Turnstile 후 PASS), Google camem2442(PASS, 패스키→비밀번호 경로), Google
+  alpachacao(FAIL, 저장 비밀번호 거부), Google mocktimer24(HOLD, 2FA),
+  Naver alpachacao(HOLD, CAPTCHA), Naver camem2442(NOT RUN). 증거:
+  `_management/evidence/keycli/2026-12-06-login-otp-path`.
+- **승인 상태**: Google 3계정 `otp_path=["다른 방법 시도","비밀번호 입력"]`,
+  origin `https://accounts.google.com`; Cloudflare 2계정 origin
+  `https://dash.cloudflare.com`; Naver 2계정 origin `https://nid.naver.com`.
+- **설치본**: `v0.8.0-247-g76c9e90`.
+- **NOT VERIFIED**: Google alpachacao 비밀번호 갱신 후 재로그인, Google
+  mocktimer24 2FA, Naver 두 계정, 다른 Chrome/호스트.
+
 ## 2026-12-06 — kc login CDP 엔드포인트 해석 + 설치본 갱신
 
 - **#154**: `kc login --cdp`가 loopback DevTools HTTP 엔드포인트
