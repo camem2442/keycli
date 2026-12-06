@@ -201,6 +201,76 @@ func TestLoginApproveAddsOTPPathWithoutForce(t *testing.T) {
 	}
 }
 
+func TestLoginApproveTwoAccountsOnOneSite(t *testing.T) {
+	home := t.TempDir()
+	run := loginCLI(t, home)
+	if code, out := run("login", "approve", "google.com", "--credential", "google-a", "--account", "alpachacao", "--username", "alpachacao@gmail.com", "--yes"); code != 0 {
+		t.Fatalf("approve a code = %d output = %s", code, out)
+	}
+	if code, out := run("login", "approve", "google.com", "--credential", "google-b", "--account", "camem2442", "--username", "camem2442@gmail.com", "--yes"); code != 0 {
+		t.Fatalf("approve b code = %d output = %s", code, out)
+	}
+	if code, out := run("login", "approve", "google.com", "--credential", "google-default", "--yes"); code != 0 {
+		t.Fatalf("approve default code = %d output = %s", code, out)
+	}
+
+	code, out := run("login", "sites", "--json")
+	if code != 0 {
+		t.Fatalf("sites code = %d output = %s", code, out)
+	}
+	var payload struct {
+		Sites []struct {
+			Host    string `json:"host"`
+			Account string `json:"account"`
+		} `json:"sites"`
+	}
+	if err := json.Unmarshal([]byte(out), &payload); err != nil {
+		t.Fatalf("sites json: %v (%s)", err, out)
+	}
+	seen := map[string]string{}
+	for _, s := range payload.Sites {
+		seen[s.Account] = s.Host
+	}
+	if len(payload.Sites) != 3 || seen["alpachacao"] != "google.com" || seen["camem2442"] != "google.com" || seen[""] != "google.com" {
+		t.Fatalf("sites = %+v", payload.Sites)
+	}
+
+	code, out = run("login", "--site", "google.com", "--account", "alpachacao", "--dry-run", "--json")
+	if code != 0 {
+		t.Fatalf("dry-run account code = %d output = %s", code, out)
+	}
+	var plan struct {
+		Status  string `json:"status"`
+		Account string `json:"account"`
+	}
+	if err := json.Unmarshal([]byte(out), &plan); err != nil {
+		t.Fatalf("plan json: %v (%s)", err, out)
+	}
+	if plan.Status != "dry_run" || plan.Account != "alpachacao" {
+		t.Fatalf("plan = %+v", plan)
+	}
+
+	if code, out := run("login", "revoke", "google.com", "--account", "alpachacao"); code != 0 {
+		t.Fatalf("revoke account code = %d output = %s", code, out)
+	}
+	cfg, _, err := config.Load(home)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if _, ok := cfg.Login["google.com#alpachacao"]; ok {
+		t.Fatal("revoked account still present")
+	}
+	if _, ok := cfg.Login["google.com#camem2442"]; !ok {
+		t.Fatal("revoke removed another account")
+	}
+	if _, ok := cfg.Login["google.com"]; !ok {
+		t.Fatal("revoke removed the default approval")
+	}
+	if code, out := run("login", "approve", "google.com", "--credential", "x", "--account", "bad label", "--yes"); code != 64 {
+		t.Fatalf("bad account code = %d, want 64; output = %s", code, out)
+	}
+}
+
 func TestLoginStatusChecksApprovalBeforeConnecting(t *testing.T) {
 	home := t.TempDir()
 	run := loginCLI(t, home)

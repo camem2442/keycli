@@ -23,7 +23,7 @@ import (
 )
 
 func newLoginCmd(a *app.App) *cobra.Command {
-	var siteFlag, cdpURL, username, otpName string
+	var siteFlag, cdpURL, username, otpName, account string
 	var asJSON, dryRun, allowHTTP bool
 	var otpWait, outcomeWait time.Duration
 
@@ -40,25 +40,29 @@ func newLoginCmd(a *app.App) *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("%v: %w", err, kcerrors.ErrUsage)
 			}
+			if err := login.ValidAccount(account); account != "" && err != nil {
+				return fmt.Errorf("%v: %w", err, kcerrors.ErrUsage)
+			}
+			key := login.ApprovalKey(host, account)
 			ctx := readCtx(cmd, "login")
-			site, approved := a.Config.Login[host]
+			site, approved := a.Config.Login[key]
 			if !approved {
-				res := login.Result{Status: login.StatusNeedsApproval, Site: host, Reason: "not_approved"}
+				res := login.Result{Status: login.StatusNeedsApproval, Site: host, Account: account, Reason: "not_approved"}
 				printLoginResult(cmd, res, asJSON)
-				return fmt.Errorf("%s is not approved; run 'kc login approve %s --credential NAME' as the user: %w", host, host, kcerrors.ErrBlocked)
+				return fmt.Errorf("%s is not approved; run 'kc login approve %s --credential NAME' as the user: %w", key, host, kcerrors.ErrBlocked)
 			}
 			if !site.AutoEnabled() {
 				if !interactive.IsTerminal(os.Stdin) {
-					res := login.Result{Status: login.StatusNeedsApproval, Site: host, Reason: "approval_required"}
+					res := login.Result{Status: login.StatusNeedsApproval, Site: host, Account: account, Reason: "approval_required"}
 					printLoginResult(cmd, res, asJSON)
-					return fmt.Errorf("%s requires a human approval for this run: %w", host, kcerrors.ErrBlocked)
+					return fmt.Errorf("%s requires a human approval for this run: %w", key, kcerrors.ErrBlocked)
 				}
-				fmt.Fprintf(cmd.ErrOrStderr(), "approve %s for this run? [y/N] ", host)
+				fmt.Fprintf(cmd.ErrOrStderr(), "approve %s for this run? [y/N] ", key)
 				line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 				if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(line)), "y") {
-					res := login.Result{Status: login.StatusNeedsApproval, Site: host, Reason: "approval_required"}
+					res := login.Result{Status: login.StatusNeedsApproval, Site: host, Account: account, Reason: "approval_required"}
 					printLoginResult(cmd, res, asJSON)
-					return fmt.Errorf("%s was not approved for this run: %w", host, kcerrors.ErrBlocked)
+					return fmt.Errorf("%s was not approved for this run: %w", key, kcerrors.ErrBlocked)
 				}
 			}
 			if site.Origin != "" {
@@ -69,6 +73,7 @@ func newLoginCmd(a *app.App) *cobra.Command {
 
 			entry := login.Site{
 				Host:       host,
+				Account:    account,
 				Credential: site.Credential,
 				OTP:        site.OTP,
 				Origin:     site.Origin,
@@ -158,10 +163,11 @@ func newLoginCmd(a *app.App) *cobra.Command {
 			if result.Site == "" {
 				result.Site = host
 			}
+			result.Account = account
 			printLoginResult(cmd, result, asJSON)
 			_ = login.AppendEvent(a.Home, login.Event{
 				Event:      "login.fill",
-				Site:       host,
+				Site:       key,
 				Credential: entry.Credential,
 				Status:     string(result.Status),
 				Reason:     result.Reason,
@@ -182,6 +188,7 @@ func newLoginCmd(a *app.App) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&siteFlag, "site", "", "Approved site host (for example github.com)")
+	cmd.Flags().StringVar(&account, "account", "", "Approved account label on that site")
 	cmd.Flags().StringVar(&cdpURL, "cdp", "", "Chrome DevTools page WebSocket URL, or a loopback HTTP endpoint such as http://127.0.0.1:9222")
 	cmd.Flags().StringVar(&username, "username", "", "Username override for this fill")
 	cmd.Flags().StringVar(&otpName, "otp", "", "One-time-code entry override for this fill")
@@ -196,7 +203,7 @@ func newLoginCmd(a *app.App) *cobra.Command {
 }
 
 func newLoginApproveCmd(a *app.App) *cobra.Command {
-	var credential, otp, origin, username string
+	var credential, otp, origin, username, account string
 	var otpPath []string
 	var noAuto, yes, allowHTTP, force bool
 	cmd := &cobra.Command{
@@ -211,6 +218,12 @@ func newLoginApproveCmd(a *app.App) *cobra.Command {
 			if strings.TrimSpace(credential) == "" {
 				return fmt.Errorf("--credential is required: %w", kcerrors.ErrUsage)
 			}
+			if account != "" {
+				if err := login.ValidAccount(account); err != nil {
+					return fmt.Errorf("--account %v: %w", err, kcerrors.ErrUsage)
+				}
+			}
+			key := login.ApprovalKey(host, account)
 			if len(otpPath) > 5 {
 				return fmt.Errorf("--otp-path accepts at most 5 steps: %w", kcerrors.ErrUsage)
 			}
@@ -224,7 +237,7 @@ func newLoginApproveCmd(a *app.App) *cobra.Command {
 				if c.Login == nil {
 					c.Login = map[string]config.LoginSite{}
 				}
-				existing, exists := c.Login[host]
+				existing, exists := c.Login[key]
 				useOrigin := origin
 				if !cmd.Flags().Changed("origin") && exists && existing.Origin != "" {
 					useOrigin = existing.Origin
@@ -239,7 +252,7 @@ func newLoginApproveCmd(a *app.App) *cobra.Command {
 				// Re-approving the same credential and origin only adds optional
 				// settings such as otp_path, so it must not require --force.
 				if exists && !force && (existing.Credential != wantCredential || existing.Origin != useOrigin) {
-					return fmt.Errorf("%s is already approved with a different credential or origin; pass --force to change it: %w", host, kcerrors.ErrUsage)
+					return fmt.Errorf("%s is already approved with a different credential or origin; pass --force to change it: %w", key, kcerrors.ErrUsage)
 				}
 				if !yes && !interactive.IsTerminal(os.Stdin) {
 					return fmt.Errorf("approval must be run by the user in a terminal (or pass --yes explicitly): %w", kcerrors.ErrUsage)
@@ -273,25 +286,30 @@ func newLoginApproveCmd(a *app.App) *cobra.Command {
 						entry.OTPPath = existing.OTPPath
 					}
 				}
-				c.Login[host] = entry
+				c.Login[key] = entry
 				return nil
 			}); err != nil {
 				return err
 			}
 			_ = login.AppendEvent(a.Home, login.Event{
 				Event:      "login.approve",
-				Site:       host,
+				Site:       key,
 				Credential: strings.TrimSpace(credential),
 				Status:     "approved",
 				Agent:      a.Resolver.CurrentAgent(),
 				PID:        os.Getpid(),
 			})
-			fmt.Fprintf(cmd.OutOrStdout(), "approved %s -> %s\n", host, strings.TrimSpace(credential))
-			fmt.Fprintf(cmd.OutOrStdout(), "next: kc login --site %s --cdp ws://127.0.0.1:PORT/devtools/page/ID\n", host)
+			fmt.Fprintf(cmd.OutOrStdout(), "approved %s -> %s\n", key, strings.TrimSpace(credential))
+			accountFlag := ""
+			if account != "" {
+				accountFlag = " --account " + account
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "next: kc login --site %s%s --cdp ws://127.0.0.1:PORT/devtools/page/ID\n", host, accountFlag)
 			return nil
 		},
 	}
 	cmd.Flags().StringVar(&credential, "credential", "", "Stored secret name to fill")
+	cmd.Flags().StringVar(&account, "account", "", "Account label when a site has more than one login")
 	cmd.Flags().StringVar(&otp, "otp", "", "Stored one-time-code entry (default NAME.otp)")
 	cmd.Flags().StringVar(&origin, "origin", "", "Approved origin (default https://HOST)")
 	cmd.Flags().StringVar(&username, "username", "", "Username to fill (default from login metadata)")
@@ -304,7 +322,8 @@ func newLoginApproveCmd(a *app.App) *cobra.Command {
 }
 
 func newLoginRevokeCmd(a *app.App) *cobra.Command {
-	return &cobra.Command{
+	var account string
+	cmd := &cobra.Command{
 		Use:   "revoke HOST",
 		Short: "Remove a site from the login allowlist",
 		Args:  cobra.ExactArgs(1),
@@ -313,26 +332,34 @@ func newLoginRevokeCmd(a *app.App) *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("%v: %w", err, kcerrors.ErrUsage)
 			}
-			if err := a.UpdateConfig(func(c *config.Config) error {
-				if _, ok := c.Login[host]; !ok {
-					return fmt.Errorf("%s is not approved: %w", host, kcerrors.ErrNotFound)
+			if account != "" {
+				if err := login.ValidAccount(account); err != nil {
+					return fmt.Errorf("--account %v: %w", err, kcerrors.ErrUsage)
 				}
-				delete(c.Login, host)
+			}
+			key := login.ApprovalKey(host, account)
+			if err := a.UpdateConfig(func(c *config.Config) error {
+				if _, ok := c.Login[key]; !ok {
+					return fmt.Errorf("%s is not approved: %w", key, kcerrors.ErrNotFound)
+				}
+				delete(c.Login, key)
 				return nil
 			}); err != nil {
 				return err
 			}
 			_ = login.AppendEvent(a.Home, login.Event{
 				Event:  "login.revoke",
-				Site:   host,
+				Site:   key,
 				Status: "revoked",
 				Agent:  a.Resolver.CurrentAgent(),
 				PID:    os.Getpid(),
 			})
-			fmt.Fprintf(cmd.OutOrStdout(), "revoked %s\n", host)
+			fmt.Fprintf(cmd.OutOrStdout(), "revoked %s\n", key)
 			return nil
 		},
 	}
+	cmd.Flags().StringVar(&account, "account", "", "Account label to revoke")
+	return cmd
 }
 
 func newLoginSitesCmd(a *app.App) *cobra.Command {
@@ -350,6 +377,7 @@ func newLoginSitesCmd(a *app.App) *cobra.Command {
 			if asJSON {
 				type siteJSON struct {
 					Host       string   `json:"host"`
+					Account    string   `json:"account,omitempty"`
 					Credential string   `json:"credential"`
 					Origin     string   `json:"origin,omitempty"`
 					OTP        bool     `json:"otp"`
@@ -362,10 +390,12 @@ func newLoginSitesCmd(a *app.App) *cobra.Command {
 					V     int        `json:"v"`
 					Sites []siteJSON `json:"sites"`
 				}{V: 1, Sites: []siteJSON{}}
-				for _, host := range hosts {
-					s := a.Config.Login[host]
+				for _, key := range hosts {
+					host, account := login.SplitApprovalKey(key)
+					s := a.Config.Login[key]
 					payload.Sites = append(payload.Sites, siteJSON{
 						Host:       host,
+						Account:    account,
 						Credential: s.Credential,
 						Origin:     s.Origin,
 						OTP:        s.OTP != "",
@@ -383,13 +413,13 @@ func newLoginSitesCmd(a *app.App) *cobra.Command {
 				fmt.Fprintln(cmd.OutOrStdout(), "no approved login sites")
 				return nil
 			}
-			for _, host := range hosts {
-				s := a.Config.Login[host]
+			for _, key := range hosts {
+				s := a.Config.Login[key]
 				auto := "auto"
 				if !s.AutoEnabled() {
 					auto = "ask"
 				}
-				fmt.Fprintf(cmd.OutOrStdout(), "%s  credential=%s  origin=%s  %s\n", host, s.Credential, s.Origin, auto)
+				fmt.Fprintf(cmd.OutOrStdout(), "%s  credential=%s  origin=%s  %s\n", key, s.Credential, s.Origin, auto)
 			}
 			return nil
 		},
@@ -399,7 +429,7 @@ func newLoginSitesCmd(a *app.App) *cobra.Command {
 }
 
 func newLoginStatusCmd(a *app.App) *cobra.Command {
-	var siteFlag, cdpURL string
+	var siteFlag, cdpURL, account string
 	var asJSON, allowHTTP bool
 	cmd := &cobra.Command{
 		Use:   "status",
@@ -413,6 +443,12 @@ func newLoginStatusCmd(a *app.App) *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("%v: %w", err, kcerrors.ErrUsage)
 			}
+			if account != "" {
+				if err := login.ValidAccount(account); err != nil {
+					return fmt.Errorf("--account %v: %w", err, kcerrors.ErrUsage)
+				}
+			}
+			key := login.ApprovalKey(host, account)
 			if cdpURL == "" {
 				return fmt.Errorf("--cdp is required: %w", kcerrors.ErrUsage)
 			}
@@ -421,10 +457,10 @@ func newLoginStatusCmd(a *app.App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			site, approved := a.Config.Login[host]
+			site, approved := a.Config.Login[key]
 			if !approved {
-				printSession(cmd, login.Session{State: login.SessionNeedsApproval, Site: host}, asJSON)
-				return fmt.Errorf("%s is not approved; run 'kc login approve %s --credential NAME' as the user: %w", host, host, kcerrors.ErrBlocked)
+				printSession(cmd, login.Session{State: login.SessionNeedsApproval, Site: host, Account: account}, asJSON)
+				return fmt.Errorf("%s is not approved; run 'kc login approve %s --credential NAME' as the user: %w", key, host, kcerrors.ErrBlocked)
 			}
 			if site.Origin != "" {
 				if err := login.MatchOrigin(host, site.Origin, true); err != nil {
@@ -439,10 +475,11 @@ func newLoginStatusCmd(a *app.App) *cobra.Command {
 			if session.Site == "" {
 				session.Site = host
 			}
+			session.Account = account
 			printSession(cmd, session, asJSON)
 			_ = login.AppendEvent(a.Home, login.Event{
 				Event:  "login.status",
-				Site:   host,
+				Site:   key,
 				Status: string(session.State),
 				Agent:  a.Resolver.CurrentAgent(),
 				PID:    os.Getpid(),
@@ -454,6 +491,7 @@ func newLoginStatusCmd(a *app.App) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&siteFlag, "site", "", "Approved site host (for example github.com)")
+	cmd.Flags().StringVar(&account, "account", "", "Approved account label on that site")
 	cmd.Flags().StringVar(&cdpURL, "cdp", "", "Chrome DevTools page WebSocket URL, or a loopback HTTP endpoint such as http://127.0.0.1:9222")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Print a versioned JSON result")
 	cmd.Flags().BoolVar(&allowHTTP, "allow-http", false, "Allow http for localhost development sites")
@@ -513,11 +551,12 @@ func printLoginPlan(cmd *cobra.Command, site login.Site, username string, waitOT
 			V          int    `json:"v"`
 			Status     string `json:"status"`
 			Site       string `json:"site"`
+			Account    string `json:"account,omitempty"`
 			Credential string `json:"credential"`
 			Username   bool   `json:"username"`
 			OTP        bool   `json:"otp"`
 			Origin     string `json:"origin,omitempty"`
-		}{V: 1, Status: "dry_run", Site: site.Host, Credential: site.Credential, Username: username != "", OTP: waitOTP, Origin: site.Origin}
+		}{V: 1, Status: "dry_run", Site: site.Host, Account: site.Account, Credential: site.Credential, Username: username != "", OTP: waitOTP, Origin: site.Origin}
 		enc := json.NewEncoder(cmd.OutOrStdout())
 		enc.SetIndent("", "  ")
 		_ = enc.Encode(payload)

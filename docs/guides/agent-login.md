@@ -22,6 +22,18 @@ kc login sites
 - `--no-auto`로 승인하면 매 실행마다 사람 확인이 필요하다.
 - 2단계가 패스키를 기본으로 제시해 코드 필드가 숨는 사이트는
   `--otp-path`로 방법 선택 클릭 순서를 승인한다. 아래 5절 참고.
+- 한 사이트에 계정이 여럿이면 `--account`로 라벨을 붙인다. 라벨은 keycli
+  안에서만 쓰고 사이트로 보내지 않는다.
+
+```bash
+kc login approve google.com --credential accounts.google.com-alpachacao-gmail.com \
+  --account alpachacao --username alpachacao@gmail.com --yes
+kc login approve google.com --credential accounts.google.com-camem2442-gmail.com \
+  --account camem2442 --username camem2442@gmail.com --yes
+
+kc login --site google.com --account alpachacao --cdp http://127.0.0.1:9222 --json
+kc login status --site google.com --account camem2442 --cdp http://127.0.0.1:9222
+```
 
 ## 2. 에이전트: 로그인
 

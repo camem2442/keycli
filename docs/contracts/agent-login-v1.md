@@ -37,6 +37,21 @@ otp_path = ["More options", "Authenticator app"]  # 선택: 2단계 방법 선�
   일치하는 보이는 컨트롤이 없으면 추측하지 않고 `needs_user:otp_path_missing`으로
   끝난다. 이 순서는 비밀번호 단계 **이전에는 실행되지 않는다**.
 
+- 같은 사이트에 계정이 여럿이면 키를 `HOST#ACCOUNT`로 쓴다. `ACCOUNT`는
+  keycli 안에서만 쓰는 라벨(1-40자, 영문·숫자·`. _ - @ +`)이며 사이트로
+  전송되지 않는다. `#`이 없는 키는 기존 단일 계정 승인과 같다.
+
+```toml
+[login."google.com"]              # --account 없는 기본 승인
+credential = "accounts.google.com-alpachacao-gmail.com"
+
+[login."google.com#camem2442"]    # 같은 사이트의 두 번째 계정
+credential = "accounts.google.com-camem2442-gmail.com"
+```
+
+- `kc login --site HOST --account ACCOUNT`, `kc login status --account`,
+  `kc login revoke HOST --account`가 같은 키를 고른다. `--account`를 빼면
+  `#` 없는 키를 쓴다.
 - `HOST`는 **registrable domain**(eTLD+1)만 허용한다. `www.github.com`
   같은 하위 도메인을 승인하려 하면 `github.com`을 안내한다.
 - IDN/punycode(`xn--`), IP, URL, 포트, 경로는 승인 키가 될 수 없다.

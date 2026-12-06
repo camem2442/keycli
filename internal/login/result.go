@@ -51,10 +51,11 @@ const (
 
 // Result is the only thing a caller prints. It carries no secret values.
 type Result struct {
-	Status Status `json:"status"`
-	Site   string `json:"site,omitempty"`
-	Reason string `json:"reason,omitempty"`
-	Step   string `json:"step,omitempty"`
+	Status  Status `json:"status"`
+	Site    string `json:"site,omitempty"`
+	Account string `json:"account,omitempty"`
+	Reason  string `json:"reason,omitempty"`
+	Step    string `json:"step,omitempty"`
 }
 
 // NeedsUser reports whether the result requires a human.
@@ -66,6 +67,7 @@ func (r Result) NeedsUser() bool {
 // is copied so the runner cannot mutate configuration.
 type Site struct {
 	Host       string
+	Account    string
 	Credential string
 	OTP        string
 	Origin     string
