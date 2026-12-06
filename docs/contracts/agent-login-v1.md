@@ -101,7 +101,9 @@ allow = ["gh-login", "gh-login.otp"]
    iframe 안 폼에는 키 이벤트가 top 문서로 라우팅될 수 있어 Enter만 쓰지 않는다.
 7. 같은 화면에 OTP 필드가 있으면 코드를 입력한다. 없으면 `--otp-wait`
    (기본 6초) 동안 두 번째 단계 코드 필드를 기다린다.
-8. OTP seed가 없으면 `needs_user:otp_missing`으로 사람에게 넘긴다.
+8. 비밀번호 필드 없이 OTP 필드만 있는 페이지(이전 실행에서 넘어간 2단계)는
+   **코드만** 입력·제출한다. 이 경로는 비밀번호를 읽지 않는다.
+9. OTP seed가 없으면 `needs_user:otp_missing`으로 사람에게 넘긴다.
 
 ## 결과 판정
 

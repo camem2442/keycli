@@ -591,3 +591,59 @@ func TestRunFallsBackToEnterWithoutAForm(t *testing.T) {
 		t.Fatalf("submits = %d enters = %d, want 1/1", page.submits, page.enters)
 	}
 }
+
+func TestRunFillsOTPOnlySecondStep(t *testing.T) {
+	page := &fakePage{
+		detects:     []map[string]any{fields(false, false, true, false, false)},
+		outcome:     map[string]any{"error": false, "session": true},
+		afterOrigin: "https://github.com/",
+	}
+	url := startFakePage(t, page)
+	password := []byte("synthetic-password")
+	res, err := Run(context.Background(), Options{
+		Site:       Site{Host: "github.com", Credential: "demo"},
+		CDPURL:     url,
+		Password:   password,
+		OTP:        func(context.Context) (string, bool, error) { return "123456", true, nil },
+		WaitForOTP: true,
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.Status != StatusOK {
+		t.Fatalf("status = %q reason = %q", res.Status, res.Reason)
+	}
+	page.mu.Lock()
+	typed := append([]string(nil), page.typed...)
+	submits := page.submits
+	page.mu.Unlock()
+	if strings.Join(typed, "|") != "123456" {
+		t.Fatalf("typed = %v, want only the code", typed)
+	}
+	if submits != 1 {
+		t.Fatalf("submits = %d, want 1", submits)
+	}
+}
+
+func TestRunOTPOnlyWithoutSeedHandsOff(t *testing.T) {
+	page := &fakePage{detects: []map[string]any{fields(false, false, true, false, false)}}
+	url := startFakePage(t, page)
+	res, err := Run(context.Background(), Options{
+		Site:     Site{Host: "github.com", Credential: "demo"},
+		CDPURL:   url,
+		Password: []byte("synthetic-password"),
+		OTP:      func(context.Context) (string, bool, error) { return "", false, nil },
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.Status != StatusNeedsUser || res.Reason != ReasonOTPMissing {
+		t.Fatalf("status = %q reason = %q", res.Status, res.Reason)
+	}
+	page.mu.Lock()
+	typed := append([]string(nil), page.typed...)
+	page.mu.Unlock()
+	if len(typed) != 0 {
+		t.Fatalf("typed = %v, want nothing", typed)
+	}
+}
