@@ -78,6 +78,9 @@
   마스킹/공개 렌더를 순수 함수로 분리하고, `PromptPassword`에 터미널
   리더를 주입할 수 있게 했다. interactive 80.3→83.1%. 남은 0%는 실제
   터미널 래퍼와 `viewSecretDetails`의 대화형 셸뿐이다.
+- **#150** `test(cli)`: secret 명령의 root 계약 스모크를 추가했다. 실제
+  root 조립에서 명령 등록/help, `get --no-newline`, `ls --json`/`--all`,
+  agent policy deny가 exit 5와 stdout 비노출로 이어지는지 확인한다.
 - **감사 P2 해소**: 프로덕션 `config.Save` 호출자는 없다(그룹 명령은 모두
   `Update`, `Save`는 테스트 시드 전용).
 - **남음 (감사 P3)**: 실제 TTY 렌더링·키 입력·`viewSecretDetails` 셸의
