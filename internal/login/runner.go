@@ -553,7 +553,12 @@ func typeInto(ctx context.Context, c *cdp, field, value string) error {
 			return err
 		}
 	}
-	if err := callInput(ctx, c, value); err != nil {
+	if field == "otp" {
+		// A code field can be a segmented input that drops Input.insertText.
+		if err := callType(ctx, c, value); err != nil {
+			return err
+		}
+	} else if err := callInput(ctx, c, value); err != nil {
 		return err
 	}
 	_, _ = callBool(ctx, c, change)
@@ -602,6 +607,12 @@ func callInput(ctx context.Context, c *cdp, text string) error {
 	cctx, cancel := context.WithTimeout(ctx, cdpCallTimeout)
 	defer cancel()
 	return c.InsertText(cctx, text)
+}
+
+func callType(ctx context.Context, c *cdp, text string) error {
+	cctx, cancel := context.WithTimeout(ctx, cdpCallTimeout)
+	defer cancel()
+	return c.TypeText(cctx, text)
 }
 
 func callEnter(ctx context.Context, c *cdp) error {
