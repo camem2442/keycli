@@ -94,8 +94,17 @@
   - 삭제: 확인 프롬프트 후 목록에서 사라짐.
   `PATH`를 비워 클립보드 읽기를 피했고 `HOME`/`KC_CONFIG`는 임시
   디렉터리만 사용했다.
-- **남음 (감사 P3)**: 실제 사용자 터미널/키보드에서의 수동 확인과 macOS
-  실기기 수용. 주입식 경로와 합성 PTY 스모크는 #144~#150에서 커버했다.
+- **실제 터미널 수용 (2026-12-06, `main` `1606c36`)**: Terminal.app에서
+  `kc get` 선택, 관리자 상세 마스킹, 마법사 보안 입력(에코 없음)·저장·조회,
+  삭제 확인을 수행해 4/4 PASS로 기록했다. 영수증은
+  `native-acceptance.receipt.v2` VALID(원본 SHA-256
+  `6f32f3c98856791d43ffb74c29f56dc50f93bac71d54b3fe8b44290726e85222`)다.
+  이 VALID와 4/4는 작성자 실행 보고이며 독립 수용은 아니다. 원본·로그·캡처는
+  저장소 밖 호스트 증거로 보관한다. `production_config`는
+  false다(격리 HOME, `allow_test_hooks`로 클립보드 읽기 비활성).
+- **남음**: 클립보드 경로, 독립 재실행, 다른 터미널 에뮬레이터는
+  `not_proven`이다. 감사 P3의 실제 터미널 수동 확인 항목은 Terminal.app
+  4개 케이스 범위에서 닫았다.
 - **NOT VERIFIED**: 실제 provider(GitHub 등) 브라우저 로그인, Safari/iPhone,
   Credential Provider, macOS 실기기 수용은 이번 변경 범위가 아니다.
 
