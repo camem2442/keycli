@@ -10,16 +10,9 @@
 - **#162**: Naver `name=id`·한국어 라벨 감지, Google `/challenge/pk`를 패스키 단계로
   인식, `otp_path`가 비밀번호 필드도 드러낼 수 있게 확장, 제출 실패 직후 Turnstile
   재확인(0.5초). 가이드 카탈로그에 Google 경로 추가.
-- **실제 수용**: Cloudflare mocktimer24(PASS, TOTP), Cloudflare camem2442(사람이
-  Turnstile 후 PASS), Google camem2442(PASS, 패스키→비밀번호 경로), Google
-  alpachacao(FAIL, 저장 비밀번호 거부), Google mocktimer24(HOLD, 2FA),
-  Naver alpachacao(HOLD, CAPTCHA), Naver camem2442(NOT RUN). 증거:
-  `_management/evidence/keycli/2026-12-06-login-otp-path`.
-- **승인 상태**: Google 3계정 `otp_path=["다른 방법 시도","비밀번호 입력"]`,
-  origin `https://accounts.google.com`; Cloudflare 2계정 origin
-  `https://dash.cloudflare.com`; Naver 2계정 origin `https://nid.naver.com`.
-- **설치본**: `v0.8.0-247-g76c9e90`.
-- **NOT VERIFIED**: Google alpachacao 비밀번호 갱신 후 재로그인, Google
+- **실제 검증 범위(작성자 기록)**: Cloudflare는 TOTP로 완료한 사례와 사람 인계 후 완료한 사례가 있다. Google은 패스키 화면에서 비밀번호 단계로 이동해 완료한 사례와 미완료 사례가 있다. Naver 전체 로그인 완료는 확인하지 않았다. 계정별 결과는 공개 문서에 싣지 않는다.
+- **설치본(작성자 기록)**: `v0.8.0-247-g76c9e90`.
+- **NOT VERIFIED**: 미완료 Google·Naver 사례, 다른 Chrome/호스트. 위 확인은 모든 계정에 대한 인수를 뜻하지 않는다.
   mocktimer24 2FA, Naver 두 계정, 다른 Chrome/호스트.
 
 ## 2026-12-06 — kc login CDP 엔드포인트 해석 + 설치본 갱신
