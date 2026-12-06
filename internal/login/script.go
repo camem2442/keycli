@@ -111,6 +111,13 @@ const (
         passkey = !!DOCS[i].querySelector('[data-passkey], [autocomplete="webauthn"], button[data-testid*="passkey" i], a[href*="passkey" i]');
       } catch (e) { passkey = false; }
     }
+    // GitHub's second-factor step moves to a WebAuthn-only route without a
+    // passkey button in the DOM. The route itself is the only reliable signal.
+    if (!passkey) {
+      let path = '';
+      try { path = (location && location.pathname) || ''; } catch (e) { path = ''; }
+      passkey = /(webauthn|security-key|securitykey)/i.test(path);
+    }
   }
   return { user: !!user, pass: !!pass, otp: !!otp, captcha: captcha, passkey: passkey, cross: crossFrame() };
 })()`
@@ -143,6 +150,19 @@ const (
       let text = '';
       try { text = [nodes[j].innerText, nodes[j].getAttribute('aria-label'), nodes[j].getAttribute('href'), nodes[j].getAttribute('data-testid')].join(' ').slice(0, 300); } catch (e) { text = ''; }
       if (/(log\s*out|sign\s*out|logout|signout)/i.test(text)) { session = true; break; }
+    }
+  }
+  // A logout control inside a collapsed menu is still a session marker. GitHub
+  // keeps its sign-out form under the profile menu, so requiring visibility
+  // made a signed-in dashboard look unknown. Only links and form actions are
+  // accepted here, so a hidden label alone cannot claim a session.
+  for (let i = 0; i < DOCS.length && !session; i++) {
+    let nodes = [];
+    try { nodes = Array.prototype.slice.call(DOCS[i].querySelectorAll('a[href], form[action]')); } catch (e) { nodes = []; }
+    for (let j = 0; j < nodes.length; j++) {
+      let ref = '';
+      try { ref = [nodes[j].getAttribute('href'), nodes[j].getAttribute('action')].join(' ').slice(0, 300); } catch (e) { ref = ''; }
+      if (/(log\s*out|sign\s*out|logout|signout)/i.test(ref)) { session = true; break; }
     }
   }
   return { error: error, session: session };

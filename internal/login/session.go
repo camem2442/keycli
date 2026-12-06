@@ -72,6 +72,10 @@ func Observe(ctx context.Context, opt Options) (Session, error) {
 	case fields.OTP:
 		res.State = SessionMFAPrompt
 		return res, nil
+	case fields.Passkey:
+		// A WebAuthn step is a second factor the broker must not automate.
+		res.State = SessionMFAPrompt
+		return res, nil
 	}
 	outcome, err := observePage(ctx, client)
 	if err != nil {

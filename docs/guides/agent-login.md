@@ -96,6 +96,12 @@ kc login status --site github.com --cdp http://127.0.0.1:9222 --json
 ```
 
 `signed_in`/`signed_out`/`mfa_prompt`/`captcha`/`unknown` 중 하나를 보고한다.
+`mfa_prompt`는 코드 입력뿐 아니라 WebAuthn·보안 키 단계도 포함한다.
+
+`unknown`은 "로그아웃됨"이 아니다. 사이트가 로그아웃 컨트롤을 지연 로드하거나
+메뉴 안에 숨기면 로그인 상태여도 `unknown`이 나온다(예: GitHub 대시보드는
+`meta[name=user-login]`만 있고 로그아웃 링크·폼이 DOM에 없다). 자동 재로그인
+판정에서는 `signed_out`만 재시도 신호로 쓰고 `unknown`은 사람에게 넘긴다.
 이 명령은 **자격증명을 읽지 않고** 페이지에 입력·클릭·전송을 하지 않는다.
 `filled` 뒤 확인, 로그인 전 상태 점검에 쓴다.
 

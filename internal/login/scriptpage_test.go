@@ -229,3 +229,156 @@ for (const b of containerButtons.concat(pageButtons)) b.ownerDocument = doc;
 globalThis.document = doc;
 ` + jsFrames
 }
+
+// runOutcomeScript executes exprOutcome against a stub page built from body.
+func runOutcomeScript(t *testing.T, body string) (session, errored bool) {
+	t.Helper()
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+	quoted, err := json.Marshal(exprOutcome)
+	if err != nil {
+		t.Fatal(err)
+	}
+	harness := body + "\nconsole.log(JSON.stringify((0,eval)(" + string(quoted) + ")));\n"
+	path := filepath.Join(t.TempDir(), "outcome.js")
+	if err := os.WriteFile(path, []byte(harness), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(node, path).Output()
+	if err != nil {
+		t.Fatalf("node failed: %v", err)
+	}
+	var got struct {
+		Error   bool `json:"error"`
+		Session bool `json:"session"`
+	}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("unexpected node output: %s", out)
+	}
+	return got.Session, got.Error
+}
+
+// TestOutcomeFindsHiddenLogoutForm covers GitHub's dashboard: the sign-out
+// form sits inside a collapsed menu, so nothing is visible yet the page is
+// signed in. A hidden logout form action must still count as a session.
+func TestOutcomeFindsHiddenLogoutForm(t *testing.T) {
+	body := `
+globalThis.location = {href: 'https://github.com/'};
+const hidden = {display: 'none', visibility: 'hidden', opacity: '0'};
+const style = () => hidden;
+const form = {
+  ownerDocument: null,
+  disabled: false,
+  readOnly: false,
+  getAttribute: (n) => (n === 'action' ? '/logout' : null),
+  getBoundingClientRect: () => ({width: 0, height: 0}),
+};
+const doc = {
+  querySelectorAll: (sel) => (sel === 'a[href], form[action]' ? [form] : []),
+  defaultView: {getComputedStyle: style},
+};
+form.ownerDocument = doc;
+globalThis.document = doc;
+`
+	session, errored := runOutcomeScript(t, body)
+	if errored {
+		t.Fatal("page reported an error")
+	}
+	if !session {
+		t.Fatal("hidden logout form was not treated as a session marker")
+	}
+}
+
+// TestOutcomeIgnoresHiddenLogoutText proves the relaxed pass is narrow: a
+// hidden element that merely says "Sign out" without a link or form action
+// must not claim a session.
+func TestOutcomeIgnoresHiddenLogoutText(t *testing.T) {
+	body := `
+globalThis.location = {href: 'https://example.test/login'};
+const hidden = {display: 'none', visibility: 'hidden', opacity: '0'};
+const style = () => hidden;
+const button = {
+  ownerDocument: null,
+  disabled: false,
+  readOnly: false,
+  innerText: 'Sign out',
+  getAttribute: () => null,
+  getBoundingClientRect: () => ({width: 0, height: 0}),
+};
+const doc = {
+  querySelectorAll: (sel) => (sel === 'a,button,[role="button"]' ? [button] : []),
+  defaultView: {getComputedStyle: style},
+};
+button.ownerDocument = doc;
+globalThis.document = doc;
+`
+	session, _ := runOutcomeScript(t, body)
+	if session {
+		t.Fatal("hidden text alone must not be a session marker")
+	}
+}
+
+// runDetectScript executes exprDetect against a stub page built from body.
+func runDetectScript(t *testing.T, body string) (passkey, pass bool) {
+	t.Helper()
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+	quoted, err := json.Marshal(exprDetect)
+	if err != nil {
+		t.Fatal(err)
+	}
+	harness := body + "\nconsole.log(JSON.stringify((0,eval)(" + string(quoted) + ")));\n"
+	path := filepath.Join(t.TempDir(), "detect.js")
+	if err := os.WriteFile(path, []byte(harness), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(node, path).Output()
+	if err != nil {
+		t.Fatalf("node failed: %v", err)
+	}
+	var got struct {
+		Passkey bool `json:"passkey"`
+		Pass    bool `json:"pass"`
+	}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("unexpected node output: %s", out)
+	}
+	return got.Passkey, got.Pass
+}
+
+// TestDetectTreatsWebAuthnRouteAsPasskey covers GitHub: the second-factor step
+// moves to /sessions/two-factor/webauthn with no passkey button in the DOM.
+func TestDetectTreatsWebAuthnRouteAsPasskey(t *testing.T) {
+	body := `
+globalThis.location = {href: 'https://github.com/sessions/two-factor/webauthn', pathname: '/sessions/two-factor/webauthn'};
+globalThis.document = {
+  querySelectorAll: () => [],
+  defaultView: {getComputedStyle: () => ({display: 'block', visibility: 'visible', opacity: '1'})},
+};
+`
+	passkey, pass := runDetectScript(t, body)
+	if pass {
+		t.Fatal("stub page must not look like a password form")
+	}
+	if !passkey {
+		t.Fatal("webauthn route was not treated as a passkey step")
+	}
+}
+
+func TestDetectLeavesPlainLoginPageAlone(t *testing.T) {
+	body := `
+globalThis.location = {href: 'https://example.test/login', pathname: '/login'};
+globalThis.document = {
+  querySelectorAll: () => [],
+  defaultView: {getComputedStyle: () => ({display: 'block', visibility: 'visible', opacity: '1'})},
+};
+`
+	passkey, _ := runDetectScript(t, body)
+	if passkey {
+		t.Fatal("plain login route was misread as a passkey step")
+	}
+}
