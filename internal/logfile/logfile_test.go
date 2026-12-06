@@ -1,6 +1,7 @@
 package logfile
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -102,8 +103,12 @@ func TestAppendLineKeepShiftsGenerations(t *testing.T) {
 	}
 }
 
-func TestAppendLineKeepOneDropsOlderGenerations(t *testing.T) {
+func TestAppendLineKeepOneDoesNotCreateAdditionalArchives(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "test.log")
+	// A generation from an earlier, larger keep count must be left in place.
+	if err := os.WriteFile(path+".2", []byte("older\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for _, line := range []string{"aaaa", "bbbb", "cccc"} {
 		if err := AppendLineKeep(path, []byte(line), 5, 1, 0o600); err != nil {
 			t.Fatal(err)
@@ -116,8 +121,64 @@ func TestAppendLineKeepOneDropsOlderGenerations(t *testing.T) {
 	if string(archive) != "bbbb\n" {
 		t.Fatalf("archive content %q", archive)
 	}
+	preserved, err := os.ReadFile(path + ".2")
+	if err != nil {
+		t.Fatalf("pre-existing .2 was removed: %v", err)
+	}
+	if string(preserved) != "older\n" {
+		t.Fatalf("pre-existing .2 changed to %q", preserved)
+	}
+	if _, err := os.Stat(path + ".3"); !os.IsNotExist(err) {
+		t.Fatalf("keep=1 created a third archive: %v", err)
+	}
+}
+
+func TestRotateKeepsActiveLogWhenShiftFailsAfterFirst(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "test.log")
+	for name, content := range map[string]string{
+		path:        "current\n",
+		path + ".1": "one\n",
+		path + ".2": "two\n",
+	} {
+		if err := os.WriteFile(name, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	calls := 0
+	rename := func(src, dst string) error {
+		calls++
+		if calls == 2 {
+			return errors.New("injected rename failure")
+		}
+		return os.Rename(src, dst)
+	}
+	if err := rotateWith(path, 5, 3, rename); err == nil {
+		t.Fatal("rotation should report the injected failure")
+	}
+	current, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(current) != "current\n" {
+		t.Fatalf("active log changed: %q", current)
+	}
+	one, err := os.ReadFile(path + ".1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(one) != "one\n" {
+		t.Fatalf(".1 changed: %q", one)
+	}
+	two, err := os.ReadFile(path + ".3")
+	if err != nil {
+		t.Fatalf("shifted generation lost: %v", err)
+	}
+	if string(two) != "two\n" {
+		t.Fatalf(".3 = %q, want the shifted .2", two)
+	}
 	if _, err := os.Stat(path + ".2"); !os.IsNotExist(err) {
-		t.Fatalf("keep=1 created a second archive: %v", err)
+		t.Fatalf(".2 should be free after the failed shift: %v", err)
 	}
 }
 
