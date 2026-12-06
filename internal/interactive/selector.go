@@ -66,8 +66,7 @@ func PickSecret(ctx context.Context, items []resolve.ListItem, promptTitle strin
 
 	fmt.Fprint(os.Stderr, HideCursor)
 
-	query := ""
-	cursor := 0
+	st := pickerState{}
 	maxDisplay := 8
 
 	renderLines := 0
@@ -81,29 +80,21 @@ func PickSecret(ctx context.Context, items []resolve.ListItem, promptTitle strin
 	}
 
 	for {
-		filtered := FilterItems(items, query)
-		if cursor >= len(filtered) {
+		filtered := FilterItems(items, st.Query)
+		if st.Cursor >= len(filtered) {
 			if len(filtered) > 0 {
-				cursor = len(filtered) - 1
+				st.Cursor = len(filtered) - 1
 			} else {
-				cursor = 0
+				st.Cursor = 0
 			}
 		}
-		if cursor < 0 {
-			cursor = 0
+		if st.Cursor < 0 {
+			st.Cursor = 0
 		}
 
 		clearRender()
 
-		// Calculate window for scrolling
-		start := 0
-		if cursor >= maxDisplay {
-			start = cursor - maxDisplay + 1
-		}
-		end := start + maxDisplay
-		if end > len(filtered) {
-			end = len(filtered)
-		}
+		start, end := managerWindow(st.Cursor, len(filtered), maxDisplay)
 
 		var lines []string
 
@@ -112,14 +103,14 @@ func PickSecret(ctx context.Context, items []resolve.ListItem, promptTitle strin
 			title = "시크릿 선택"
 		}
 		lines = append(lines, fmt.Sprintf("%s%s%s (총 %d개)", Bold, title, Reset, len(filtered)))
-		lines = append(lines, fmt.Sprintf("%s검색:%s %s%s%s", Cyan, Reset, Yellow, query, Reset))
+		lines = append(lines, fmt.Sprintf("%s검색:%s %s%s%s", Cyan, Reset, Yellow, st.Query, Reset))
 
 		if len(filtered) == 0 {
 			lines = append(lines, fmt.Sprintf("  %s일치하는 시크릿이 없습니다%s", Gray, Reset))
 		} else {
 			for i := start; i < end; i++ {
 				it := filtered[i]
-				isSelected := (i == cursor)
+				isSelected := (i == st.Cursor)
 				prefix := "  "
 				nameStyle := ""
 				resetStyle := ""
@@ -159,56 +150,21 @@ func PickSecret(ctx context.Context, items []resolve.ListItem, promptTitle strin
 			return nil, err
 		}
 
-		switch kp.Key {
-		case KeyCtrlC, KeyCtrlD, KeyEscape:
+		// Assign into the loop-carried state: a := here would shadow it and
+		// discard every transition before the next render.
+		var action pickerAction
+		st, action = handlePickerKey(st, kp, len(filtered), maxDisplay)
+		switch action {
+		case pickerCancel:
 			clearRender()
 			return nil, ErrCanceled
-		case KeyEnter:
+		case pickerSelect:
 			clearRender()
-			if len(filtered) > 0 && cursor < len(filtered) {
-				selected := filtered[cursor]
+			if len(filtered) > 0 && st.Cursor < len(filtered) {
+				selected := filtered[st.Cursor]
 				return &selected, nil
 			}
 			return nil, ErrCanceled
-		case KeyUp:
-			if cursor > 0 {
-				cursor--
-			}
-		case KeyDown:
-			if cursor < len(filtered)-1 {
-				cursor++
-			}
-		case KeyPageUp:
-			cursor -= maxDisplay
-			if cursor < 0 {
-				cursor = 0
-			}
-		case KeyPageDown:
-			cursor += maxDisplay
-			if cursor >= len(filtered) {
-				cursor = len(filtered) - 1
-			}
-		case KeyHome:
-			cursor = 0
-		case KeyEnd:
-			if len(filtered) > 0 {
-				cursor = len(filtered) - 1
-			}
-		case KeyBackspace, KeyDelete:
-			if len(query) > 0 {
-				query = query[:len(query)-1]
-			}
-		case KeyRune:
-			if query == "" && (kp.Rune == 'k' || kp.Rune == 'j') {
-				if kp.Rune == 'k' && cursor > 0 {
-					cursor--
-					continue
-				} else if kp.Rune == 'j' && cursor < len(filtered)-1 {
-					cursor++
-					continue
-				}
-			}
-			query += string(kp.Rune)
 		}
 	}
 }

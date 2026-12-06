@@ -56,9 +56,17 @@
   origin 테스트를 추가했다. interactive 12→34.9%, login 74.2→78.9%,
   site 0→86.5%. `PromptChoice`는 하나의 buffered reader를 재사용해 파이프
   다중 입력 유실도 고쳤다.
+- **#145** `fix(logfile)`: 회전 보장을 "활성 로그는 항상 보존, 아카이브
+  세트는 부분 진행 가능"으로 정정하고, 두 번째 rename 실패 주입 테스트와
+  `keep=1` 기존 `.2` 보존 테스트를 추가했다.
+- **#146** `test(interactive)`: `RunManager`·`PickSecret` 키 루프를
+  `managerState`/`pickerState` + 순수 `handleManagerKey`/`handlePickerKey`로
+  분리했다. 이동·페이지·필터 입력·단축키·상태 초기화/유지 순서를 테스트해
+  interactive 34.9→51.0%. TTY 입출력 셸 자체는 여전히 분리 대상이다.
 - **남음 (감사 P2)**: `config.Save`의 나머지 호출 경로 정리.
-- **남음 (감사 P3)**: `RunManager` 키 루프와 `wizard`/`selector`/
-  `PromptPassword` TTY 경로의 주입식 터미널 하네스.
+- **남음 (감사 P3)**: `wizard`의 이름→선택→값/메모 프롬프트를 하나의
+  주입식 세션으로 묶기(파이프 입력 경계), `RunManager`/`PickSecret` I/O 셸과
+  `PromptPassword` TTY 하네스.
 - **NOT VERIFIED**: 실제 provider(GitHub 등) 브라우저 로그인, Safari/iPhone,
   Credential Provider, macOS 실기기 수용은 이번 변경 범위가 아니다.
 
