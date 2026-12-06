@@ -5,8 +5,8 @@ import "testing"
 func TestApprovalKeyRoundTrip(t *testing.T) {
 	cases := []struct{ host, account, key string }{
 		{"github.com", "", "github.com"},
-		{"google.com", "alpachacao", "google.com#alpachacao"},
-		{"google.com", "alpachacao@gmail.com", "google.com#alpachacao@gmail.com"},
+		{"google.com", "alice", "google.com#alice"},
+		{"google.com", "alice@example.com", "google.com#alice@example.com"},
 	}
 	for _, c := range cases {
 		if got := ApprovalKey(c.host, c.account); got != c.key {
@@ -20,7 +20,7 @@ func TestApprovalKeyRoundTrip(t *testing.T) {
 }
 
 func TestValidAccount(t *testing.T) {
-	ok := []string{"a", "alpachacao", "alpachacao@gmail.com", "mocktimer24", "a.b_c-d+e"}
+	ok := []string{"a", "alice", "alice@example.com", "carol", "a.b_c-d+e"}
 	for _, label := range ok {
 		if err := ValidAccount(label); err != nil {
 			t.Fatalf("ValidAccount(%q) = %v", label, err)

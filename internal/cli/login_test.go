@@ -204,10 +204,10 @@ func TestLoginApproveAddsOTPPathWithoutForce(t *testing.T) {
 func TestLoginApproveTwoAccountsOnOneSite(t *testing.T) {
 	home := t.TempDir()
 	run := loginCLI(t, home)
-	if code, out := run("login", "approve", "google.com", "--credential", "google-a", "--account", "alpachacao", "--username", "alpachacao@gmail.com", "--yes"); code != 0 {
+	if code, out := run("login", "approve", "google.com", "--credential", "google-a", "--account", "alice", "--username", "alice@example.com", "--yes"); code != 0 {
 		t.Fatalf("approve a code = %d output = %s", code, out)
 	}
-	if code, out := run("login", "approve", "google.com", "--credential", "google-b", "--account", "camem2442", "--username", "camem2442@gmail.com", "--yes"); code != 0 {
+	if code, out := run("login", "approve", "google.com", "--credential", "google-b", "--account", "bob", "--username", "bob@example.com", "--yes"); code != 0 {
 		t.Fatalf("approve b code = %d output = %s", code, out)
 	}
 	if code, out := run("login", "approve", "google.com", "--credential", "google-default", "--yes"); code != 0 {
@@ -231,11 +231,11 @@ func TestLoginApproveTwoAccountsOnOneSite(t *testing.T) {
 	for _, s := range payload.Sites {
 		seen[s.Account] = s.Host
 	}
-	if len(payload.Sites) != 3 || seen["alpachacao"] != "google.com" || seen["camem2442"] != "google.com" || seen[""] != "google.com" {
+	if len(payload.Sites) != 3 || seen["alice"] != "google.com" || seen["bob"] != "google.com" || seen[""] != "google.com" {
 		t.Fatalf("sites = %+v", payload.Sites)
 	}
 
-	code, out = run("login", "--site", "google.com", "--account", "alpachacao", "--dry-run", "--json")
+	code, out = run("login", "--site", "google.com", "--account", "alice", "--dry-run", "--json")
 	if code != 0 {
 		t.Fatalf("dry-run account code = %d output = %s", code, out)
 	}
@@ -246,21 +246,21 @@ func TestLoginApproveTwoAccountsOnOneSite(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &plan); err != nil {
 		t.Fatalf("plan json: %v (%s)", err, out)
 	}
-	if plan.Status != "dry_run" || plan.Account != "alpachacao" {
+	if plan.Status != "dry_run" || plan.Account != "alice" {
 		t.Fatalf("plan = %+v", plan)
 	}
 
-	if code, out := run("login", "revoke", "google.com", "--account", "alpachacao"); code != 0 {
+	if code, out := run("login", "revoke", "google.com", "--account", "alice"); code != 0 {
 		t.Fatalf("revoke account code = %d output = %s", code, out)
 	}
 	cfg, _, err := config.Load(home)
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if _, ok := cfg.Login["google.com#alpachacao"]; ok {
+	if _, ok := cfg.Login["google.com#alice"]; ok {
 		t.Fatal("revoked account still present")
 	}
-	if _, ok := cfg.Login["google.com#camem2442"]; !ok {
+	if _, ok := cfg.Login["google.com#bob"]; !ok {
 		t.Fatal("revoke removed another account")
 	}
 	if _, ok := cfg.Login["google.com"]; !ok {
