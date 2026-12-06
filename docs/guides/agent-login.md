@@ -109,6 +109,10 @@ kc login status --site github.com --cdp http://127.0.0.1:9222 --json
 이 명령은 **자격증명을 읽지 않고** 페이지에 입력·클릭·전송을 하지 않는다.
 `filled` 뒤 확인, 로그인 전 상태 점검에 쓴다.
 
+콜드 로그인 페이지에서 페이지 평가가 한 번 실패하거나 필드가 곧 교체되는
+경우(React hydration)는 내부에서 짧게 재시도한다. 그래도 실패하면
+`failed` + `detect_failed`/`username_failed`로 보고한다.
+
 ## 4. 확인과 문제 해결
 
 ```bash

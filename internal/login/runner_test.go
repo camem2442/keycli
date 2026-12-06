@@ -29,6 +29,8 @@ type fakePage struct {
 	detects     []map[string]any
 	clicks      int
 	clickFail   bool
+	detectFails int
+	focusMisses int
 }
 
 func (f *fakePage) handler(t *testing.T) http.HandlerFunc {
@@ -90,9 +92,27 @@ func (f *fakePage) handler(t *testing.T) http.HandlerFunc {
 					f.submits++
 					value = !f.noSubmit
 					f.mu.Unlock()
+				case strings.Contains(p.Expression, "KC_LOGIN_FOCUS"):
+					f.mu.Lock()
+					miss := f.focusMisses > 0
+					if miss {
+						f.focusMisses--
+					}
+					f.mu.Unlock()
+					value = !miss
 				case strings.Contains(p.Expression, "KC_LOGIN_DETECT"):
 					f.mu.Lock()
 					f.detectCalls++
+					if f.detectFails > 0 {
+						f.detectFails--
+						f.mu.Unlock()
+						reply["result"] = map[string]any{"exceptionDetails": map[string]any{"text": "context destroyed"}}
+						out, _ := json.Marshal(reply)
+						if err := conn.Write(r.Context(), websocket.MessageText, out); err != nil {
+							return
+						}
+						continue
+					}
 					n := f.detectCalls
 					seq := f.detects
 					f.mu.Unlock()
@@ -787,5 +807,67 @@ func TestRunNeverClicksOTPPathOnLoginForm(t *testing.T) {
 	page.mu.Unlock()
 	if clicks != 0 {
 		t.Fatalf("clicks = %d, want 0 on a login form", clicks)
+	}
+}
+
+func TestRunRetriesTransientDetectFailure(t *testing.T) {
+	page := &fakePage{
+		detects: []map[string]any{
+			fields(true, true, false, false, false),
+			fields(true, true, false, false, false),
+			fields(true, true, false, false, false),
+			fields(false, false, false, false, false),
+		},
+		outcome:     map[string]any{"error": false, "session": true},
+		afterOrigin: "https://github.com/",
+		detectFails: 2,
+	}
+	url := startFakePage(t, page)
+	res, err := Run(context.Background(), Options{
+		Site:     Site{Host: "github.com", Credential: "demo"},
+		CDPURL:   url,
+		Username: "demo",
+		Password: []byte("synthetic-password"),
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.Status == StatusFailed {
+		t.Fatalf("transient detect failure was not retried: %q", res.Reason)
+	}
+	page.mu.Lock()
+	typed := strings.Join(page.typed, "|")
+	page.mu.Unlock()
+	if !strings.Contains(typed, "synthetic-password") {
+		t.Fatalf("typed = %q, want the password", typed)
+	}
+}
+
+func TestRunWaitsForLateFocusableField(t *testing.T) {
+	page := &fakePage{
+		first:       fields(true, true, false, false, false),
+		afterSubmit: fields(false, false, false, false, false),
+		outcome:     map[string]any{"error": false, "session": true},
+		afterOrigin: "https://github.com/",
+		focusMisses: 3,
+	}
+	url := startFakePage(t, page)
+	res, err := Run(context.Background(), Options{
+		Site:     Site{Host: "github.com", Credential: "demo"},
+		CDPURL:   url,
+		Username: "demo",
+		Password: []byte("synthetic-password"),
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.Status == StatusFailed {
+		t.Fatalf("late field was not awaited: %q", res.Reason)
+	}
+	page.mu.Lock()
+	typed := strings.Join(page.typed, "|")
+	page.mu.Unlock()
+	if !strings.Contains(typed, "demo") || !strings.Contains(typed, "synthetic-password") {
+		t.Fatalf("typed = %q", typed)
 	}
 }
