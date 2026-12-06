@@ -486,15 +486,28 @@ func verifyOrigin(opt Options, origin string) error {
 }
 
 func detect(ctx context.Context, c *cdp) (pageFields, error) {
-	raw, err := callRaw(ctx, c, exprDetect)
-	if err != nil {
-		return pageFields{}, err
+	// A page that is still navigating destroys its execution context, and the
+	// evaluation fails once even though the next call succeeds. Retry a few
+	// times so a cold login page is not reported as a detection failure.
+	var last error
+	for attempt := 0; attempt < 3; attempt++ {
+		if attempt > 0 {
+			if err := sleep(ctx, 250*time.Millisecond); err != nil {
+				return pageFields{}, err
+			}
+		}
+		raw, err := callRaw(ctx, c, exprDetect)
+		if err != nil {
+			last = err
+			continue
+		}
+		var f pageFields
+		if err := json.Unmarshal(raw, &f); err != nil {
+			return pageFields{}, fmt.Errorf("page fields were not understood")
+		}
+		return f, nil
 	}
-	var f pageFields
-	if err := json.Unmarshal(raw, &f); err != nil {
-		return pageFields{}, fmt.Errorf("page fields were not understood")
-	}
-	return f, nil
+	return pageFields{}, last
 }
 
 func observePage(ctx context.Context, c *cdp) (pageOutcome, error) {
@@ -522,12 +535,23 @@ func typeInto(ctx context.Context, c *cdp, field, value string) error {
 	default:
 		return fmt.Errorf("unknown field")
 	}
-	ok, err := callBool(ctx, c, focus)
-	if err != nil {
-		return err
-	}
-	if !ok {
-		return fmt.Errorf("field is not available")
+	// Hydration can replace the field just after detection, so wait briefly
+	// for it to be focusable instead of failing the whole run.
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		ok, err := callBool(ctx, c, focus)
+		if err != nil {
+			return err
+		}
+		if ok {
+			break
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("field is not available")
+		}
+		if err := sleep(ctx, 150*time.Millisecond); err != nil {
+			return err
+		}
 	}
 	if err := callInput(ctx, c, value); err != nil {
 		return err
