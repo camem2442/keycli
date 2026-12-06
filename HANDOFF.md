@@ -50,8 +50,15 @@
   전체 범위가 통과했다.
 - **#143** `feat(logs)`: 로그 보존을 `.1`·`.2` 2세대로 확장하고
   `AppendLineKeep`으로 보존 개수를 지정할 수 있게 했다.
+- **#144** `test(coverage)`: `interactive` 프롬프트를 reader/writer 주입형으로
+  바꿔 파싱을 테스트하고, 뷰포트·렌더·복사·목록 로직을 분리해 커버했다.
+  `login` 2단계(cross-origin/timeout/otp 실패)·결과·origin 규칙과 `site`
+  origin 테스트를 추가했다. interactive 12→34.9%, login 74.2→78.9%,
+  site 0→86.5%. `PromptChoice`는 하나의 buffered reader를 재사용해 파이프
+  다중 입력 유실도 고쳤다.
 - **남음 (감사 P2)**: `config.Save`의 나머지 호출 경로 정리.
-- **남음 (감사 P3)**: `interactive`·`login` 스크립트의 장기 커버리지.
+- **남음 (감사 P3)**: `RunManager` 키 루프와 `wizard`/`selector`/
+  `PromptPassword` TTY 경로의 주입식 터미널 하네스.
 - **NOT VERIFIED**: 실제 provider(GitHub 등) 브라우저 로그인, Safari/iPhone,
   Credential Provider, macOS 실기기 수용은 이번 변경 범위가 아니다.
 
