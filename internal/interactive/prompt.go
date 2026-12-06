@@ -16,12 +16,50 @@ func PromptLine(label string, defaultVal string) (string, error) {
 }
 
 func promptLine(in io.Reader, out io.Writer, label string, defaultVal string) (string, error) {
-	return readLine(bufio.NewReader(in), out, label, defaultVal)
+	return newPromptSession(in, out).Line(label, defaultVal)
+}
+
+// promptSession keeps one buffered reader for a sequence of prompts. Creating
+// a reader per prompt lets it read ahead and drop the lines a piped caller
+// already supplied for the next answer.
+type promptSession struct {
+	reader *bufio.Reader
+	out    io.Writer
+	eof    bool
+}
+
+func newPromptSession(in io.Reader, out io.Writer) *promptSession {
+	return &promptSession{reader: bufio.NewReader(in), out: out}
+}
+
+func (s *promptSession) Line(label, defaultVal string) (string, error) {
+	line, atEOF, err := readLineStatus(s.reader, s.out, label, defaultVal)
+	s.eof = atEOF
+	return line, err
+}
+
+// AtEOF reports whether the last Line hit end-of-input with no data. A
+// required prompt uses it to stop instead of retrying an empty answer forever.
+func (s *promptSession) AtEOF() bool { return s.eof }
+
+func (s *promptSession) Confirm(question string, defaultYes bool) (bool, error) {
+	return readConfirm(s.reader, s.out, question, defaultYes)
+}
+
+func (s *promptSession) Choice(title string, options []string, defaultIdx int) (int, error) {
+	return readChoice(s.reader, s.out, title, options, defaultIdx)
 }
 
 // readLine reads one line from an existing buffered reader. PromptChoice reuses
 // one reader so a piped multi-line answer is not lost to read-ahead buffering.
 func readLine(reader *bufio.Reader, out io.Writer, label string, defaultVal string) (string, error) {
+	line, _, err := readLineStatus(reader, out, label, defaultVal)
+	return line, err
+}
+
+// readLineStatus is readLine plus whether the input ended before any answer.
+// EOF with a partial line counts as data, not as end-of-input.
+func readLineStatus(reader *bufio.Reader, out io.Writer, label string, defaultVal string) (string, bool, error) {
 	promptText := label
 	if defaultVal != "" {
 		promptText += fmt.Sprintf(" %s[%s]%s", Gray, defaultVal, Reset)
@@ -31,13 +69,14 @@ func readLine(reader *bufio.Reader, out io.Writer, label string, defaultVal stri
 	fmt.Fprint(out, promptText)
 	line, err := reader.ReadString('\n')
 	if err != nil && err != io.EOF {
-		return "", err
+		return "", false, err
 	}
 	res := strings.TrimSpace(line)
+	atEOF := err == io.EOF && res == ""
 	if res == "" && defaultVal != "" {
-		return defaultVal, nil
+		return defaultVal, atEOF, nil
 	}
-	return res, nil
+	return res, atEOF, nil
 }
 
 // PromptPassword prompts for a hidden secret string.
@@ -57,12 +96,15 @@ func PromptConfirm(question string, defaultYes bool) (bool, error) {
 }
 
 func promptConfirm(in io.Reader, out io.Writer, question string, defaultYes bool) (bool, error) {
+	return newPromptSession(in, out).Confirm(question, defaultYes)
+}
+
+func readConfirm(reader *bufio.Reader, out io.Writer, question string, defaultYes bool) (bool, error) {
 	hint := "y/N"
 	if defaultYes {
 		hint = "Y/n"
 	}
 	fmt.Fprintf(out, "%s [%s]: ", question, hint)
-	reader := bufio.NewReader(in)
 	line, err := reader.ReadString('\n')
 	if err != nil && err != io.EOF {
 		return false, err
@@ -83,6 +125,10 @@ func PromptChoice(title string, options []string, defaultIdx int) (int, error) {
 }
 
 func promptChoice(in io.Reader, out io.Writer, title string, options []string, defaultIdx int) (int, error) {
+	return newPromptSession(in, out).Choice(title, options, defaultIdx)
+}
+
+func readChoice(reader *bufio.Reader, out io.Writer, title string, options []string, defaultIdx int) (int, error) {
 	fmt.Fprintf(out, "%s%s%s\n", Bold, title, Reset)
 	for i, opt := range options {
 		prefix := " "
@@ -92,7 +138,6 @@ func promptChoice(in io.Reader, out io.Writer, title string, options []string, d
 		fmt.Fprintf(out, " %s%s%d)%s %s\n", prefix, Cyan, i+1, Reset, opt)
 	}
 	defaultPrompt := fmt.Sprintf("%d", defaultIdx+1)
-	reader := bufio.NewReader(in)
 	for {
 		ans, err := readLine(reader, out, "선택 (번호)", defaultPrompt)
 		if err != nil {

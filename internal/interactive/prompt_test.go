@@ -1,6 +1,7 @@
 package interactive
 
 import (
+	"bufio"
 	"bytes"
 	"errors"
 	"io"
@@ -119,5 +120,31 @@ func TestPromptChoiceEOF(t *testing.T) {
 	// EOF before a valid choice returns the wrapped read result, not a panic.
 	if _, err := promptChoice(strings.NewReader(""), io.Discard, "pick", []string{"one"}, 0); err != nil {
 		t.Fatalf("empty input should use the default index, got %v", err)
+	}
+}
+
+func TestReadLineStatusDistinguishesEOFFromBlank(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		input     string
+		def       string
+		want      string
+		wantAtEOF bool
+	}{
+		{"empty line is an answer", "\n", "", "", false},
+		{"whitespace line retries", "   \n", "", "", false},
+		{"bare EOF", "", "", "", true},
+		{"partial final line is data", "demo", "", "demo", false},
+		{"default line is an answer", "\n", "fallback", "fallback", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, atEOF, err := readLineStatus(bufio.NewReader(strings.NewReader(tc.input)), io.Discard, "label", tc.def)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != tc.want || atEOF != tc.wantAtEOF {
+				t.Fatalf("got %q/%v, want %q/%v", got, atEOF, tc.want, tc.wantAtEOF)
+			}
+		})
 	}
 }

@@ -63,10 +63,15 @@
   `managerState`/`pickerState` + 순수 `handleManagerKey`/`handlePickerKey`로
   분리했다. 이동·페이지·필터 입력·단축키·상태 초기화/유지 순서를 테스트해
   interactive 34.9→51.0%. TTY 입출력 셸 자체는 여전히 분리 대상이다.
+- **#147** `refactor(interactive)`: 마법사의 이름→선택→값/메모→만료일
+  프롬프트가 하나의 `promptSession`(단일 buffered reader)을 쓰도록 묶어
+  파이프 다중 입력 유실 경계를 없앴다. 클립보드·비밀번호 입력을 주입식으로
+  바꿔 `runSetWizard`를 파이프로 테스트했다. 닫힌 입력(EOF)에서 필수
+  이름 프롬프트가 무한 재시도하던 경계를 `ErrCanceled`로 멈추고, `kc set`은
+  취소를 정상 종료로 처리한다. interactive 51.0→63.5%.
 - **남음 (감사 P2)**: `config.Save`의 나머지 호출 경로 정리.
-- **남음 (감사 P3)**: `wizard`의 이름→선택→값/메모 프롬프트를 하나의
-  주입식 세션으로 묶기(파이프 입력 경계), `RunManager`/`PickSecret` I/O 셸과
-  `PromptPassword` TTY 하네스.
+- **남음 (감사 P3)**: `RunManager`/`PickSecret` I/O 셸과 `PromptPassword`
+  TTY 하네스. 마법사 프롬프트 세션은 #147에서 커버했다.
 - **NOT VERIFIED**: 실제 provider(GitHub 등) 브라우저 로그인, Safari/iPhone,
   Credential Provider, macOS 실기기 수용은 이번 변경 범위가 아니다.
 
