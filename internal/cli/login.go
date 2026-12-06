@@ -73,6 +73,7 @@ func newLoginCmd(a *app.App) *cobra.Command {
 				OTP:        site.OTP,
 				Origin:     site.Origin,
 				Username:   site.Username,
+				OTPPath:    site.OTPPath,
 			}
 			if otpName != "" {
 				entry.OTP = otpName
@@ -196,6 +197,7 @@ func newLoginCmd(a *app.App) *cobra.Command {
 
 func newLoginApproveCmd(a *app.App) *cobra.Command {
 	var credential, otp, origin, username string
+	var otpPath []string
 	var noAuto, yes, allowHTTP, force bool
 	cmd := &cobra.Command{
 		Use:   "approve HOST",
@@ -209,14 +211,20 @@ func newLoginApproveCmd(a *app.App) *cobra.Command {
 			if strings.TrimSpace(credential) == "" {
 				return fmt.Errorf("--credential is required: %w", kcerrors.ErrUsage)
 			}
+			if len(otpPath) > 5 {
+				return fmt.Errorf("--otp-path accepts at most 5 steps: %w", kcerrors.ErrUsage)
+			}
+			for i := range otpPath {
+				otpPath[i] = strings.TrimSpace(otpPath[i])
+				if otpPath[i] == "" || len(otpPath[i]) > 80 {
+					return fmt.Errorf("--otp-path step %d must be 1-80 characters: %w", i+1, kcerrors.ErrUsage)
+				}
+			}
 			if err := a.UpdateConfig(func(c *config.Config) error {
 				if c.Login == nil {
 					c.Login = map[string]config.LoginSite{}
 				}
 				existing, exists := c.Login[host]
-				if exists && !force {
-					return fmt.Errorf("%s is already approved; pass --force to change the approved origin or credential: %w", host, kcerrors.ErrUsage)
-				}
 				useOrigin := origin
 				if !cmd.Flags().Changed("origin") && exists && existing.Origin != "" {
 					useOrigin = existing.Origin
@@ -226,6 +234,12 @@ func newLoginApproveCmd(a *app.App) *cobra.Command {
 				}
 				if err := login.MatchOrigin(host, useOrigin, allowHTTP); err != nil {
 					return fmt.Errorf("origin %q does not belong to %s: %w", useOrigin, host, kcerrors.ErrUsage)
+				}
+				wantCredential := strings.TrimSpace(credential)
+				// Re-approving the same credential and origin only adds optional
+				// settings such as otp_path, so it must not require --force.
+				if exists && !force && (existing.Credential != wantCredential || existing.Origin != useOrigin) {
+					return fmt.Errorf("%s is already approved with a different credential or origin; pass --force to change it: %w", host, kcerrors.ErrUsage)
 				}
 				if !yes && !interactive.IsTerminal(os.Stdin) {
 					return fmt.Errorf("approval must be run by the user in a terminal (or pass --yes explicitly): %w", kcerrors.ErrUsage)
@@ -238,12 +252,13 @@ func newLoginApproveCmd(a *app.App) *cobra.Command {
 					auto = !noAuto
 				}
 				entry := config.LoginSite{
-					Credential: strings.TrimSpace(credential),
+					Credential: wantCredential,
 					OTP:        strings.TrimSpace(otp),
 					Origin:     useOrigin,
 					Username:   strings.TrimSpace(username),
 					ApprovedAt: time.Now().UTC().Format(time.RFC3339),
 					Auto:       &auto,
+					OTPPath:    otpPath,
 				}
 				if exists {
 					// Flags that were not passed keep the existing approval instead
@@ -253,6 +268,9 @@ func newLoginApproveCmd(a *app.App) *cobra.Command {
 					}
 					if !cmd.Flags().Changed("username") {
 						entry.Username = existing.Username
+					}
+					if !cmd.Flags().Changed("otp-path") {
+						entry.OTPPath = existing.OTPPath
 					}
 				}
 				c.Login[host] = entry
@@ -277,6 +295,7 @@ func newLoginApproveCmd(a *app.App) *cobra.Command {
 	cmd.Flags().StringVar(&otp, "otp", "", "Stored one-time-code entry (default NAME.otp)")
 	cmd.Flags().StringVar(&origin, "origin", "", "Approved origin (default https://HOST)")
 	cmd.Flags().StringVar(&username, "username", "", "Username to fill (default from login metadata)")
+	cmd.Flags().StringArrayVar(&otpPath, "otp-path", nil, "Visible control text to click, in order, to reveal the code field")
 	cmd.Flags().BoolVar(&noAuto, "no-auto", false, "Ask for a human approval on every fill")
 	cmd.Flags().BoolVar(&yes, "yes", false, "Approve without a terminal prompt (for the user's scripts)")
 	cmd.Flags().BoolVar(&force, "force", false, "Change an existing approval (including its origin)")
@@ -330,13 +349,14 @@ func newLoginSitesCmd(a *app.App) *cobra.Command {
 			sort.Strings(hosts)
 			if asJSON {
 				type siteJSON struct {
-					Host       string `json:"host"`
-					Credential string `json:"credential"`
-					Origin     string `json:"origin,omitempty"`
-					OTP        bool   `json:"otp"`
-					Username   bool   `json:"username"`
-					Auto       bool   `json:"auto"`
-					ApprovedAt string `json:"approved_at,omitempty"`
+					Host       string   `json:"host"`
+					Credential string   `json:"credential"`
+					Origin     string   `json:"origin,omitempty"`
+					OTP        bool     `json:"otp"`
+					Username   bool     `json:"username"`
+					Auto       bool     `json:"auto"`
+					ApprovedAt string   `json:"approved_at,omitempty"`
+					OTPPath    []string `json:"otp_path,omitempty"`
 				}
 				payload := struct {
 					V     int        `json:"v"`
@@ -352,6 +372,7 @@ func newLoginSitesCmd(a *app.App) *cobra.Command {
 						Username:   s.Username != "",
 						Auto:       s.AutoEnabled(),
 						ApprovedAt: s.ApprovedAt,
+						OTPPath:    s.OTPPath,
 					})
 				}
 				enc := json.NewEncoder(cmd.OutOrStdout())

@@ -1,5 +1,7 @@
 package login
 
+import "encoding/json"
+
 // Page scripts used by the CDP fill. Each expression is a self-contained IIFE
 // and returns only booleans, status flags or the URL string, never page text or
 // field values. The leading markers let tests recognise the call without
@@ -53,6 +55,59 @@ const jsFrames = `
     return cross;
   };
 `
+
+// hasLabelExpr builds a script that reports whether a visible control with the
+// exact text is on the page. It is used to wait for a menu to render before
+// clicking, without ever reading page text.
+func hasLabelExpr(label string) string {
+	quoted, _ := json.Marshal(label)
+	return `/*KC_LOGIN_HAS*/ (() => {
+` + jsFrames + `
+  const want = ` + string(quoted) + `.trim().toLowerCase();
+  if (!want) return false;
+  for (let i = 0; i < DOCS.length; i++) {
+    let nodes = [];
+    try {
+      nodes = Array.prototype.slice.call(DOCS[i].querySelectorAll('a,button,summary,[role="button"],[role="menuitem"],input[type="submit"],input[type="button"]'));
+    } catch (e) { nodes = []; }
+    for (let j = 0; j < nodes.length; j++) {
+      const el = nodes[j];
+      if (!isVisible(el)) continue;
+      let text = '';
+      try { text = (el.innerText || el.textContent || '').trim().toLowerCase(); } catch (e) { text = ''; }
+      if (text === want) return true;
+    }
+  }
+  return false;
+})()`
+}
+
+// clickLabelExpr builds a script that clicks the visible control whose exact
+// text matches label. It only runs on the page the broker already verified, and
+// it returns a boolean: no text or URL leaves the browser.
+func clickLabelExpr(label string) string {
+	quoted, _ := json.Marshal(label)
+	return `/*KC_LOGIN_CLICK*/ (() => {
+` + jsFrames + `
+  const want = ` + string(quoted) + `.trim().toLowerCase();
+  if (!want) return false;
+  for (let i = 0; i < DOCS.length; i++) {
+    let nodes = [];
+    try {
+      nodes = Array.prototype.slice.call(DOCS[i].querySelectorAll('a,button,summary,[role="button"],[role="menuitem"],input[type="submit"],input[type="button"]'));
+    } catch (e) { nodes = []; }
+    for (let j = 0; j < nodes.length; j++) {
+      const el = nodes[j];
+      if (!isVisible(el)) continue;
+      let text = '';
+      try { text = (el.innerText || el.textContent || '').trim().toLowerCase(); } catch (e) { text = ''; }
+      if (text !== want) continue;
+      try { el.click(); return true; } catch (e) { return false; }
+    }
+  }
+  return false;
+})()`
+}
 
 const (
 	exprLocation = `/*KC_LOGIN_LOCATION*/ (() => location.href)()`

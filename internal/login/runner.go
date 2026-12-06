@@ -103,6 +103,25 @@ func Run(ctx context.Context, opt Options) (Result, error) {
 		res.Status, res.Reason = StatusNeedsUser, ReasonCaptcha
 		return res, nil
 	}
+	// A second-factor page can be the entry point when the password step ran
+	// earlier. Only a page with no password or username field is treated that
+	// way, so the approved click path can never run on a login form.
+	if !fields.Pass && !fields.User && fields.Passkey && len(opt.Site.OTPPath) > 0 {
+		if err := clickOTPPath(ctx, client, opt.Site.OTPPath); err != nil {
+			res.Status, res.Reason = StatusNeedsUser, ReasonOTPPathMissing
+			return res, nil
+		}
+		opt.Step("otp_path")
+		if fields, err = detect(ctx, client); err != nil {
+			res.Status, res.Reason = StatusFailed, "detect_failed"
+			return res, err
+		}
+		fields = waitForFields(ctx, client, fields, opt.FieldWait)
+		if fields.Captcha {
+			res.Status, res.Reason = StatusNeedsUser, ReasonCaptcha
+			return res, nil
+		}
+	}
 	if !fields.Pass && fields.OTP {
 		// A second-factor step can be its own run: the password was submitted
 		// earlier and the page now asks only for a code. This path never reads
@@ -190,6 +209,43 @@ func Run(ctx context.Context, opt Options) (Result, error) {
 	return waitOutcome(ctx, client, opt, res, origin, enteredOTP), nil
 }
 
+// clickOTPPath clicks each configured control in order. Every label must match
+// the exact visible text of one control on the approved page; a missing label
+// stops the sequence instead of guessing.
+func clickOTPPath(ctx context.Context, c *cdp, labels []string) error {
+	for _, label := range labels {
+		// A menu opened by the previous click renders a moment later, so wait
+		// for the exact control instead of clicking a fixed delay after it.
+		deadline := time.Now().Add(2 * time.Second)
+		for {
+			ok, err := callBool(ctx, c, hasLabelExpr(label))
+			if err != nil {
+				return fmt.Errorf("method picker step failed")
+			}
+			if ok {
+				break
+			}
+			if time.Now().After(deadline) {
+				return fmt.Errorf("method picker step %q was not found", label)
+			}
+			if err := sleep(ctx, 200*time.Millisecond); err != nil {
+				return err
+			}
+		}
+		ok, err := callBool(ctx, c, clickLabelExpr(label))
+		if err != nil {
+			return fmt.Errorf("method picker step failed")
+		}
+		if !ok {
+			return fmt.Errorf("method picker step %q was not found", label)
+		}
+		if err := sleep(ctx, 200*time.Millisecond); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // runOTPOnly fills a page that asks only for a one-time code, such as a
 // second-factor step reached in an earlier run. It never reads the password.
 func runOTPOnly(ctx context.Context, c *cdp, opt Options, res Result) (Result, error) {
@@ -221,6 +277,7 @@ func runOTPOnly(ctx context.Context, c *cdp, opt Options, res Result) (Result, e
 // once. done means the attempt already has its final result.
 func secondStepOTP(ctx context.Context, c *cdp, opt Options, res Result) (Result, bool, bool) {
 	deadline := time.Now().Add(opt.OTPWait)
+	pathTried := false
 	for {
 		fields, err := detect(ctx, c)
 		if err == nil {
@@ -229,6 +286,17 @@ func secondStepOTP(ctx context.Context, c *cdp, opt Options, res Result) (Result
 				return res, true, false
 			}
 			if fields.Passkey && !fields.Pass {
+				// Some sites default the second factor to a passkey and hide the
+				// code field behind a method picker. The user-approved path is a
+				// bounded click sequence; without it this is a human handoff.
+				if len(opt.Site.OTPPath) > 0 && !pathTried {
+					pathTried = true
+					if err := clickOTPPath(ctx, c, opt.Site.OTPPath); err != nil {
+						res.Status, res.Reason = StatusNeedsUser, ReasonOTPPathMissing
+						return res, true, false
+					}
+					continue
+				}
 				res.Status, res.Reason = StatusNeedsUser, ReasonPasskey
 				return res, true, false
 			}

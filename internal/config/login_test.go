@@ -21,6 +21,7 @@ func TestLoginSiteRoundTrip(t *testing.T) {
 				Username:   "octocat",
 				ApprovedAt: "2026-12-05T00:00:00Z",
 				Auto:       &yes,
+				OTPPath:    []string{"More options", "Authenticator app"},
 			},
 			"example.com": {
 				Credential: "demo",
@@ -42,6 +43,9 @@ func TestLoginSiteRoundTrip(t *testing.T) {
 	gh := got.Login["github.com"]
 	if gh.Credential != "gh-login" || gh.OTP != "gh-login.otp" || !gh.AutoEnabled() {
 		t.Fatalf("github entry = %+v", gh)
+	}
+	if len(gh.OTPPath) != 2 || gh.OTPPath[0] != "More options" || gh.OTPPath[1] != "Authenticator app" {
+		t.Fatalf("github otp_path = %v", gh.OTPPath)
 	}
 	ex := got.Login["example.com"]
 	if ex.AutoEnabled() {

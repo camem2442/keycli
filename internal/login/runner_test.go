@@ -27,6 +27,8 @@ type fakePage struct {
 	first       map[string]any
 	afterSubmit map[string]any
 	detects     []map[string]any
+	clicks      int
+	clickFail   bool
 }
 
 func (f *fakePage) handler(t *testing.T) http.HandlerFunc {
@@ -77,6 +79,11 @@ func (f *fakePage) handler(t *testing.T) http.HandlerFunc {
 				case strings.Contains(p.Expression, "KC_LOGIN_OUTCOME"):
 					f.mu.Lock()
 					value = f.outcome
+					f.mu.Unlock()
+				case strings.Contains(p.Expression, "KC_LOGIN_CLICK"):
+					f.mu.Lock()
+					f.clicks++
+					value = !f.clickFail
 					f.mu.Unlock()
 				case strings.Contains(p.Expression, "KC_LOGIN_SUBMIT"):
 					f.mu.Lock()
@@ -645,5 +652,140 @@ func TestRunOTPOnlyWithoutSeedHandsOff(t *testing.T) {
 	page.mu.Unlock()
 	if len(typed) != 0 {
 		t.Fatalf("typed = %v, want nothing", typed)
+	}
+}
+
+func TestRunFollowsConfiguredOTPPath(t *testing.T) {
+	page := &fakePage{
+		detects: []map[string]any{
+			fields(true, true, false, false, false),
+			fields(false, false, false, false, true),
+			fields(false, false, true, false, false),
+			fields(false, false, false, false, false),
+		},
+		outcome:     map[string]any{"error": false, "session": true},
+		afterOrigin: "https://github.com/",
+	}
+	url := startFakePage(t, page)
+	res, err := Run(context.Background(), Options{
+		Site: Site{
+			Host:       "github.com",
+			Credential: "demo",
+			OTPPath:    []string{"More options", "Authenticator app"},
+		},
+		CDPURL:     url,
+		Username:   "demo",
+		Password:   []byte("synthetic-password"),
+		OTP:        func(context.Context) (string, bool, error) { return "123456", true, nil },
+		WaitForOTP: true,
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.Status != StatusOK {
+		t.Fatalf("status = %q reason = %q", res.Status, res.Reason)
+	}
+	page.mu.Lock()
+	clicks := page.clicks
+	typed := strings.Join(page.typed, "|")
+	page.mu.Unlock()
+	if clicks != 2 {
+		t.Fatalf("clicks = %d, want 2", clicks)
+	}
+	if !strings.Contains(typed, "123456") {
+		t.Fatalf("typed = %q, want the code", typed)
+	}
+}
+
+func TestRunReportsMissingOTPPathStep(t *testing.T) {
+	page := &fakePage{
+		detects:   []map[string]any{fields(true, true, false, false, false), fields(false, false, false, false, true)},
+		clickFail: true,
+	}
+	url := startFakePage(t, page)
+	res, err := Run(context.Background(), Options{
+		Site: Site{
+			Host:       "github.com",
+			Credential: "demo",
+			OTPPath:    []string{"More options", "Authenticator app"},
+		},
+		CDPURL:     url,
+		Username:   "demo",
+		Password:   []byte("synthetic-password"),
+		OTP:        func(context.Context) (string, bool, error) { return "123456", true, nil },
+		WaitForOTP: true,
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.Status != StatusNeedsUser || res.Reason != ReasonOTPPathMissing {
+		t.Fatalf("status = %q reason = %q", res.Status, res.Reason)
+	}
+}
+
+func TestRunRevealsOTPFromPasskeyOnlyPage(t *testing.T) {
+	page := &fakePage{
+		detects: []map[string]any{
+			fields(false, false, false, false, true),
+			fields(false, false, true, false, false),
+		},
+		outcome:     map[string]any{"error": false, "session": true},
+		afterOrigin: "https://github.com/",
+	}
+	url := startFakePage(t, page)
+	res, err := Run(context.Background(), Options{
+		Site: Site{
+			Host:       "github.com",
+			Credential: "demo",
+			OTPPath:    []string{"More options", "Authenticator app"},
+		},
+		CDPURL:   url,
+		Password: []byte("synthetic-password"),
+		OTP:      func(context.Context) (string, bool, error) { return "123456", true, nil },
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.Status != StatusOK {
+		t.Fatalf("status = %q reason = %q", res.Status, res.Reason)
+	}
+	page.mu.Lock()
+	clicks := page.clicks
+	typed := strings.Join(page.typed, "|")
+	page.mu.Unlock()
+	if clicks != 2 {
+		t.Fatalf("clicks = %d, want 2", clicks)
+	}
+	if typed != "123456" {
+		t.Fatalf("typed = %q, want only the code", typed)
+	}
+}
+
+func TestRunNeverClicksOTPPathOnLoginForm(t *testing.T) {
+	page := &fakePage{
+		detects: []map[string]any{fields(true, true, false, false, true)},
+	}
+	url := startFakePage(t, page)
+	res, err := Run(context.Background(), Options{
+		Site: Site{
+			Host:       "github.com",
+			Credential: "demo",
+			OTPPath:    []string{"More options", "Authenticator app"},
+		},
+		CDPURL:   url,
+		Username: "demo",
+		Password: []byte("synthetic-password"),
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.Status != StatusOK && res.Status != StatusFilled {
+		t.Fatalf("status = %q reason = %q", res.Status, res.Reason)
+	}
+	page.mu.Lock()
+	clicks := page.clicks
+	page.mu.Unlock()
+	if clicks != 0 {
+		t.Fatalf("clicks = %d, want 0 on a login form", clicks)
 	}
 }
