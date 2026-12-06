@@ -1,5 +1,42 @@
 # HANDOFF — keycli (`kc`)
 
+## 2026-12-06 — 열린 PR 재감사 (로드맵 G1)
+
+`main` `8d0edf5` 기준으로 열린 PR 20건을 다시 조회해 각 PR의 변경 blob을
+현재 `main`과 비교했다. 전부 Draft였고 Ready는 없었다.
+
+- **정확 대체 확인 후 close**: **#71** Draft 큐 방지는 현재 `test.yml`이 Draft
+  이벤트에 job을 배정하지 않는 범위(`isolated-source`의 `workflow_dispatch`/main
+  조건)에서는 대체된다. 다만 `cancel-in-progress: false`는 실행 중인 이전
+  revision을 취소하지 않으므로 "정확 대체"는 **Draft 자동 배정 방지** 범위다.
+  **#70** Flip3 고정 HEAD 경로는 self-hosted 실행 중단과 Infra #529 소유
+  방침으로 대체됐다. **#45** `ci_guard.go`는 CLI 그룹 분리 때 파일과 함께
+  제거되어 유지할 포맷 수정이 없다.
+- **rebase 후 병합**: **#90** `verify.sh --suite release`가 호스트 아키텍처의
+  Linux 바이너리(arm64/amd64)를 실행하도록 수정 — ARM64 러너에서 amd64
+  실행 때문에 `--suite all`이 실패하던 문제. **#89** `kc import`의 새 이름을
+  `SetIfAbsent`로 원자 생성 — 사전 목록 검사와 쓰기 사이에 동시 writer가
+  만든 이름을 덮어쓰지 않는다. rebase 중 `main`이 먼저 넣은 CSV importer와
+  `secretmeta.Preserve` 메타 보존은 유지하고, 신규 이름에만 원자 생성을
+  적용했다. 두 PR 모두 required `verify` 성공 후 병합(`bd64d9d`, `d146e26`).
+  **병합은 경로 인수 완료가 아니다**:
+  - `verify.yml`은 unit/docs/policy와 ARM64 교차 빌드를 실행하지만, 변경된
+    `run_release`의 ARM64 `verify-mcp-binary.sh` 실행은 하지 않는다. 네이티브
+    ARM64 Linux에서 같은 후보의 `verify.sh --suite release`는 **NOT VERIFIED**다.
+  - #89는 새 이름을 file store에, `--force` 기존 이름을 `Resolver.Set`
+    (첫 writable backend)에 쓴다. 백엔드가 섞인 설정에서 한 번의 import가
+    두 저장소에 갈릴 수 있고, `createImports`는 I/O·lock 실패도 "동시 생성"으로
+    진단하며, 정규화 후 같은 이름이 되는 입력은 fresh map에서 하나가 사라진다.
+    세 항목 모두 후속 수정 대상으로 남긴다.
+- **남은 Draft 15건**: #25·#29·#46·#59·#61·#62·#63·#83·#86·#88·#91·#95·
+  #101·#106·#42. 이들은 단일 파일 수정이 아니라 v0.9/v0.10 provider·hostbridge
+  기능 계열이거나(예: #63 Cloudflare 토큰 만료 인자 추가는 함수 시그니처 변경),
+  정책 채택 결정이 필요한 문서(#42는 `source_commit`만 올려 lock 해시와
+  어긋난다)다. 각 main 재구성과 검증 전에는 Draft/HOLD로 둔다.
+- 검증: 두 병합 PR 모두 `./verify.sh --suite unit|docs|policy` 로컬 PASS +
+  required `verify` PASS. `isolated-source`는 SKIPPED. 위 ARM64 release smoke와
+  #89의 백엔드 혼합 경로는 실행하지 않았다.
+
 ## 2026-12-05 — 아키텍처 감사 후속 (#122~#126)
 
 - 감사 기록: [reviews/2026-12-05-architecture-audit.md](docs/reviews/2026-12-05-architecture-audit.md)
