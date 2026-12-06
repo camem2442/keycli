@@ -147,6 +147,7 @@ kc audit --since 1h                           # 자격증명 읽기 감사
 | `needs_user` + `no_username` | `--username` 또는 `kind=login` 메타데이터 필요 |
 | `needs_user` + `otp_missing` | OTP seed 항목이 없음 (`--otp`로 지정) |
 | `needs_user` + `otp_path_missing` | `--otp-path` 단계가 화면에 없음 — 텍스트를 확인하거나 사람이 방법 선택 |
+| `needs_user` + `captcha` | CAPTCHA·Cloudflare Turnstile. 제출 뒤 나타나는 위젯도 실패 문구 직후 재확인한다 |
 | `filled` + `login_unconfirmed` | 제출 후 세션 표시·URL 변경 근거를 못 찾음 → `kc login status`로 확인 |
 | `filled` + `still_on_form` | 제출 후에도 비밀번호 필드가 보임(검증 실패·JS 지연) |
 | `rejected` | 페이지가 인증 실패를 표시 → 자격증명 수정 후 재시도 |
@@ -167,6 +168,7 @@ kc login approve github.com --credential github.com-camem2442-gmail.com \
 | 사이트 | `otp_path` | 확인일 | 비고 |
 |---|---|---|---|
 | `github.com` | `["More options", "Authenticator app"]` | 2026-12-06 | `/sessions/two-factor/webauthn` → `/sessions/two-factor/app`. 화면 문구가 바뀌면 `otp_path_missing`으로 안전하게 멈춘다. |
+| `accounts.google.com` | `["다른 방법 시도", "비밀번호 입력"]` | 2026-12-06 | `/challenge/pk`(패스키) → `/challenge/selection` → `/challenge/pwd`. 2단계 인증이 걸린 계정은 이 경로로 비밀번호 단계가 없어 `otp_path_missing`으로 사람에게 넘긴다. |
 
 - 단계는 **정확히 일치하는 보이는 컨트롤**만 클릭한다(부분 일치·숨은 요소 불가).
 - 최대 5단계. 새 사이트는 실제 화면에서 문구를 확인한 뒤 추가하고 확인일을 남긴다.

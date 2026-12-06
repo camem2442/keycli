@@ -119,7 +119,8 @@ const (
   };
   const userOf = function (list) {
     return list.find(function (el) {
-      return el.type === 'email' || el.autocomplete === 'username' || /user|email|login|account|identifier/i.test(hint(el));
+      return el.type === 'email' || el.autocomplete === 'username' ||
+        /user|email|login|account|identifier|(^|[\s_-])id([\s_-]|$)|아이디|전화번호/i.test(hint(el));
     }) || null;
   };
   const isOTP = function (el) {
@@ -156,7 +157,7 @@ const (
   let captcha = false;
   for (let i = 0; i < DOCS.length && !captcha; i++) {
     try {
-      captcha = !!DOCS[i].querySelector('iframe[src*="captcha" i], .g-recaptcha, .h-captcha, [data-sitekey], [id*="turnstile" i], [class*="turnstile" i]');
+      captcha = !!DOCS[i].querySelector('iframe[src*="captcha" i], iframe[src*="challenges.cloudflare.com"], .g-recaptcha, .h-captcha, .cf-turnstile, [data-sitekey], [id*="turnstile" i], [class*="turnstile" i]');
     } catch (e) { captcha = false; }
   }
   let passkey = false;
@@ -171,7 +172,7 @@ const (
     if (!passkey) {
       let path = '';
       try { path = (location && location.pathname) || ''; } catch (e) { path = ''; }
-      passkey = /(webauthn|security-key|securitykey)/i.test(path);
+      passkey = /(webauthn|security-key|securitykey|challenge\/pk)/i.test(path);
     }
   }
   return { user: !!user, pass: !!pass, otp: !!otp, captcha: captcha, passkey: passkey, cross: crossFrame() };
