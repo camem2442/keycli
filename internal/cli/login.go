@@ -106,8 +106,9 @@ func newLoginCmd(a *app.App) *cobra.Command {
 			if cdpURL == "" {
 				return fmt.Errorf("--cdp is required unless --dry-run is set: %w", kcerrors.ErrUsage)
 			}
-			if err := login.ValidateCDPURL(cdpURL); err != nil {
-				return fmt.Errorf("%v: %w", err, kcerrors.ErrUsage)
+			target, err := login.ResolveCDP(ctx, cdpURL, host, allowHTTP)
+			if err != nil {
+				return err
 			}
 
 			value, _, err := a.Resolver.Get(ctx, entry.Credential)
@@ -143,7 +144,7 @@ func newLoginCmd(a *app.App) *cobra.Command {
 
 			result, runErr := login.Run(ctx, login.Options{
 				Site:        entry,
-				CDPURL:      cdpURL,
+				CDPURL:      target,
 				Username:    resolvedUser,
 				Password:    value,
 				OTP:         otpFn,
@@ -180,7 +181,7 @@ func newLoginCmd(a *app.App) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&siteFlag, "site", "", "Approved site host (for example github.com)")
-	cmd.Flags().StringVar(&cdpURL, "cdp", "", "Chrome DevTools page WebSocket URL (loopback only)")
+	cmd.Flags().StringVar(&cdpURL, "cdp", "", "Chrome DevTools page WebSocket URL, or a loopback HTTP endpoint such as http://127.0.0.1:9222")
 	cmd.Flags().StringVar(&username, "username", "", "Username override for this fill")
 	cmd.Flags().StringVar(&otpName, "otp", "", "One-time-code entry override for this fill")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Print a versioned JSON result")
@@ -394,8 +395,10 @@ func newLoginStatusCmd(a *app.App) *cobra.Command {
 			if cdpURL == "" {
 				return fmt.Errorf("--cdp is required: %w", kcerrors.ErrUsage)
 			}
-			if err := login.ValidateCDPURL(cdpURL); err != nil {
-				return fmt.Errorf("%v: %w", err, kcerrors.ErrUsage)
+			ctx := readCtx(cmd, "login")
+			target, err := login.ResolveCDP(ctx, cdpURL, host, allowHTTP)
+			if err != nil {
+				return err
 			}
 			site, approved := a.Config.Login[host]
 			if !approved {
@@ -407,9 +410,9 @@ func newLoginStatusCmd(a *app.App) *cobra.Command {
 					return fmt.Errorf("approved origin for %s is invalid; re-run approve --force: %w", host, kcerrors.ErrUsage)
 				}
 			}
-			session, err := login.Observe(readCtx(cmd, "login"), login.Options{
+			session, err := login.Observe(ctx, login.Options{
 				Site:      login.Site{Host: host, Origin: site.Origin},
-				CDPURL:    cdpURL,
+				CDPURL:    target,
 				AllowHTTP: allowHTTP,
 			})
 			if session.Site == "" {
@@ -430,7 +433,7 @@ func newLoginStatusCmd(a *app.App) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&siteFlag, "site", "", "Approved site host (for example github.com)")
-	cmd.Flags().StringVar(&cdpURL, "cdp", "", "Chrome DevTools page WebSocket URL (loopback only)")
+	cmd.Flags().StringVar(&cdpURL, "cdp", "", "Chrome DevTools page WebSocket URL, or a loopback HTTP endpoint such as http://127.0.0.1:9222")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Print a versioned JSON result")
 	cmd.Flags().BoolVar(&allowHTTP, "allow-http", false, "Allow http for localhost development sites")
 	return cmd

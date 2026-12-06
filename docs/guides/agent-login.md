@@ -23,18 +23,28 @@ kc login sites
 
 ## 2. 에이전트: 로그인
 
-Chrome을 디버깅 포트로 띄운 뒤 페이지 대상 URL을 얻는다.
+세션이 유지되는 **전용 프로필**로 Chrome을 띄운다. browser-console 스킬과 같은
+프로필을 쓰면 콘솔 자동화와 로그인 브로커가 같은 세션을 공유한다.
 
 ```bash
-open -na "Google Chrome" --args --remote-debugging-port=9222 --user-data-dir=/tmp/kc-chrome
-curl -s http://127.0.0.1:9222/json/list | jq -r '.[] | select(.type=="page") | .webSocketDebuggerUrl'
+open -na "Google Chrome" --args --remote-debugging-port=9222 \
+  --user-data-dir="$HOME/.local/share/browser-console/profile"
 ```
 
-로그인 페이지로 이동한 뒤:
+로그인 페이지로 이동한 뒤, **HTTP 엔드포인트만 넘긴다**. `kc`가
+`/json/list`에서 승인 사이트에 속한 페이지를 스스로 고른다.
 
 ```bash
-kc login --site github.com --cdp 'ws://127.0.0.1:9222/devtools/page/ABC…' --json
+kc login --site github.com --cdp http://127.0.0.1:9222 --json
 ```
+
+- 정확히 한 페이지가 그 사이트에 속하면 그 탭을 쓴다.
+- 페이지가 없거나 둘 이상이면 **추측하지 않고** 후보 목록과 함께 exit 64로 끝난다.
+  그때는 `webSocketDebuggerUrl`을 직접 지정한다:
+  `kc login --site github.com --cdp 'ws://127.0.0.1:9222/devtools/page/ABC…'`.
+- `--cdp`는 loopback만 허용한다. 원격 호스트·browser target·userinfo는 거부한다.
+- 세션(쿠키)은 **이 프로필**에 남는다. `kc`는 쿠키를 읽거나 저장하지 않는다.
+  첫 로그인만 사람이 하면 이후에는 같은 프로필로 세션이 이어진다.
 
 결과:
 
@@ -63,7 +73,7 @@ kc login --site github.com --cdp 'ws://127.0.0.1:9222/devtools/page/ABC…' --js
 ## 3. 세션 상태 확인
 
 ```bash
-kc login status --site github.com --cdp 'ws://127.0.0.1:9222/devtools/page/ABC…' --json
+kc login status --site github.com --cdp http://127.0.0.1:9222 --json
 ```
 
 ```json
@@ -91,6 +101,8 @@ kc audit --since 1h                           # 자격증명 읽기 감사
 | `needs_user` + `no_password` | 같은 origin 문서에도 로그인 폼이 없음 |
 | `needs_user` + `iframe_cross_origin` | 로그인 폼이 cross-origin iframe 안에 있음(사람이 처리) |
 | `failed` + `cdp_unreachable` | `--cdp`가 loopback 페이지 대상이 아님 |
+| `no open page belongs to this site` | 엔드포인트는 열렸지만 그 사이트 탭이 없음 — 먼저 로그인 페이지를 연다 |
+| `2 pages belong to this site` | 같은 사이트 탭이 둘 이상 — `webSocketDebuggerUrl`을 직접 지정한다 |
 | `needs_user` + `no_username` | `--username` 또는 `kind=login` 메타데이터 필요 |
 | `needs_user` + `otp_missing` | OTP seed 항목이 없음 (`--otp`로 지정) |
 | `filled` + `login_unconfirmed` | 제출 후 세션 표시·URL 변경 근거를 못 찾음 → `kc login status`로 확인 |
