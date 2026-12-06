@@ -165,11 +165,19 @@ origin 검증은 `kc login`과 동일하며, 승인 목록에 없는 사이트�
 
 ## CDP 요구
 
-- `--cdp`는 `ws://127.0.0.1:PORT/devtools/page/ID` 형태의 **페이지 대상**만
-  허용한다. `devtools/browser/…`, 원격 호스트, userinfo는 거부한다.
-- Chrome 예: `--remote-debugging-port=9222` 후
-  `http://127.0.0.1:9222/json/list`의 `webSocketDebuggerUrl`.
-- 브라우저 대상에 붙어 세션을 만드는 방식은 v1에서 지원하지 않는다.
+- `--cdp`는 페이지 대상 `ws://127.0.0.1:PORT/devtools/page/ID` 또는 loopback
+  DevTools HTTP 엔드포인트 `http://127.0.0.1:PORT`를 받는다. 엔드포인트를
+  주면 `/json/list`에서 승인된 registrable domain에 속한 페이지를 **정확히
+  하나** 골라 쓴다. 0개이거나 둘 이상이면 추측하지 않고 후보 목록과 함께
+  exit 64로 끝난다. 엔드포인트가 돌려준 `webSocketDebuggerUrl`도 같은
+  loopback 페이지 검증을 다시 통과해야 한다.
+- 원격 호스트, `devtools/browser/…`, userinfo는 거부한다. 브라우저 대상에
+  붙어 세션을 만드는 방식은 v1에서 지원하지 않는다.
+- Chrome 예: `--remote-debugging-port=9222`로 띄운 뒤
+  `kc login --site HOST --cdp http://127.0.0.1:9222`.
+- 쿠키·세션의 저장소는 **브라우저 프로필**이다. keycli는 쿠키를 읽거나,
+  쓰거나, 내보내거나, 따로 보관하지 않는다. 세션 만료는
+  `kc login status`의 `signed_in`/`signed_out` 관측으로만 다룬다.
 
 ## 위협 모델과 한계
 
