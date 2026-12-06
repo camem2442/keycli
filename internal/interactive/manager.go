@@ -11,7 +11,6 @@ import (
 	"github.com/camem2442/keycli/internal/clip"
 	"github.com/camem2442/keycli/internal/kcerrors"
 	"github.com/camem2442/keycli/internal/resolve"
-	"golang.org/x/term"
 )
 
 // ClipboardCopyFunc is a function signature for copying secrets with auto-clear.
@@ -19,11 +18,15 @@ type ClipboardCopyFunc func(a *app.App, text string, osc52 bool) error
 
 // RunManager launches the full interactive secrets manager TUI.
 func RunManager(ctx context.Context, a *app.App, copyFunc ClipboardCopyFunc) error {
-	if !IsTerminal(os.Stdin) {
+	c := newTTYConsole(os.Stdin, os.Stderr)
+	return runManager(ctx, a, copyFunc, c)
+}
+
+// runManager holds the loop so tests can supply a scripted console.
+func runManager(ctx context.Context, a *app.App, copyFunc ClipboardCopyFunc, c console) error {
+	if !c.IsTerminal() {
 		return fmt.Errorf("대화형 모드는 터미널에서만 지원됩니다")
 	}
-
-	fd := int(os.Stdin.Fd())
 
 	// Fetch initial secrets
 	items, err := loadItems(ctx, a)
@@ -47,14 +50,14 @@ func RunManager(ctx context.Context, a *app.App, copyFunc ClipboardCopyFunc) err
 		}
 
 		// Draw Screen in raw mode
-		oldState, err := term.MakeRaw(fd)
+		restore, err := c.MakeRaw()
 		if err != nil {
 			return err
 		}
-		fmt.Fprint(os.Stderr, HideCursor)
+		c.Write(HideCursor)
 
 		// Get terminal height if possible
-		_, height, err := term.GetSize(fd)
+		_, height, err := c.Size()
 		if err != nil || height <= 0 {
 			height = 24
 		}
@@ -65,14 +68,14 @@ func RunManager(ctx context.Context, a *app.App, copyFunc ClipboardCopyFunc) err
 		}
 
 		start, end := managerWindow(st.Cursor, len(filtered), maxDisplay)
-		fmt.Fprint(os.Stderr, renderManager(items, filtered, st.Cursor, start, end, st.Query, st.Status, st.StatusIsError))
+		c.Write(renderManager(items, filtered, st.Cursor, start, end, st.Query, st.Status, st.StatusIsError))
 
 		// Read key
-		kp, err := ReadKey(os.Stdin)
+		kp, err := c.ReadKey()
 
 		// Restore terminal before performing any sub-action
-		term.Restore(fd, oldState)
-		fmt.Fprint(os.Stderr, ShowCursor)
+		restore()
+		c.Write(ShowCursor)
 
 		if err != nil {
 			return err
@@ -84,7 +87,7 @@ func RunManager(ctx context.Context, a *app.App, copyFunc ClipboardCopyFunc) err
 		st, action = handleManagerKey(st, kp, len(filtered), maxDisplay)
 		switch action {
 		case managerExit:
-			fmt.Fprintln(os.Stderr)
+			c.Write("\n")
 			return nil
 		case managerCopy:
 			if len(filtered) > 0 && st.Cursor < len(filtered) {

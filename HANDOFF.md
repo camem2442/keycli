@@ -69,9 +69,14 @@
   바꿔 `runSetWizard`를 파이프로 테스트했다. 닫힌 입력(EOF)에서 필수
   이름 프롬프트가 무한 재시도하던 경계를 `ErrCanceled`로 멈추고, `kc set`은
   취소를 정상 종료로 처리한다. interactive 51.0→63.5%.
+- **#148** `test(interactive)`: `RunManager`/`PickSecret` 루프가 `console`
+  인터페이스(터미널 판정·raw 모드·크기·키 읽기·쓰기)를 받도록 분리했다.
+  스크립트 콘솔로 선택·복사·필터·해제·종료·취소·읽기 오류·raw 오류를
+  실제 루프 경로에서 테스트해 interactive 64.1→80.3%. 실제 TTY 렌더링과
+  `PromptPassword`는 여전히 NOT VERIFIED다.
 - **남음 (감사 P2)**: `config.Save`의 나머지 호출 경로 정리.
-- **남음 (감사 P3)**: `RunManager`/`PickSecret` I/O 셸과 `PromptPassword`
-  TTY 하네스. 마법사 프롬프트 세션은 #147에서 커버했다.
+- **남음 (감사 P3)**: `PromptPassword`와 `viewSecretDetails`의 TTY 출력
+  하네스. 루프 배선·마법사 프롬프트 세션은 #147·#148에서 커버했다.
 - **NOT VERIFIED**: 실제 provider(GitHub 등) 브라우저 로그인, Safari/iPhone,
   Credential Provider, macOS 실기기 수용은 이번 변경 범위가 아니다.
 

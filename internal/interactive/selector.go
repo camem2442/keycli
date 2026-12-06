@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/camem2442/keycli/internal/resolve"
-	"golang.org/x/term"
 )
 
 var ErrCanceled = errors.New("canceled by user")
@@ -52,19 +51,23 @@ func PickSecret(ctx context.Context, items []resolve.ListItem, promptTitle strin
 	if len(items) == 0 {
 		return nil, fmt.Errorf("등록된 시크릿이 없습니다")
 	}
-	if !IsTerminal(os.Stdin) {
+	c := newTTYConsole(os.Stdin, os.Stderr)
+	return pickSecret(items, promptTitle, c)
+}
+
+// pickSecret holds the loop so tests can supply a scripted console.
+func pickSecret(items []resolve.ListItem, promptTitle string, c console) (*resolve.ListItem, error) {
+	if !c.IsTerminal() {
 		return nil, fmt.Errorf("대화형 선택은 터미널에서만 지원됩니다")
 	}
-
-	fd := int(os.Stdin.Fd())
-	oldState, err := term.MakeRaw(fd)
+	restore, err := c.MakeRaw()
 	if err != nil {
 		return nil, err
 	}
-	defer term.Restore(fd, oldState)
-	defer fmt.Fprint(os.Stderr, ShowCursor)
+	defer restore()
+	defer c.Write(ShowCursor)
 
-	fmt.Fprint(os.Stderr, HideCursor)
+	c.Write(HideCursor)
 
 	st := pickerState{}
 	maxDisplay := 8
@@ -74,7 +77,7 @@ func PickSecret(ctx context.Context, items []resolve.ListItem, promptTitle strin
 	clearRender := func() {
 		if renderLines > 0 {
 			// Move cursor up renderLines and clear down
-			fmt.Fprintf(os.Stderr, "\033[%dA\r\033[J", renderLines)
+			c.Write(fmt.Sprintf("\033[%dA\r\033[J", renderLines))
 			renderLines = 0
 		}
 	}
@@ -140,11 +143,11 @@ func PickSecret(ctx context.Context, items []resolve.ListItem, promptTitle strin
 		lines = append(lines, fmt.Sprintf("%s[↑/↓/j/k] 이동  [Enter] 선택  [Esc/Ctrl+C] 취소%s", Gray, Reset))
 
 		for _, l := range lines {
-			fmt.Fprintf(os.Stderr, "%s\r\n", l)
+			c.Write(l + "\r\n")
 		}
 		renderLines = len(lines)
 
-		kp, err := ReadKey(os.Stdin)
+		kp, err := c.ReadKey()
 		if err != nil {
 			clearRender()
 			return nil, err
