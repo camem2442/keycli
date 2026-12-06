@@ -184,6 +184,29 @@ func (c *Client) InsertText(ctx context.Context, text string) error {
 	return c.Call(ctx, "Input.insertText", map[string]any{"text": text}, nil)
 }
 
+// TypeText sends one key event per character. Segmented one-time-code inputs
+// split digits into per-character boxes and ignore a single Input.insertText,
+// but accept individual key events.
+func (c *Client) TypeText(ctx context.Context, text string) error {
+	for _, r := range text {
+		ch := string(r)
+		down := map[string]any{
+			"type":           "keyDown",
+			"key":            ch,
+			"text":           ch,
+			"unmodifiedText": ch,
+		}
+		if err := c.Call(ctx, "Input.dispatchKeyEvent", down, nil); err != nil {
+			return err
+		}
+		up := map[string]any{"type": "keyUp", "key": ch}
+		if err := c.Call(ctx, "Input.dispatchKeyEvent", up, nil); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // PressEnter sends an Enter key down/up pair.
 func (c *Client) PressEnter(ctx context.Context) error {
 	base := map[string]any{

@@ -29,6 +29,7 @@ type fakePage struct {
 	detects     []map[string]any
 	clicks      int
 	clickFail   bool
+	keys        string
 	detectFails int
 	focusMisses int
 }
@@ -143,11 +144,17 @@ func (f *fakePage) handler(t *testing.T) http.HandlerFunc {
 				var p struct {
 					Type string `json:"type"`
 					Key  string `json:"key"`
+					Text string `json:"text"`
 				}
 				_ = json.Unmarshal(req.Params, &p)
 				if p.Type == "keyDown" && p.Key == "Enter" {
 					f.mu.Lock()
 					f.enters++
+					f.mu.Unlock()
+				}
+				if p.Type == "keyDown" && p.Text != "" && p.Key != "Enter" {
+					f.mu.Lock()
+					f.keys += p.Text
 					f.mu.Unlock()
 				}
 				reply["result"] = map[string]any{}
@@ -203,9 +210,12 @@ func TestRunFillsPasswordAndSecondStepOTP(t *testing.T) {
 	typed := append([]string(nil), page.typed...)
 	submits := page.submits
 	page.mu.Unlock()
-	want := []string{"octocat", "synthetic-password", "123456"}
+	want := []string{"octocat", "synthetic-password"}
 	if strings.Join(typed, "|") != strings.Join(want, "|") {
 		t.Fatalf("typed = %v, want %v", typed, want)
+	}
+	if page.keys != "123456" {
+		t.Fatalf("keys = %q, want the code typed as key events", page.keys)
 	}
 	if submits != 2 {
 		t.Fatalf("submits = %d, want 2", submits)
@@ -644,8 +654,11 @@ func TestRunFillsOTPOnlySecondStep(t *testing.T) {
 	typed := append([]string(nil), page.typed...)
 	submits := page.submits
 	page.mu.Unlock()
-	if strings.Join(typed, "|") != "123456" {
-		t.Fatalf("typed = %v, want only the code", typed)
+	if len(typed) != 0 {
+		t.Fatalf("typed = %v, want no bulk insert", typed)
+	}
+	if page.keys != "123456" {
+		t.Fatalf("keys = %q, want only the code", page.keys)
 	}
 	if submits != 1 {
 		t.Fatalf("submits = %d, want 1", submits)
@@ -707,13 +720,13 @@ func TestRunFollowsConfiguredOTPPath(t *testing.T) {
 	}
 	page.mu.Lock()
 	clicks := page.clicks
-	typed := strings.Join(page.typed, "|")
+	keys := page.keys
 	page.mu.Unlock()
 	if clicks != 2 {
 		t.Fatalf("clicks = %d, want 2", clicks)
 	}
-	if !strings.Contains(typed, "123456") {
-		t.Fatalf("typed = %q, want the code", typed)
+	if keys != "123456" {
+		t.Fatalf("keys = %q, want the code", keys)
 	}
 }
 
@@ -776,8 +789,11 @@ func TestRunRevealsOTPFromPasskeyOnlyPage(t *testing.T) {
 	if clicks != 2 {
 		t.Fatalf("clicks = %d, want 2", clicks)
 	}
-	if typed != "123456" {
-		t.Fatalf("typed = %q, want only the code", typed)
+	if typed != "" {
+		t.Fatalf("typed = %q, want no bulk insert", typed)
+	}
+	if page.keys != "123456" {
+		t.Fatalf("keys = %q, want only the code", page.keys)
 	}
 }
 
