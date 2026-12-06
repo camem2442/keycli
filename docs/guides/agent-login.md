@@ -80,6 +80,8 @@ $PY $S/browser.py minimize
   성공으로 단정하지 말고 `kc login status`로 확인한다.
 - `rejected`: 페이지가 인증 실패를 표시했다(exit 1). 같은 값으로 재시도하지
   말고 사용자에게 자격증명을 확인받는다.
+- 2단계 페이지가 코드만 요구하면 `kc login`을 다시 실행하면 된다. 이 실행은
+  비밀번호를 읽지 않고 OTP만 채운다.
 - `needs_user`: 브라우저를 사용자에게 보여주고 이유를 전달한다.
   `passkey`/`captcha`/`otp_missing`/`iframe_cross_origin`은 자동 우회하지 않는다.
 - `needs_approval`: 사용자에게 `kc login approve …`를 요청한다.

@@ -103,6 +103,12 @@ func Run(ctx context.Context, opt Options) (Result, error) {
 		res.Status, res.Reason = StatusNeedsUser, ReasonCaptcha
 		return res, nil
 	}
+	if !fields.Pass && fields.OTP {
+		// A second-factor step can be its own run: the password was submitted
+		// earlier and the page now asks only for a code. This path never reads
+		// the stored password.
+		return runOTPOnly(ctx, client, opt, res)
+	}
 	if !fields.Pass {
 		res.Status = StatusNeedsUser
 		switch {
@@ -182,6 +188,33 @@ func Run(ctx context.Context, opt Options) (Result, error) {
 		enteredOTP = entered
 	}
 	return waitOutcome(ctx, client, opt, res, origin, enteredOTP), nil
+}
+
+// runOTPOnly fills a page that asks only for a one-time code, such as a
+// second-factor step reached in an earlier run. It never reads the password.
+func runOTPOnly(ctx context.Context, c *cdp, opt Options, res Result) (Result, error) {
+	code, ok, err := otpCode(ctx, opt)
+	if err != nil {
+		res.Status, res.Reason = StatusFailed, "otp_failed"
+		return res, err
+	}
+	if !ok {
+		res.Status, res.Reason = StatusNeedsUser, ReasonOTPMissing
+		return res, nil
+	}
+	before, _ := callString(ctx, c, exprLocation)
+	if err := typeInto(ctx, c, "otp", code); err != nil {
+		res.Status, res.Reason = StatusFailed, "otp_failed"
+		return res, err
+	}
+	opt.Step("otp")
+	if err := submit(ctx, c); err != nil {
+		res.Status, res.Reason = StatusFailed, "submit_failed"
+		return res, err
+	}
+	opt.Step("submitted")
+	res.Status = StatusFilled
+	return waitOutcome(ctx, c, opt, res, before, true), nil
 }
 
 // secondStepOTP waits for a code prompt after the password step and fills it
