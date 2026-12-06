@@ -58,6 +58,21 @@ kc login --site github.com --cdp http://127.0.0.1:9222 --json
 {"v":1,"status":"needs_user","site":"github.com","reason":"captcha"}
 ```
 
+### browser-console과 함께
+
+browser-console 스킬이 이미 Chrome을 띄워 두었다면 같은 프로필·탭을 그대로 쓴다.
+
+```bash
+S=~/.agents/skills/browser-console/scripts
+PY=~/.local/share/browser-console/venv/bin/python
+$PY $S/browser.py launch --url https://github.com/login
+kc login --site github.com --cdp http://127.0.0.1:9222 --json
+$PY $S/browser.py minimize
+```
+
+- 로그인은 프로필에 남으므로 다음 실행에서는 `kc login`이 폼을 바로 채운다.
+- `browser.py quit`은 이 프로필의 Chrome만 종료한다.
+
 에이전트 처리 규칙:
 
 - `ok`: 페이지가 폼을 벗어나고 세션 표시를 보여 로그인 완료를 확인했다.

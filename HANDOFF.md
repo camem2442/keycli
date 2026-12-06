@@ -1,5 +1,27 @@
 # HANDOFF — keycli (`kc`)
 
+## 2026-12-06 — kc login CDP 엔드포인트 해석 + 설치본 갱신
+
+- **#154**: `kc login --cdp`가 loopback DevTools HTTP 엔드포인트
+  (`http://127.0.0.1:9222`)를 받는다. `/json/list`에서 승인 registrable
+  domain에 속한 page를 **정확히 하나** 고를 때만 진행하고, 0개이거나 둘
+  이상이면 후보만 나열하고 exit 64로 끝난다. 엔드포인트가 돌려준 ws URL도
+  loopback page 검증을 다시 통과한다. `kc login status`도 같은 형식이다.
+- **설치본 교체**: `~/.local/bin/kc` `v0.8.0-107-g919685d` →
+  `v0.8.0-229-g398de0d` (`scripts/lifecycle.sh build-dev --install`). 이전
+  빌드는 `~/.local/libexec/kc-rollback/kc-v0.8.0-107-g919685d`에 보관했다
+  (sha256 `eaf79a0b…`). 이전 설치본에는 `kc login`이 없었다.
+- **실제 Chrome 158 스모크**: 합성 로그인 페이지 + 격리 HOME/KC_CONFIG +
+  일회용 프로필로 `--cdp http://127.0.0.1:9333`을 실행해 `ok`, 이어서
+  `kc login status` `signed_in`을 2회 연속 확인했다. `[guard]
+  window_onscreen=False`. 증거:
+  `_management/evidence/keycli/2026-12-06-login-endpoint-smoke`.
+- **쿠키·세션 귀속**: 저장소는 브라우저 프로필(browser-console 소유)이다.
+  keycli는 쿠키를 읽거나 쓰거나 내보내지 않고, 만료는 `kc login status`
+  관측으로만 다룬다. [agent-login-v1.md](docs/contracts/agent-login-v1.md)에
+  명시했다. 승인은 keycli config, 계정 판정은 관찰 스킬 소유다.
+- **NOT VERIFIED**: 실제 provider 로그인, 다른 Chrome 버전, 2FA·패스키 흐름.
+
 ## 2026-12-06 — 열린 PR 재감사 (로드맵 G1)
 
 `main` `8d0edf5` 기준으로 열린 PR 20건을 다시 조회해 각 PR의 변경 blob을
