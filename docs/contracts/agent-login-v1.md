@@ -128,7 +128,7 @@ allow = ["gh-login", "gh-login.otp"]
 |---|---|
 | `signed_in` | 비밀번호 필드 없음 + 세션 표시(sign-out 등) |
 | `signed_out` | 보이는 비밀번호 필드가 있음 |
-| `mfa_prompt` | 비밀번호 대신 코드 입력을 요구 |
+| `mfa_prompt` | 비밀번호 대신 코드 입력 또는 WebAuthn·보안 키 단계를 요구 |
 | `captcha` | CAPTCHA 표시 |
 | `unknown` | 폼도 세션 표시도 없음(cross-origin iframe 포함) |
 
