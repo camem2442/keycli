@@ -42,16 +42,17 @@ otp_path = ["More options", "Authenticator app"]  # 선택: 2단계 방법 선�
   전송되지 않는다. `#`이 없는 키는 기존 단일 계정 승인과 같다.
 
 ```toml
-[login."google.com"]              # --account 없는 기본 승인
-credential = "accounts.google.com-alpachacao-gmail.com"
+[login."example.com"]
+credential = "demo-primary"
 
-[login."google.com#camem2442"]    # 같은 사이트의 두 번째 계정
-credential = "accounts.google.com-camem2442-gmail.com"
+[login."example.com#secondary"]
+credential = "demo-secondary"
 ```
 
 - `kc login --site HOST --account ACCOUNT`, `kc login status --account`,
   `kc login revoke HOST --account`가 같은 키를 고른다. `--account`를 빼면
-  `#` 없는 키를 쓴다.
+  `#` 없는 키를 쓴다. `status`의 `account`는 요청한 승인 라벨이며,
+  현재 브라우저가 그 계정으로 로그인했다는 증거가 아니다.
 - `HOST`는 **registrable domain**(eTLD+1)만 허용한다. `www.github.com`
   같은 하위 도메인을 승인하려 하면 `github.com`을 안내한다.
 - IDN/punycode(`xn--`), IP, URL, 포트, 경로는 승인 키가 될 수 없다.
