@@ -37,6 +37,11 @@ func AppendLine(path string, line []byte, maxBytes int64, perm os.FileMode) erro
 // process running an older keycli that appends without this lock is outside
 // that guarantee. Archives left by an earlier, larger keep count are not
 // proactively deleted; they simply stop receiving data.
+//
+// The active log is never renamed until every older archive has been shifted,
+// so it survives a failed rotation. A failure after a successful shift can
+// leave the archive set partially advanced (and may have evicted the oldest
+// generation); the active log is still intact.
 func AppendLineKeep(path string, line []byte, maxBytes int64, keep int, perm os.FileMode) error {
 	if maxBytes <= 0 {
 		maxBytes = DefaultMaxBytes
@@ -74,6 +79,12 @@ func AppendLineKeep(path string, line []byte, maxBytes int64, keep int, perm os.
 }
 
 func rotate(path string, maxBytes int64, keep int) error {
+	return rotateWith(path, maxBytes, keep, os.Rename)
+}
+
+// rotateWith is rotate with an injectable rename so tests can exercise a
+// failure between two archive shifts.
+func rotateWith(path string, maxBytes int64, keep int, rename func(string, string) error) error {
 	info, err := os.Stat(path)
 	if os.IsNotExist(err) {
 		return nil
@@ -90,14 +101,14 @@ func rotate(path string, maxBytes int64, keep int) error {
 	// Linux), so the oldest generation is evicted by the replace itself.
 	for i := keep; i > 1; i-- {
 		src, dst := archiveName(path, i-1), archiveName(path, i)
-		if err := os.Rename(src, dst); err != nil {
+		if err := rename(src, dst); err != nil {
 			if os.IsNotExist(err) {
 				continue
 			}
 			return err
 		}
 	}
-	return os.Rename(path, archiveName(path, 1))
+	return rename(path, archiveName(path, 1))
 }
 
 func archiveName(path string, generation int) string {
