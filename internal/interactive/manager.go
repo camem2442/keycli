@@ -70,108 +70,8 @@ func RunManager(ctx context.Context, a *app.App, copyFunc ClipboardCopyFunc) err
 			maxDisplay = 4
 		}
 
-		start := 0
-		if cursor >= maxDisplay {
-			start = cursor - maxDisplay + 1
-		}
-		end := start + maxDisplay
-		if end > len(filtered) {
-			end = len(filtered)
-		}
-
-		var b strings.Builder
-		// Clear screen and move to top
-		b.WriteString("\033[H\033[2J")
-
-		// Header
-		b.WriteString(fmt.Sprintf("%s%s🔐 keycli (kc) — 비밀키 및 시크릿 관리자%s\r\n", Bold, Cyan, Reset))
-		b.WriteString(fmt.Sprintf("%s────────────────────────────────────────────────────────────%s\r\n", Gray, Reset))
-		b.WriteString(fmt.Sprintf("%s검색어:%s %s%s%s%s (등록된 시크릿: %d개 / 검색결과: %d개)\r\n\r\n",
-			Bold, Reset, Yellow, query, Reset, Dim, len(items), len(filtered)))
-
-		// List of items
-		if len(filtered) == 0 {
-			b.WriteString(fmt.Sprintf("  %s일치하는 시크릿이 없습니다. [a] 키를 눌러 새로 추가할 수 있습니다.%s\r\n", Gray, Reset))
-		} else {
-			for i := start; i < end; i++ {
-				it := filtered[i]
-				isSelected := (i == cursor)
-				prefix := "   "
-				nameColor := Reset
-
-				if isSelected {
-					prefix = fmt.Sprintf("%s ❯%s ", Cyan, Reset)
-					nameColor = fmt.Sprintf("%s%s", Bold, Cyan)
-				}
-
-				nameCol := PadRight(it.Name, 24)
-				backendCol := ""
-				if it.Backend != "" {
-					backendCol = fmt.Sprintf("%s[%s]%s", Gray, it.Backend, Reset)
-				}
-				backendCol = PadRight(backendCol, 12)
-
-				noteCol := ""
-				if it.Note != "" {
-					noteCol = fmt.Sprintf("%s%s%s", Dim, TruncateString(it.Note, 28), Reset)
-				}
-
-				badge := ""
-				if it.PolicyDenied {
-					badge = fmt.Sprintf(" %s[policy-denied]%s", Red, Reset)
-				} else if it.StaleExport {
-					badge = fmt.Sprintf(" %s[stale *]%s", Yellow, Reset)
-				}
-
-				b.WriteString(fmt.Sprintf("%s%s%s%s %s %s%s\r\n", prefix, nameColor, nameCol, Reset, backendCol, noteCol, badge))
-			}
-		}
-
-		b.WriteString("\r\n")
-
-		// Selected Item Details Box
-		b.WriteString(fmt.Sprintf("%s── 상세 정보 ──────────────────────────────────────────────%s\r\n", Gray, Reset))
-		if len(filtered) > 0 && cursor < len(filtered) {
-			it := filtered[cursor]
-			b.WriteString(fmt.Sprintf("  %s이름:%s %s%s%s", Bold, Reset, Cyan, it.Name, Reset))
-			if len(it.Aliases) > 0 {
-				b.WriteString(fmt.Sprintf("  %s(별칭: %s)%s", Gray, strings.Join(it.Aliases, ", "), Reset))
-			}
-			b.WriteString("\r\n")
-
-			backendInfo := it.Backend
-			if it.Source != "" {
-				backendInfo += fmt.Sprintf(" (%s)", it.Source)
-			}
-			b.WriteString(fmt.Sprintf("  %s저장소:%s %s\r\n", Bold, Reset, backendInfo))
-
-			if it.Note != "" {
-				b.WriteString(fmt.Sprintf("  %s메모:%s %s\r\n", Bold, Reset, it.Note))
-			}
-			if it.Expires != nil {
-				b.WriteString(fmt.Sprintf("  %s만료일:%s %s\r\n", Bold, Reset, *it.Expires))
-			}
-		} else {
-			b.WriteString(fmt.Sprintf("  %s선택된 시크릿이 없습니다.%s\r\n", Gray, Reset))
-		}
-
-		b.WriteString(fmt.Sprintf("%s────────────────────────────────────────────────────────────%s\r\n", Gray, Reset))
-
-		// Status / Notification Line
-		if statusMsg != "" {
-			color := Green
-			if statusIsError {
-				color = Red
-			}
-			b.WriteString(fmt.Sprintf("%s%s%s\r\n", color, statusMsg, Reset))
-		} else {
-			b.WriteString("\r\n")
-		}
-
-		// Help / Keybind bar
-		b.WriteString(fmt.Sprintf("%s[Enter/c] 복사  [v] 값 보기  [a] 추가  [d] 삭제  [r] 새로고침  [q] 종료%s\r\n", Inverse, Reset))
-
-		fmt.Fprint(os.Stderr, b.String())
+		start, end := managerWindow(cursor, len(filtered), maxDisplay)
+		fmt.Fprint(os.Stderr, renderManager(items, filtered, cursor, start, end, query, statusMsg, statusIsError))
 
 		// Read key
 		kp, err := ReadKey(os.Stdin)
@@ -316,6 +216,116 @@ func RunManager(ctx context.Context, a *app.App, copyFunc ClipboardCopyFunc) err
 			}
 		}
 	}
+}
+
+func managerWindow(cursor, total, maxDisplay int) (start, end int) {
+	if maxDisplay < 1 {
+		maxDisplay = 1
+	}
+	if cursor >= maxDisplay {
+		start = cursor - maxDisplay + 1
+	}
+	end = start + maxDisplay
+	if end > total {
+		end = total
+	}
+	return start, end
+}
+
+func renderManager(items, filtered []resolve.ListItem, cursor, start, end int, query, statusMsg string, statusIsError bool) string {
+	var b strings.Builder
+	// Clear screen and move to top
+	b.WriteString("\033[H\033[2J")
+
+	// Header
+	b.WriteString(fmt.Sprintf("%s%s🔐 keycli (kc) — 비밀키 및 시크릿 관리자%s\r\n", Bold, Cyan, Reset))
+	b.WriteString(fmt.Sprintf("%s────────────────────────────────────────────────────────────%s\r\n", Gray, Reset))
+	b.WriteString(fmt.Sprintf("%s검색어:%s %s%s%s%s (등록된 시크릿: %d개 / 검색결과: %d개)\r\n\r\n",
+		Bold, Reset, Yellow, query, Reset, Dim, len(items), len(filtered)))
+
+	// List of items
+	if len(filtered) == 0 {
+		b.WriteString(fmt.Sprintf("  %s일치하는 시크릿이 없습니다. [a] 키를 눌러 새로 추가할 수 있습니다.%s\r\n", Gray, Reset))
+	} else {
+		for i := start; i < end; i++ {
+			it := filtered[i]
+			isSelected := (i == cursor)
+			prefix := "   "
+			nameColor := Reset
+
+			if isSelected {
+				prefix = fmt.Sprintf("%s ❯%s ", Cyan, Reset)
+				nameColor = fmt.Sprintf("%s%s", Bold, Cyan)
+			}
+
+			nameCol := PadRight(it.Name, 24)
+			backendCol := ""
+			if it.Backend != "" {
+				backendCol = fmt.Sprintf("%s[%s]%s", Gray, it.Backend, Reset)
+			}
+			backendCol = PadRight(backendCol, 12)
+
+			noteCol := ""
+			if it.Note != "" {
+				noteCol = fmt.Sprintf("%s%s%s", Dim, TruncateString(it.Note, 28), Reset)
+			}
+
+			badge := ""
+			if it.PolicyDenied {
+				badge = fmt.Sprintf(" %s[policy-denied]%s", Red, Reset)
+			} else if it.StaleExport {
+				badge = fmt.Sprintf(" %s[stale *]%s", Yellow, Reset)
+			}
+
+			b.WriteString(fmt.Sprintf("%s%s%s%s %s %s%s\r\n", prefix, nameColor, nameCol, Reset, backendCol, noteCol, badge))
+		}
+	}
+
+	b.WriteString("\r\n")
+
+	// Selected Item Details Box
+	b.WriteString(fmt.Sprintf("%s── 상세 정보 ──────────────────────────────────────────────%s\r\n", Gray, Reset))
+	if len(filtered) > 0 && cursor < len(filtered) {
+		it := filtered[cursor]
+		b.WriteString(fmt.Sprintf("  %s이름:%s %s%s%s", Bold, Reset, Cyan, it.Name, Reset))
+		if len(it.Aliases) > 0 {
+			b.WriteString(fmt.Sprintf("  %s(별칭: %s)%s", Gray, strings.Join(it.Aliases, ", "), Reset))
+		}
+		b.WriteString("\r\n")
+
+		backendInfo := it.Backend
+		if it.Source != "" {
+			backendInfo += fmt.Sprintf(" (%s)", it.Source)
+		}
+		b.WriteString(fmt.Sprintf("  %s저장소:%s %s\r\n", Bold, Reset, backendInfo))
+
+		if it.Note != "" {
+			b.WriteString(fmt.Sprintf("  %s메모:%s %s\r\n", Bold, Reset, it.Note))
+		}
+		if it.Expires != nil {
+			b.WriteString(fmt.Sprintf("  %s만료일:%s %s\r\n", Bold, Reset, *it.Expires))
+		}
+	} else {
+		b.WriteString(fmt.Sprintf("  %s선택된 시크릿이 없습니다.%s\r\n", Gray, Reset))
+	}
+
+	b.WriteString(fmt.Sprintf("%s────────────────────────────────────────────────────────────%s\r\n", Gray, Reset))
+
+	// Status / Notification Line
+	if statusMsg != "" {
+		color := Green
+		if statusIsError {
+			color = Red
+		}
+		b.WriteString(fmt.Sprintf("%s%s%s\r\n", color, statusMsg, Reset))
+	} else {
+		b.WriteString("\r\n")
+	}
+
+	// Help / Keybind bar
+	b.WriteString(fmt.Sprintf("%s[Enter/c] 복사  [v] 값 보기  [a] 추가  [d] 삭제  [r] 새로고침  [q] 종료%s\r\n", Inverse, Reset))
+
+	return b.String()
 }
 
 func loadItems(ctx context.Context, a *app.App) ([]resolve.ListItem, error) {
