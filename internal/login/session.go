@@ -27,8 +27,9 @@ const (
 
 // Session is the result of one read-only observation. It carries no values.
 type Session struct {
-	State SessionState `json:"status"`
-	Site  string       `json:"site,omitempty"`
+	State   SessionState `json:"status"`
+	Site    string       `json:"site,omitempty"`
+	Account string       `json:"account,omitempty"`
 }
 
 // Observe reads the approved page without touching the credential store. It
