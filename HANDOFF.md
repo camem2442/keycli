@@ -83,8 +83,19 @@
   agent policy deny가 exit 5와 stdout 비노출로 이어지는지 확인한다.
 - **감사 P2 해소**: 프로덕션 `config.Save` 호출자는 없다(그룹 명령은 모두
   `Update`, `Save`는 테스트 시드 전용).
-- **남음 (감사 P3)**: 실제 TTY 렌더링·키 입력·`viewSecretDetails` 셸의
-  네이티브 수용. 주입식 경로는 #144~#149에서 커버했다.
+- **PTY 스모크 (2026-12-06, `main` `32eb964`, macOS, 합성·격리 HOME)**:
+  `script` pty에서 실제 바이너리로 다음을 실행했고 모두 exit 0이었다.
+  작성자 1회 실행이며 독립 재실행 증거는 아니다.
+  - 관리자: 열기/종료, 커서 hide/show와 clear가 실제 pty에 기록됨.
+  - 상세 보기: 기본 마스킹으로 합성 값이 출력에 없음.
+  - 마법사 보안 입력: `PromptPassword`가 에코 없이 읽고 저장·조회됨.
+    저장 후 `kc get wizarddemo`가 합성 값을 출력한 것은 의도된 성공 조건.
+  - `kc get` 무인자 선택: 선택한 합성 값을 stdout에 출력(의도된 동작).
+  - 삭제: 확인 프롬프트 후 목록에서 사라짐.
+  `PATH`를 비워 클립보드 읽기를 피했고 `HOME`/`KC_CONFIG`는 임시
+  디렉터리만 사용했다.
+- **남음 (감사 P3)**: 실제 사용자 터미널/키보드에서의 수동 확인과 macOS
+  실기기 수용. 주입식 경로와 합성 PTY 스모크는 #144~#150에서 커버했다.
 - **NOT VERIFIED**: 실제 provider(GitHub 등) 브라우저 로그인, Safari/iPhone,
   Credential Provider, macOS 실기기 수용은 이번 변경 범위가 아니다.
 
