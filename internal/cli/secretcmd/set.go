@@ -44,6 +44,9 @@ func NewSetCmd(a *app.App) *cobra.Command {
 				}
 				if !fromClip && note == "" && expiresStr == "" {
 					_, err := interactive.RunSetWizard(cmd.Context(), a, "")
+					if err == interactive.ErrCanceled {
+						return nil
+					}
 					return err
 				}
 				promptedName, err := interactive.PromptLine("시크릿 이름", "")

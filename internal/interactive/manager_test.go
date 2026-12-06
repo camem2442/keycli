@@ -17,16 +17,23 @@ import (
 )
 
 type fakeBackend struct {
-	values  map[string][]byte
-	items   []backend.Item
-	getErr  error
-	listErr error
+	values   map[string][]byte
+	items    []backend.Item
+	getErr   error
+	listErr  error
+	setErr   error
+	setName  string
+	setValue []byte
+	setMeta  backend.Meta
+	caps     backend.Capabilities
 }
 
 func (f *fakeBackend) InstanceName() string { return "fake" }
 func (f *fakeBackend) Kind() string         { return "fake" }
 func (f *fakeBackend) Caps() backend.Capabilities {
-	return backend.Capabilities{CanWrite: true, CanList: true}
+	caps := f.caps
+	caps.CanWrite, caps.CanList = true, true
+	return caps
 }
 func (f *fakeBackend) Available(context.Context) (bool, string, error) { return true, "", nil }
 func (f *fakeBackend) Get(_ context.Context, name string) ([]byte, error) {
@@ -45,8 +52,18 @@ func (f *fakeBackend) List(context.Context) ([]backend.Item, error) {
 	}
 	return f.items, nil
 }
-func (f *fakeBackend) Set(context.Context, string, []byte, backend.Meta) error { return nil }
-func (f *fakeBackend) Delete(context.Context, string) error                    { return nil }
+func (f *fakeBackend) Set(_ context.Context, name string, value []byte, meta backend.Meta) error {
+	if f.setErr != nil {
+		return f.setErr
+	}
+	f.setName, f.setValue, f.setMeta = name, value, meta
+	if f.values == nil {
+		f.values = map[string][]byte{}
+	}
+	f.values[name] = value
+	return nil
+}
+func (f *fakeBackend) Delete(context.Context, string) error { return nil }
 
 func interactiveApp(t *testing.T, b backend.Backend) *app.App {
 	t.Helper()
