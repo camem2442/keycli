@@ -31,22 +31,19 @@ func RunManager(ctx context.Context, a *app.App, copyFunc ClipboardCopyFunc) err
 		return err
 	}
 
-	query := ""
-	cursor := 0
-	statusMsg := ""
-	statusIsError := false
+	st := managerState{}
 
 	for {
-		filtered := FilterItems(items, query)
-		if cursor >= len(filtered) {
+		filtered := FilterItems(items, st.Query)
+		if st.Cursor >= len(filtered) {
 			if len(filtered) > 0 {
-				cursor = len(filtered) - 1
+				st.Cursor = len(filtered) - 1
 			} else {
-				cursor = 0
+				st.Cursor = 0
 			}
 		}
-		if cursor < 0 {
-			cursor = 0
+		if st.Cursor < 0 {
+			st.Cursor = 0
 		}
 
 		// Draw Screen in raw mode
@@ -56,12 +53,9 @@ func RunManager(ctx context.Context, a *app.App, copyFunc ClipboardCopyFunc) err
 		}
 		fmt.Fprint(os.Stderr, HideCursor)
 
-		// Get terminal width/height if possible
-		width, height, err := term.GetSize(fd)
-		if err != nil || width <= 0 {
-			width = 80
-		}
-		if height <= 0 {
+		// Get terminal height if possible
+		_, height, err := term.GetSize(fd)
+		if err != nil || height <= 0 {
 			height = 24
 		}
 
@@ -70,8 +64,8 @@ func RunManager(ctx context.Context, a *app.App, copyFunc ClipboardCopyFunc) err
 			maxDisplay = 4
 		}
 
-		start, end := managerWindow(cursor, len(filtered), maxDisplay)
-		fmt.Fprint(os.Stderr, renderManager(items, filtered, cursor, start, end, query, statusMsg, statusIsError))
+		start, end := managerWindow(st.Cursor, len(filtered), maxDisplay)
+		fmt.Fprint(os.Stderr, renderManager(items, filtered, st.Cursor, start, end, st.Query, st.Status, st.StatusIsError))
 
 		// Read key
 		kp, err := ReadKey(os.Stdin)
@@ -84,135 +78,52 @@ func RunManager(ctx context.Context, a *app.App, copyFunc ClipboardCopyFunc) err
 			return err
 		}
 
-		// Reset status message on next keypress unless newly set
-		prevStatus := statusMsg
-		statusMsg = ""
-		statusIsError = false
-
-		switch kp.Key {
-		case KeyCtrlC, KeyCtrlD:
+		// Assign into the loop-carried state. A short declaration here would
+		// shadow it and discard every transition before the next render.
+		var action managerAction
+		st, action = handleManagerKey(st, kp, len(filtered), maxDisplay)
+		switch action {
+		case managerExit:
 			fmt.Fprintln(os.Stderr)
 			return nil
-		case KeyEscape:
-			if query != "" {
-				query = ""
-				continue
+		case managerCopy:
+			if len(filtered) > 0 && st.Cursor < len(filtered) {
+				st.Status, st.StatusIsError = copySecret(ctx, a, filtered[st.Cursor].Name, copyFunc)
 			}
-			fmt.Fprintln(os.Stderr)
-			return nil
-		case KeyUp:
-			if cursor > 0 {
-				cursor--
+		case managerView:
+			if len(filtered) > 0 && st.Cursor < len(filtered) {
+				viewSecretDetails(ctx, a, filtered[st.Cursor].Name)
 			}
-		case KeyDown:
-			if cursor < len(filtered)-1 {
-				cursor++
+		case managerAdd:
+			newName, err := RunSetWizard(ctx, a, "")
+			if err == nil && newName != "" {
+				st.Status = fmt.Sprintf("✓ 시크릿 '%s'이(가) 추가되었습니다.", newName)
+				items, _ = loadItems(ctx, a)
+			} else if err != nil && err != ErrCanceled {
+				st.Status = fmt.Sprintf("오류: %v", err)
+				st.StatusIsError = true
 			}
-		case KeyPageUp:
-			cursor -= maxDisplay
-			if cursor < 0 {
-				cursor = 0
-			}
-		case KeyPageDown:
-			cursor += maxDisplay
-			if cursor >= len(filtered) {
-				cursor = len(filtered) - 1
-			}
-		case KeyHome:
-			cursor = 0
-		case KeyEnd:
-			if len(filtered) > 0 {
-				cursor = len(filtered) - 1
-			}
-		case KeyBackspace, KeyDelete:
-			if len(query) > 0 {
-				query = query[:len(query)-1]
-			}
-		case KeyEnter:
-			// Copy selected secret
-			if len(filtered) > 0 && cursor < len(filtered) {
-				it := filtered[cursor]
-				statusMsg, statusIsError = copySecret(ctx, a, it.Name, copyFunc)
-			}
-		case KeyRune:
-			r := kp.Rune
-			switch r {
-			case 'q', 'Q':
-				if query == "" {
-					fmt.Fprintln(os.Stderr)
-					return nil
-				}
-				query += string(r)
-			case 'c', 'C':
-				if query == "" && len(filtered) > 0 && cursor < len(filtered) {
-					it := filtered[cursor]
-					statusMsg, statusIsError = copySecret(ctx, a, it.Name, copyFunc)
-				} else {
-					query += string(r)
-				}
-			case 'v', 'V':
-				if query == "" && len(filtered) > 0 && cursor < len(filtered) {
-					it := filtered[cursor]
-					viewSecretDetails(ctx, a, it.Name)
-					statusMsg = prevStatus
-				} else {
-					query += string(r)
-				}
-			case 'a', 'A':
-				if query == "" {
-					newName, err := RunSetWizard(ctx, a, "")
-					if err == nil && newName != "" {
-						statusMsg = fmt.Sprintf("✓ 시크릿 '%s'이(가) 추가되었습니다.", newName)
-						items, _ = loadItems(ctx, a)
-					} else if err != nil && err != ErrCanceled {
-						statusMsg = fmt.Sprintf("오류: %v", err)
-						statusIsError = true
-					}
-				} else {
-					query += string(r)
-				}
-			case 'd', 'D':
-				if query == "" && len(filtered) > 0 && cursor < len(filtered) {
-					it := filtered[cursor]
-					ok, err := PromptConfirm(fmt.Sprintf("정말로 시크릿 '%s'을(를) 삭제하시겠습니까?", it.Name), false)
-					if err == nil && ok {
-						if err := a.Resolver.Delete(ctx, it.Name); err != nil {
-							statusMsg = fmt.Sprintf("삭제 실패: %v", err)
-							statusIsError = true
-						} else {
-							statusMsg = fmt.Sprintf("✓ 시크릿 '%s'이(가) 삭제되었습니다.", it.Name)
-							items, _ = loadItems(ctx, a)
-						}
-					}
-				} else {
-					query += string(r)
-				}
-			case 'r', 'R':
-				if query == "" {
-					items, err = loadItems(ctx, a)
-					if err != nil {
-						statusMsg = fmt.Sprintf("새로고침 실패: %v", err)
-						statusIsError = true
+		case managerDelete:
+			if len(filtered) > 0 && st.Cursor < len(filtered) {
+				it := filtered[st.Cursor]
+				ok, err := PromptConfirm(fmt.Sprintf("정말로 시크릿 '%s'을(를) 삭제하시겠습니까?", it.Name), false)
+				if err == nil && ok {
+					if err := a.Resolver.Delete(ctx, it.Name); err != nil {
+						st.Status = fmt.Sprintf("삭제 실패: %v", err)
+						st.StatusIsError = true
 					} else {
-						statusMsg = "목록을 새로고침했습니다."
+						st.Status = fmt.Sprintf("✓ 시크릿 '%s'이(가) 삭제되었습니다.", it.Name)
+						items, _ = loadItems(ctx, a)
 					}
-				} else {
-					query += string(r)
 				}
-			case 'j':
-				if query == "" && cursor < len(filtered)-1 {
-					cursor++
-				} else {
-					query += string(r)
-				}
-			case 'k':
-				if query == "" && cursor > 0 {
-					cursor--
-				} else {
-					query += string(r)
-				}
-			default:
-				query += string(r)
+			}
+		case managerRefresh:
+			items, err = loadItems(ctx, a)
+			if err != nil {
+				st.Status = fmt.Sprintf("새로고침 실패: %v", err)
+				st.StatusIsError = true
+			} else {
+				st.Status = "목록을 새로고침했습니다."
 			}
 		}
 	}
