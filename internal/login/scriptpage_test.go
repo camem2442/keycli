@@ -69,6 +69,8 @@ func TestFrameScriptWalksFrames(t *testing.T) {
 		exprLocation, exprDetect, exprOutcome, exprSubmit,
 		exprFocusUsername, exprFocusPassword, exprFocusOTP,
 		exprChangeUsername, exprChangePassword, exprChangeOTP,
+		clickLabelExpr("More options"),
+		hasLabelExpr("More options"),
 	}
 	var checks strings.Builder
 	for _, expr := range compile {
@@ -380,5 +382,129 @@ globalThis.document = {
 	passkey, _ := runDetectScript(t, body)
 	if passkey {
 		t.Fatal("plain login route was misread as a passkey step")
+	}
+}
+
+// runClickScript executes clickLabelExpr against a stub page and reports
+// whether a control was clicked and which one.
+func runClickScript(t *testing.T, label, body string) (clicked bool, hit string) {
+	t.Helper()
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+	quoted, err := json.Marshal(clickLabelExpr(label))
+	if err != nil {
+		t.Fatal(err)
+	}
+	harness := body + `
+globalThis.__hit = '';
+console.log(JSON.stringify((0,eval)(` + string(quoted) + `) ? globalThis.__hit : ''));
+`
+	path := filepath.Join(t.TempDir(), "click.js")
+	if err := os.WriteFile(path, []byte(harness), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(node, path).Output()
+	if err != nil {
+		t.Fatalf("node failed: %v", err)
+	}
+	var got string
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("unexpected node output: %s", out)
+	}
+	return got != "", got
+}
+
+func clickStubDoc(visible, hidden string) string {
+	var pushes []string
+	if visible != "" {
+		pushes = append(pushes, "nodes.push(make("+strconv.Quote(visible)+", false));")
+	}
+	if hidden != "" {
+		pushes = append(pushes, "nodes.push(make("+strconv.Quote(hidden)+", true));")
+	}
+	return `
+const style = (el) => (el.hidden
+  ? {display: 'none', visibility: 'hidden', opacity: '0'}
+  : {display: 'block', visibility: 'visible', opacity: '1'});
+const make = (text, hidden) => ({
+  hidden: hidden,
+  disabled: false,
+  readOnly: false,
+  innerText: text,
+  textContent: text,
+  ownerDocument: null,
+  getAttribute: () => null,
+  getBoundingClientRect: () => (hidden ? {width: 0, height: 0} : {width: 80, height: 24}),
+  click: function () { globalThis.__hit = this.innerText; },
+});
+const nodes = [];
+` + strings.Join(pushes, "\n") + `
+const doc = {
+  querySelectorAll: () => nodes,
+  defaultView: {getComputedStyle: style},
+};
+nodes.forEach(n => { n.ownerDocument = doc; });
+globalThis.location = {href: 'https://github.com/login', pathname: '/login'};
+globalThis.document = doc;
+`
+}
+
+// TestClickScriptClicksExactVisibleLabel covers the method picker: only the
+// visible control with the exact text is clicked.
+func TestClickScriptClicksExactVisibleLabel(t *testing.T) {
+	clicked, hit := runClickScript(t, "Authenticator app", clickStubDoc("Authenticator app", ""))
+	if !clicked || hit != "Authenticator app" {
+		t.Fatalf("clicked = %v hit = %q", clicked, hit)
+	}
+}
+
+// TestClickScriptIgnoresHiddenAndNearMatches proves the click cannot hit a
+// hidden control or a label that merely contains the wanted text.
+func TestClickScriptIgnoresHiddenAndNearMatches(t *testing.T) {
+	if clicked, _ := runClickScript(t, "Authenticator app", clickStubDoc("", "Authenticator app")); clicked {
+		t.Fatal("hidden control was clicked")
+	}
+	if clicked, _ := runClickScript(t, "Authenticator app", clickStubDoc("Use Authenticator app instead", "")); clicked {
+		t.Fatal("near-match label was clicked")
+	}
+}
+
+func runHasScript(t *testing.T, label, body string) bool {
+	t.Helper()
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+	quoted, err := json.Marshal(hasLabelExpr(label))
+	if err != nil {
+		t.Fatal(err)
+	}
+	harness := body + "\nconsole.log(JSON.stringify((0,eval)(" + string(quoted) + ")));\n"
+	path := filepath.Join(t.TempDir(), "has.js")
+	if err := os.WriteFile(path, []byte(harness), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(node, path).Output()
+	if err != nil {
+		t.Fatalf("node failed: %v", err)
+	}
+	var got bool
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("unexpected node output: %s", out)
+	}
+	return got
+}
+
+func TestHasScriptSeesOnlyVisibleExactLabels(t *testing.T) {
+	if !runHasScript(t, "Authenticator app", clickStubDoc("Authenticator app", "")) {
+		t.Fatal("visible exact label was not found")
+	}
+	if runHasScript(t, "Authenticator app", clickStubDoc("", "Authenticator app")) {
+		t.Fatal("hidden label was reported present")
+	}
+	if runHasScript(t, "Authenticator app", clickStubDoc("Authenticator app now", "")) {
+		t.Fatal("near-match label was reported present")
 	}
 }

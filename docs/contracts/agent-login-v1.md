@@ -28,7 +28,14 @@ origin = "https://github.com"
 username = "octocat"        # 선택: 로그인 메타데이터보다 우선
 approved_at = "2026-12-05T00:00:00Z"
 auto = true                 # false면 매 실행마다 사람 승인 필요
+otp_path = ["More options", "Authenticator app"]  # 선택: 2단계 방법 선택 클릭 순서
 ```
+
+- `otp_path`는 **보이는 컨트롤의 정확한 텍스트**만 받는다(최대 5단계, 각 1-80자).
+  비밀번호 제출 뒤 패스키가 기본으로 제시되어 코드 필드가 숨은 사이트에서,
+  사용자가 승인한 클릭 순서로 코드 필드를 드러낸다. 한 단계라도 정확히
+  일치하는 보이는 컨트롤이 없으면 추측하지 않고 `needs_user:otp_path_missing`으로
+  끝난다. 이 순서는 비밀번호 단계 **이전에는 실행되지 않는다**.
 
 - `HOST`는 **registrable domain**(eTLD+1)만 허용한다. `www.github.com`
   같은 하위 도메인을 승인하려 하면 `github.com`을 안내한다.
@@ -101,9 +108,12 @@ allow = ["gh-login", "gh-login.otp"]
    iframe 안 폼에는 키 이벤트가 top 문서로 라우팅될 수 있어 Enter만 쓰지 않는다.
 7. 같은 화면에 OTP 필드가 있으면 코드를 입력한다. 없으면 `--otp-wait`
    (기본 6초) 동안 두 번째 단계 코드 필드를 기다린다.
-8. 비밀번호 필드 없이 OTP 필드만 있는 페이지(이전 실행에서 넘어간 2단계)는
+8. 비밀번호 제출 뒤 패스키 단계가 보이면 `otp_path`가 설정된 경우에만 그
+   순서대로 보이는 컨트롤을 클릭해 코드 필드를 찾는다. 설정이 없거나 단계가
+   없으면 `needs_user`로 넘긴다.
+9. 비밀번호 필드 없이 OTP 필드만 있는 페이지(이전 실행에서 넘어간 2단계)는
    **코드만** 입력·제출한다. 이 경로는 비밀번호를 읽지 않는다.
-9. OTP seed가 없으면 `needs_user:otp_missing`으로 사람에게 넘긴다.
+10. OTP seed가 없으면 `needs_user:otp_missing`으로 사람에게 넘긴다.
 
 ## 결과 판정
 
@@ -145,7 +155,7 @@ origin 검증은 `kc login`과 동일하며, 승인 목록에 없는 사이트�
 | `filled` | 비밀번호(+OTP) 입력·제출 완료, verdict 없음 | 0 |
 | `rejected` | 페이지가 인증 실패를 표시 | 1 |
 | `needs_approval` | 승인 목록에 없음 / `auto=false` | 3 |
-| `needs_user` | CAPTCHA·passkey·cross-origin iframe·origin 변경·OTP seed 없음 | 3 |
+| `needs_user` | CAPTCHA·passkey·cross-origin iframe·origin 변경·OTP seed 없음·`otp_path` 단계 없음 | 3 |
 | `denied` | 미들웨어 정책이 자격증명 읽기를 거부 | 5 |
 | `failed` | CDP·페이지 조작 실패 | 1 |
 | usage | 잘못된 `--site`/`--cdp`/플래그 | 64 |

@@ -11,6 +11,10 @@ type LoginSite struct {
 	Origin     string `toml:"origin,omitempty"`
 	Username   string `toml:"username,omitempty"`
 	ApprovedAt string `toml:"approved_at,omitempty"`
+	// OTPPath lists the visible controls to click, in order, when the second
+	// factor page hides the code field behind a method picker. Each entry must
+	// match the control's exact text. Empty means no extra clicks.
+	OTPPath []string `toml:"otp_path,omitempty"`
 	// Auto keeps the entry usable without another human prompt. Nil defaults
 	// to true; an explicit false makes every run ask again.
 	Auto *bool `toml:"auto,omitempty"`

@@ -26,11 +26,14 @@ const (
 
 // Needs-user reasons. They are stable strings so an agent can branch on them.
 const (
-	ReasonCaptcha        = "captcha"
-	ReasonPasskey        = "passkey"
-	ReasonNoPassword     = "no_password_field"
-	ReasonNoUsername     = "no_username"
-	ReasonOTPMissing     = "otp_missing"
+	ReasonCaptcha    = "captcha"
+	ReasonPasskey    = "passkey"
+	ReasonNoPassword = "no_password_field"
+	ReasonNoUsername = "no_username"
+	ReasonOTPMissing = "otp_missing"
+	// ReasonOTPPathMissing means a configured method-picker step was not found,
+	// so the code field never appeared. A human must pick the method.
+	ReasonOTPPathMissing = "otp_path_missing"
 	ReasonOriginChanged  = "origin_changed"
 	ReasonOTPUnavailable = "otp_unavailable"
 	// ReasonIframeCrossOrigin means the form may live in a cross-origin frame,
@@ -67,6 +70,9 @@ type Site struct {
 	OTP        string
 	Origin     string
 	Username   string
+	// OTPPath is a bounded, user-approved click sequence that reveals the
+	// one-time-code field. It never runs before the password step.
+	OTPPath []string
 }
 
 // OTPName returns the entry that holds the TOTP seed for this site.

@@ -20,6 +20,8 @@ kc login sites
 - 승인은 `~/.config/kc/config.toml`의 `[login."github.com"]`에 기록된다.
 - `kc login revoke github.com`으로 즉시 제거한다.
 - `--no-auto`로 승인하면 매 실행마다 사람 확인이 필요하다.
+- 2단계가 패스키를 기본으로 제시해 코드 필드가 숨는 사이트는
+  `--otp-path`로 방법 선택 클릭 순서를 승인한다. 아래 5절 참고.
 
 ## 2. 에이전트: 로그인
 
@@ -128,11 +130,33 @@ kc audit --since 1h                           # 자격증명 읽기 감사
 | `2 pages belong to this site` | 같은 사이트 탭이 둘 이상 — `webSocketDebuggerUrl`을 직접 지정한다 |
 | `needs_user` + `no_username` | `--username` 또는 `kind=login` 메타데이터 필요 |
 | `needs_user` + `otp_missing` | OTP seed 항목이 없음 (`--otp`로 지정) |
+| `needs_user` + `otp_path_missing` | `--otp-path` 단계가 화면에 없음 — 텍스트를 확인하거나 사람이 방법 선택 |
 | `filled` + `login_unconfirmed` | 제출 후 세션 표시·URL 변경 근거를 못 찾음 → `kc login status`로 확인 |
 | `filled` + `still_on_form` | 제출 후에도 비밀번호 필드가 보임(검증 실패·JS 지연) |
 | `rejected` | 페이지가 인증 실패를 표시 → 자격증명 수정 후 재시도 |
 
-## 5. 하지 않는 것
+## 5. 사이트별 2단계 경로 카탈로그
+
+일부 사이트는 2단계에서 **패스키를 기본**으로 제시하고 코드 입력을
+`More options` 같은 메뉴 뒤에 숨긴다. 이때 `--otp-path`에 보이는 컨트롤의
+정확한 텍스트를 순서대로 승인하면, keycli가 그 클릭만 수행하고 코드 필드가
+나타나면 OTP를 채운다. 패스키 자체는 여전히 자동화하지 않는다.
+
+```bash
+kc login approve github.com --credential github.com-camem2442-gmail.com \
+  --otp github.com-camem2442-gmail.com.otp \
+  --otp-path "More options" --otp-path "Authenticator app" --yes
+```
+
+| 사이트 | `otp_path` | 확인일 | 비고 |
+|---|---|---|---|
+| `github.com` | `["More options", "Authenticator app"]` | 2026-12-06 | `/sessions/two-factor/webauthn` → `/sessions/two-factor/app`. 화면 문구가 바뀌면 `otp_path_missing`으로 안전하게 멈춘다. |
+
+- 단계는 **정확히 일치하는 보이는 컨트롤**만 클릭한다(부분 일치·숨은 요소 불가).
+- 최대 5단계. 새 사이트는 실제 화면에서 문구를 확인한 뒤 추가하고 확인일을 남긴다.
+- 문구가 바뀌면 추측하지 않고 `needs_user:otp_path_missing`으로 사람에게 넘긴다.
+
+## 6. 하지 않는 것
 
 - Apple Passwords 직접 읽기: macOS의 Data Protection keychain과 서명
   entitlement, Safari 자동화 창 격리 때문에 불가능하다. CSV 왕복을 쓴다.

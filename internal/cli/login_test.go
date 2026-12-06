@@ -174,6 +174,33 @@ func TestLoginApproveRequiresForceToChange(t *testing.T) {
 	}
 }
 
+func TestLoginApproveAddsOTPPathWithoutForce(t *testing.T) {
+	home := t.TempDir()
+	run := loginCLI(t, home)
+	if code, out := run("login", "approve", "example.com", "--credential", "demo", "--no-auto", "--yes"); code != 0 {
+		t.Fatalf("first approve code = %d output = %s", code, out)
+	}
+	code, out := run("login", "approve", "example.com", "--credential", "demo",
+		"--otp-path", "More options", "--otp-path", "Authenticator app", "--yes")
+	if code != 0 {
+		t.Fatalf("re-approve code = %d output = %s", code, out)
+	}
+	cfg, _, err := config.Load(home)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	entry := cfg.Login["example.com"]
+	if len(entry.OTPPath) != 2 || entry.OTPPath[0] != "More options" || entry.OTPPath[1] != "Authenticator app" {
+		t.Fatalf("otp_path = %v", entry.OTPPath)
+	}
+	if entry.AutoEnabled() {
+		t.Fatal("re-approve reset auto=false")
+	}
+	if code, out := run("login", "approve", "example.com", "--credential", "demo", "--otp-path", "", "--yes"); code != 64 {
+		t.Fatalf("empty otp-path step code = %d, want 64; output = %s", code, out)
+	}
+}
+
 func TestLoginStatusChecksApprovalBeforeConnecting(t *testing.T) {
 	home := t.TempDir()
 	run := loginCLI(t, home)
