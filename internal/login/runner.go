@@ -368,6 +368,15 @@ func waitOutcome(ctx context.Context, c *cdp, opt Options, res Result, before st
 			obs, oerr := observePage(ctx, c)
 			if oerr == nil {
 				if obs.Error {
+					// A challenge widget can be injected right after the failure
+					// text appears (Cloudflare Turnstile), so give it one short
+					// window before calling the credential rejected.
+					if err := sleep(ctx, 500*time.Millisecond); err == nil {
+						if again, aerr := detect(ctx, c); aerr == nil && again.Captcha {
+							res.Status, res.Reason = StatusNeedsUser, ReasonCaptcha
+							return res
+						}
+					}
 					res.Status, res.Reason = StatusRejected, ReasonLoginError
 					return res
 				}

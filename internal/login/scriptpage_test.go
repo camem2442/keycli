@@ -508,3 +508,80 @@ func TestHasScriptSeesOnlyVisibleExactLabels(t *testing.T) {
 		t.Fatal("near-match label was reported present")
 	}
 }
+
+// detectStubDoc builds a page with one text field and one password field. It
+// lets the detect script exercise field matching without a browser.
+func detectStubDoc(name, aria string) string {
+	return `
+const style = () => ({display: 'block', visibility: 'visible', opacity: '1'});
+const mk = (type, name, aria) => ({
+  type: type,
+  name: name,
+  id: name,
+  placeholder: '',
+  autocomplete: '',
+  disabled: false,
+  readOnly: false,
+  ownerDocument: null,
+  getAttribute: (n) => (n === 'aria-label' ? aria : null),
+  setAttribute: () => {},
+  getBoundingClientRect: () => ({width: 120, height: 24}),
+});
+const user = mk('text', ` + strconv.Quote(name) + `, ` + strconv.Quote(aria) + `);
+const pass = mk('password', 'pw', '비밀번호');
+const doc = {
+  querySelectorAll: () => [user, pass],
+  querySelector: () => null,
+  defaultView: {getComputedStyle: style},
+};
+user.ownerDocument = doc;
+pass.ownerDocument = doc;
+globalThis.location = {href: 'https://nid.naver.com/nidlogin.login', pathname: '/nidlogin.login'};
+globalThis.document = doc;
+`
+}
+
+// TestDetectFindsNonEnglishIDField covers Naver: the ID field is name=id with
+// an aria-label of "아이디 또는 전화번호" and no English hint.
+func TestDetectFindsNonEnglishIDField(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+	quoted, err := json.Marshal(exprDetect)
+	if err != nil {
+		t.Fatal(err)
+	}
+	harness := detectStubDoc("id", "아이디 또는 전화번호") + "\nconsole.log(JSON.stringify((0,eval)(" + string(quoted) + ")));\n"
+	path := filepath.Join(t.TempDir(), "detect-user.js")
+	if err := os.WriteFile(path, []byte(harness), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(node, path).Output()
+	if err != nil {
+		t.Fatalf("node failed: %v", err)
+	}
+	var got struct {
+		User bool `json:"user"`
+	}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("unexpected node output: %s", out)
+	}
+	if !got.User {
+		t.Fatal("name=id field was not treated as the username")
+	}
+}
+
+func TestDetectTreatsGooglePasskeyRoute(t *testing.T) {
+	body := `
+globalThis.location = {href: 'https://accounts.google.com/v3/signin/challenge/pk?x=1', pathname: '/v3/signin/challenge/pk'};
+globalThis.document = {
+  querySelectorAll: () => [],
+  defaultView: {getComputedStyle: () => ({display: 'block', visibility: 'visible', opacity: '1'})},
+};
+`
+	passkey, pass := runDetectScript(t, body)
+	if pass || !passkey {
+		t.Fatalf("passkey = %v pass = %v", passkey, pass)
+	}
+}

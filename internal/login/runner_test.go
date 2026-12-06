@@ -887,3 +887,68 @@ func TestRunWaitsForLateFocusableField(t *testing.T) {
 		t.Fatalf("typed = %q", typed)
 	}
 }
+
+func TestRunReportsCaptchaInjectedAfterError(t *testing.T) {
+	page := &fakePage{
+		origin: "https://dash.cloudflare.com/login",
+		detects: []map[string]any{
+			fields(true, true, false, false, false),
+			fields(true, true, false, false, false),
+			fields(false, false, false, true, false),
+		},
+		outcome: map[string]any{"error": true, "session": false},
+	}
+	url := startFakePage(t, page)
+	res, err := Run(context.Background(), Options{
+		Site:     Site{Host: "cloudflare.com", Credential: "demo"},
+		CDPURL:   url,
+		Username: "demo",
+		Password: []byte("synthetic-password"),
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.Status != StatusNeedsUser || res.Reason != ReasonCaptcha {
+		t.Fatalf("status = %q reason = %q", res.Status, res.Reason)
+	}
+}
+
+func TestRunUsesOTPPathToRevealPasswordStep(t *testing.T) {
+	page := &fakePage{
+		origin: "https://accounts.google.com/v3/signin/challenge/pk",
+		detects: []map[string]any{
+			fields(false, false, false, false, true),
+			fields(true, true, false, false, false),
+			fields(false, false, false, false, false),
+		},
+		outcome:     map[string]any{"error": false, "session": true},
+		afterOrigin: "https://myaccount.google.com/",
+	}
+	url := startFakePage(t, page)
+	res, err := Run(context.Background(), Options{
+		Site: Site{
+			Host:       "google.com",
+			Credential: "demo",
+			OTPPath:    []string{"다른 방법 시도", "비밀번호 입력"},
+		},
+		CDPURL:   url,
+		Username: "alice@example.com",
+		Password: []byte("synthetic-password"),
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.Status != StatusOK {
+		t.Fatalf("status = %q reason = %q", res.Status, res.Reason)
+	}
+	page.mu.Lock()
+	clicks := page.clicks
+	typed := strings.Join(page.typed, "|")
+	page.mu.Unlock()
+	if clicks != 2 {
+		t.Fatalf("clicks = %d, want 2", clicks)
+	}
+	if !strings.Contains(typed, "alice@example.com") || !strings.Contains(typed, "synthetic-password") {
+		t.Fatalf("typed = %q", typed)
+	}
+}
