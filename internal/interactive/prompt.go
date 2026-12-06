@@ -81,9 +81,15 @@ func readLineStatus(reader *bufio.Reader, out io.Writer, label string, defaultVa
 
 // PromptPassword prompts for a hidden secret string.
 func PromptPassword(label string) ([]byte, error) {
-	fmt.Fprintf(os.Stderr, "%s: ", label)
-	b, err := term.ReadPassword(int(os.Stdin.Fd()))
-	fmt.Fprintln(os.Stderr)
+	return promptPassword(int(os.Stdin.Fd()), os.Stderr, label, term.ReadPassword)
+}
+
+// promptPassword takes the terminal reader as a function so the label, the
+// newline and the error path can be tested without a TTY.
+func promptPassword(fd int, out io.Writer, label string, read func(int) ([]byte, error)) ([]byte, error) {
+	fmt.Fprintf(out, "%s: ", label)
+	b, err := read(fd)
+	fmt.Fprintln(out)
 	if err != nil {
 		return nil, err
 	}

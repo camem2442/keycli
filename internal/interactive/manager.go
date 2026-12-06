@@ -269,31 +269,56 @@ func copySecret(ctx context.Context, a *app.App, name string, copyFunc Clipboard
 	return fmt.Sprintf("✓ '%s' 클립보드에 복사 완료 (%v 후 자동 삭제)", name, clip.AutoClearDelay()), false
 }
 
-func viewSecretDetails(ctx context.Context, a *app.App, name string) {
+// secretDetail is the metadata and value the details view renders. It is
+// loaded before any prompt so a read error cannot leave the screen half drawn.
+type secretDetail struct {
+	Name        string
+	BackendName string
+	Source      string
+	Value       []byte
+}
+
+func loadSecretDetail(ctx context.Context, a *app.App, name string) (secretDetail, error) {
 	val, backendName, src, err := a.Resolver.GetWithSource(ctx, name)
+	if err != nil {
+		return secretDetail{}, err
+	}
+	return secretDetail{Name: name, BackendName: backendName, Source: src, Value: val}, nil
+}
+
+func renderSecretHeader(d secretDetail) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "\n%s%s=== 시크릿 상세 정보: %s ===%s\n", Bold, Cyan, d.Name, Reset)
+	fmt.Fprintf(&b, "  저장소: %s\n", d.BackendName)
+	if d.Source != "" {
+		fmt.Fprintf(&b, "  출처:   %s\n", d.Source)
+	}
+	fmt.Fprintf(&b, "  크기:   %d 바이트\n", len(d.Value))
+	return b.String()
+}
+
+func renderSecretValue(value []byte, reveal bool) string {
+	if reveal {
+		return fmt.Sprintf("  %s값:%s    %s\n", Bold, Reset, string(value))
+	}
+	masked := strings.Repeat("*", len(value))
+	if len(value) > 20 {
+		masked = strings.Repeat("*", 20) + "..."
+	}
+	return fmt.Sprintf("  %s값:%s    %s %s(마스킹됨)%s\n", Bold, Reset, masked, Gray, Reset)
+}
+
+func viewSecretDetails(ctx context.Context, a *app.App, name string) {
+	d, err := loadSecretDetail(ctx, a, name)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "\n%s오류: %v%s\n", Red, err, Reset)
 		PromptLine("계속하려면 Enter를 누르세요", "")
 		return
 	}
 
-	fmt.Fprintf(os.Stderr, "\n%s%s=== 시크릿 상세 정보: %s ===%s\n", Bold, Cyan, name, Reset)
-	fmt.Fprintf(os.Stderr, "  저장소: %s\n", backendName)
-	if src != "" {
-		fmt.Fprintf(os.Stderr, "  출처:   %s\n", src)
-	}
-	fmt.Fprintf(os.Stderr, "  크기:   %d 바이트\n", len(val))
-
+	fmt.Fprint(os.Stderr, renderSecretHeader(d))
 	reveal, _ := PromptConfirm("시크릿 값을 화면에 표시하시겠습니까?", false)
-	if reveal {
-		fmt.Fprintf(os.Stderr, "  %s값:%s    %s\n", Bold, Reset, string(val))
-	} else {
-		masked := strings.Repeat("*", len(val))
-		if len(val) > 20 {
-			masked = strings.Repeat("*", 20) + "..."
-		}
-		fmt.Fprintf(os.Stderr, "  %s값:%s    %s %s(마스킹됨)%s\n", Bold, Reset, masked, Gray, Reset)
-	}
+	fmt.Fprint(os.Stderr, renderSecretValue(d.Value, reveal))
 	fmt.Fprintln(os.Stderr)
 	PromptLine("메뉴로 돌아가려면 Enter를 누르세요", "")
 }

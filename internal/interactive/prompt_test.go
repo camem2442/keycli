@@ -148,3 +148,37 @@ func TestReadLineStatusDistinguishesEOFFromBlank(t *testing.T) {
 		})
 	}
 }
+
+func TestPromptPasswordInjectedReader(t *testing.T) {
+	var out bytes.Buffer
+	gotFD := -1
+	got, err := promptPassword(7, &out, "비밀 값 입력", func(fd int) ([]byte, error) {
+		gotFD = fd
+		return []byte("hidden-value"), nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "hidden-value" || gotFD != 7 {
+		t.Fatalf("value=%q fd=%d", got, gotFD)
+	}
+	if out.String() != "비밀 값 입력: \n" {
+		t.Fatalf("prompt output = %q", out.String())
+	}
+}
+
+func TestPromptPasswordPropagatesReadError(t *testing.T) {
+	var out bytes.Buffer
+	boom := errors.New("no tty")
+	got, err := promptPassword(0, &out, "비밀 값 입력", func(int) ([]byte, error) {
+		return nil, boom
+	})
+	if !errors.Is(err, boom) || got != nil {
+		t.Fatalf("got %q, err %v", got, err)
+	}
+	// The label and the newline are still written so the terminal is left on
+	// a fresh line after the failed read.
+	if out.String() != "비밀 값 입력: \n" {
+		t.Fatalf("prompt output = %q", out.String())
+	}
+}

@@ -74,9 +74,14 @@
   스크립트 콘솔로 선택·복사·필터·해제·종료·취소·읽기 오류·raw 오류를
   실제 루프 경로에서 테스트해 interactive 64.1→80.3%. 실제 TTY 렌더링과
   `PromptPassword`는 여전히 NOT VERIFIED다.
-- **남음 (감사 P2)**: `config.Save`의 나머지 호출 경로 정리.
-- **남음 (감사 P3)**: `PromptPassword`와 `viewSecretDetails`의 TTY 출력
-  하네스. 루프 배선·마법사 프롬프트 세션은 #147·#148에서 커버했다.
+- **#149** `test(interactive)`: 상세 보기의 메타데이터 로드·헤더·값
+  마스킹/공개 렌더를 순수 함수로 분리하고, `PromptPassword`에 터미널
+  리더를 주입할 수 있게 했다. interactive 80.3→83.1%. 남은 0%는 실제
+  터미널 래퍼와 `viewSecretDetails`의 대화형 셸뿐이다.
+- **감사 P2 해소**: 프로덕션 `config.Save` 호출자는 없다(그룹 명령은 모두
+  `Update`, `Save`는 테스트 시드 전용).
+- **남음 (감사 P3)**: 실제 TTY 렌더링·키 입력·`viewSecretDetails` 셸의
+  네이티브 수용. 주입식 경로는 #144~#149에서 커버했다.
 - **NOT VERIFIED**: 실제 provider(GitHub 등) 브라우저 로그인, Safari/iPhone,
   Credential Provider, macOS 실기기 수용은 이번 변경 범위가 아니다.
 

@@ -26,7 +26,7 @@
 | F9 | Medium | 아키텍처 문서가 실제와 불일치. login/passkey/otp/rotation/effect 언급 0회, README의 “네트워크는 target만”도 부정확. | `architecture.md` 70줄, README | **수정**: architecture.md 재작성, README 네트워크 문장 정정 |
 | F10 | Low | 상태 파일마다 temp+rename/flock 구현이 중복되고 로그 회전이 없다. | `passkey`, `otpstate`, `ledger`, `config` | **수정** #123·#132: `statefile` 공용화, `logfile` 크기 회전 |
 | F11 | Low | `middleware.Item` 미사용, `networkSkip()` 항상 true, `Capabilities.Interactive`는 설정만 하고 읽지 않음. | 각 패키지 | **수정** #128·#132: `middleware.Item` 제거, `networkSkip` 인라인, `plugin list`가 `Interactive` 표시 |
-| F12 | Low | `interactive` 984 LOC/테스트 1파일, `cdp`·`secretmeta`·`doctor` 단위 테스트 0, node 테스트는 node 없으면 skip. | 패키지별 LOC | **부분** #128·#132·#144·#146·#147·#148: `cdp`·`secretmeta`·`doctor`·`interactive` 테스트. #144로 interactive 12→34.9%, login 74.2→78.9%, site 0→86.5%. #146 키 상태머신 51.0%, #147 마법사 프롬프트 64.1%, #148 콘솔 주입 루프 80.3%. 실제 TTY·`PromptPassword`는 후속 |
+| F12 | Low | `interactive` 984 LOC/테스트 1파일, `cdp`·`secretmeta`·`doctor` 단위 테스트 0, node 테스트는 node 없으면 skip. | 패키지별 LOC | **부분** #128·#132·#144·#146·#147·#148·#149: `cdp`·`secretmeta`·`doctor`·`interactive` 테스트. #144로 interactive 12→34.9%, login 74.2→78.9%, site 0→86.5%. #146 키 상태머신 51.0%, #147 마법사 프롬프트 64.1%, #148 콘솔 주입 루프 80.3%, #149 상세 렌더·비밀번호 주입 83.1%. 실제 TTY 셸은 후속 |
 
 ## 잘 지켜지는 경계
 
@@ -38,8 +38,8 @@
 
 ## 남은 작업
 
-1. **P2**: config에 남은 `Save` 호출자 정리(현재는 그룹 명령이 모두 `Update` 사용).
-2. **P3**: `PromptPassword`와 `viewSecretDetails`의 TTY 출력 하네스(F12 잔여). 프롬프트 파싱, 뷰포트·렌더, 복사·목록, login 2단계·result·origin 규칙은 #144, 키 상태 전이는 #146, 마법사 프롬프트 세션은 #147, 콘솔 주입 루프는 #148에서 커버했다.
+1. **P2 해소**: 프로덕션에서 `config.Save` 호출자는 없다. 그룹 명령은 모두 `Update`를 쓰고, `Save`는 테스트가 초기 config를 시드할 때만 남는다.
+2. **P3**: 실제 TTY 렌더링·키 입력과 `viewSecretDetails` 대화형 셸의 네이티브 수용(F12 잔여). 프롬프트 파싱, 뷰포트·렌더, 복사·목록, login 2단계·result·origin 규칙은 #144, 키 상태 전이는 #146, 마법사 프롬프트 세션은 #147, 콘솔 주입 루프는 #148, 상세 렌더·비밀번호 주입은 #149에서 커버했다.
 
 ## 감사 한계
 
