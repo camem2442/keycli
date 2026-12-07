@@ -56,6 +56,8 @@ run_docs() {
   bash -n "$ROOT/scripts/install.sh"
   bash -n "$ROOT/scripts/check-rules.sh"
   bash "$ROOT/scripts/check-rules.sh"
+  python3 -B "$ROOT/scripts/check-docs.py" --self-test
+  python3 -B "$ROOT/scripts/check-docs.py"
   bash -n "$ROOT/scripts/verify-mcp-binary.sh"
   bash "$ROOT/scripts/tests/test-device-debt.sh"
   python3 -B "$ROOT/scripts/tests/test-dev-cas-pilot.py"
