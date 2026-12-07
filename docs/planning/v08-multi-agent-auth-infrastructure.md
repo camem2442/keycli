@@ -57,7 +57,7 @@ Human-owned local secret origin (macOS Keychain / encrypted file)
 | Consumer | Default delivery | Owning verification | Status |
 |---|---|---|---|
 | Cursor local | Keychain/file via `kc exec --require --only` + optional helper | Live GUI and policy deny/allow + short-lived fake secret | PARTIAL |
-| Cursor Cloud | Platform environment secret + `kc doctor`, scoped `kc exec` | Fresh VM, bound release SHA, exact permitted command, no leaked value | **COMPLETE for the allowlist contract** — single Linux VM, released `v0.7.2`, A/B/C = 0/5/2 with child spawn only on allow ([receipt](../reviews/2026-11-08-kc-cursor-cloud-p3-01.md)). `policy_digest` 재현, `pin_match`, `deny` 기능, 실제 provider 자격증명은 **NOT VERIFIED** |
+| Cursor Cloud | Platform environment secret + `kc doctor`, scoped `kc exec` | Fresh VM, bound release SHA, exact permitted command, no leaked value | **COMPLETE for the allowlist contract** — single Linux VM, released `v0.7.2`, A/B/C = 0/5/2 with child spawn only on allow ([receipt](../reviews/2026-11-08-kc-cursor-cloud-p3-01.md)). `policy_digest` reproduction, the `pin_match` and `deny` features, and real provider credentials are **NOT VERIFIED** |
 | Claude Code local/cloud | Native platform secret or per-host local resolver; `CLAUDE.md` rules | One CLI turn with required non-secret output + deny/no-child scenario | NOT VERIFIED |
 | Codex local/cloud | Native platform secret or per-host resolver; `AGENTS.md` rules | Same independent single-turn and phase-specific secret presence | NOT VERIFIED |
 | OpenCode standalone | `kc exec` into `--standalone`; no background service secret persistence | One turn plus no `service.json` secret write | PARTIAL |
@@ -84,10 +84,10 @@ Human-owned local secret origin (macOS Keychain / encrypted file)
 
 ### C. Transmission and lifecycle
 
-- Cursor alias real PUT → list name → DELETE using a temporary secret: **COMPLETE** (2026-11-08, [receipt](../reviews/2026-11-08-kc-p4-cursor-alias-put.md)). v0.7.0 alias dry-run alone was not sufficient. `--repos` 범위, `secret_name_ambiguous`, 1000 상한, GUI 주입은 **NOT VERIFIED**.
-- Cloudflare: fake-Wrangler CI **COMPLETE**, and a separate permissioned test Worker push → verify → delete is **COMPLETE** (2026-11-08, [receipt](../reviews/2026-11-08-kc-p4-cloudflare-push.md)) — no production rotation. 무료 플랜 한도·반복 예산·롤백은 **NOT VERIFIED**.
+- Cursor alias real PUT → list name → DELETE using a temporary secret: **COMPLETE** (2026-11-08, [receipt](../reviews/2026-11-08-kc-p4-cursor-alias-put.md)). v0.7.0 alias dry-run alone was not sufficient. `--repos` scope, `secret_name_ambiguous`, the 1000 limit and GUI injection are **NOT VERIFIED**.
+- Cloudflare: fake-Wrangler CI **COMPLETE**, and a separate permissioned test Worker push → verify → delete is **COMPLETE** (2026-11-08, [receipt](../reviews/2026-11-08-kc-p4-cloudflare-push.md)) — no production rotation. free-plan limits, repeated budget and rollback are **NOT VERIFIED**.
 - Do not expand GitHub `--user`/`codespaces`/`agents` until a concrete consumer needs them.
-- Add credential expiry/rotation/cleanup ownership: **import overwrite refusal + no-expiry warning COMPLETE** (2026-11-08, [ownership](../reviews/2026-11-08-credential-lifecycle-ownership.md)); rotation/cleanup ownership documented. 자동 갱신·전역 스윕은 **비목표**로 유지한다.
+- Add credential expiry/rotation/cleanup ownership: **import overwrite refusal + no-expiry warning COMPLETE** (2026-11-08, [ownership](../reviews/2026-11-08-credential-lifecycle-ownership.md)); rotation/cleanup ownership documented. Automatic renewal and global sweeps remain **non-goals**.
 
 ### D. Common verification integration
 

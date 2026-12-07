@@ -2,25 +2,25 @@
 status: accepted
 date: 2026-12-05
 ---
-# 0008 — 상태 파일은 원자적으로 쓰고 sidecar 잠금을 쓴다
+# 0008 — State files are written atomically with a sidecar lock
 
-## 맥락
+## Context
 
-- `config.toml`은 사람이 소유한 trust input이다. 승인 항목·정책·실행 명령이 들어 있으므로 잘린 파일이나 중간 상태가 남으면 이후 명령이 승인을 잃거나 잘못 실행될 수 있다.
-- 기존 `config.Save`는 `os.WriteFile`로 대상 파일을 직접 덮어썼다. 반면 `store.age`, `passkeys.json`, `otp-state.json`은 이미 temp+rename을 썼지만 디렉터리 fsync와 공용 헬퍼가 없었다.
-- 승인 명령은 시작 시 읽은 전체 config를 다시 쓰므로 동시에 두 명령이 실행되면 마지막 쓰기가 이길 수 있다.
+- `config.toml` is a human-owned trust input. It holds approvals, policy and exec commands, so a truncated file or an intermediate state can make later commands lose approvals or run the wrong thing.
+- The old `config.Save` overwrote the target file directly with `os.WriteFile`. Meanwhile `store.age`, `passkeys.json` and `otp-state.json` already used temp+rename but had no directory fsync or shared helper.
+- Approval commands rewrite the entire config they read at startup, so when two commands run at once the last write can win.
 
-## 결정
+## Decision
 
-1. `internal/statefile`에 `WriteAtomic`(temp → chmod → fsync → rename → best-effort 디렉터리 fsync)과 `WithLock`(sidecar `path+".lock"`에 `flock`)을 둔다.
-2. `config.Save`, `passkey.Save`, `otpstate.Save`는 이 헬퍼를 사용한다.
-3. 잠금은 **쓰기 구간**을 직렬화한다. 승인처럼 읽고-수정-쓰는 명령은 `config.Update(home, fn)`을 쓴다. `Update`는 잠금 안에서 현재 파일을 다시 읽고 `fn`을 적용한 뒤 원자적으로 쓴다. 잠금 밖에서 미리 읽은 값으로 전체 문서를 덮어쓰는 `config.Save`는 호출자가 merge를 보장할 때만 쓴다.
-4. 디렉터리 fsync가 플랫폼·파일시스템에서 지원되지 않으면(`EINVAL`, `ENOTSUP`) 무시한다. rename 자체는 이미 원자적이다.
+1. Add `internal/statefile` with `WriteAtomic` (temp → chmod → fsync → rename → best-effort directory fsync) and `WithLock` (`flock` on the sidecar `path+".lock"`).
+2. `config.Save`, `passkey.Save` and `otpstate.Save` use these helpers.
+3. The lock serializes the **write section**. Read-modify-write commands such as approvals use `config.Update(home, fn)`. Inside the lock, `Update` re-reads the current file, applies `fn`, then writes atomically. Use `config.Save`, which overwrites the whole document with values read earlier outside the lock, only when the caller guarantees the merge.
+4. Ignore directory fsync when the platform or filesystem does not support it (`EINVAL`, `ENOTSUP`). The rename itself is already atomic.
 
-## 결과
+## Outcome
 
-- 크래시·동시 쓰기에서도 상태 파일은 이전 문서 또는 새 문서 중 하나로 남는다.
-- `link`, `login`, `passkey`, `setup-git`의 config 변경은 `Update`를 거치므로 서로 다른 항목을 동시에 승인해도 한쪽이 사라지지 않는다.
-- 서로 같은 키를 동시에 바꾸는 경우에는 마지막 쓰기가 이긴다. 이는 사용자 의도 충돌이므로 merge 대상이 아니다.
-- 변경이 없으면 `fn`이 `config.ErrNoChange`를 반환해 파일을 다시 인코딩하지 않는다. 재실행이 사용자가 추가한 주석이나 Go 구조체에 없는 필드를 지우지 않는다.
-- 새 상태 파일은 같은 헬퍼를 재사용할 수 있다.
+- Even after a crash or a concurrent write, a state file is left as either the previous document or the new one.
+- Config changes from `link`, `login`, `passkey` and `setup-git` go through `Update`, so approving different items at the same time does not make either disappear.
+- When two commands change the same key at the same time, the last write wins. That is a conflict of user intent, not something to merge.
+- When nothing changed, `fn` returns `config.ErrNoChange` and the file is not re-encoded. Re-running does not erase comments the user added or fields absent from the Go structs.
+- New state files can reuse the same helpers.

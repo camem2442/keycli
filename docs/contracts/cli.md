@@ -1,79 +1,79 @@
 ---
 status: implemented
 ---
-# CLI 계약
+# CLI contract
 
-## 에이전트용
+## For agents
 
-| 명령 | 동작 |
+| command | behavior |
 |---|---|
-| `kc ls [--json] [--all] [--stale]` | 사용 가능한 이름과 메타데이터(저장소, 메모, 만료일). **값은 절대 출력하지 않음**. 정책으로 읽기 거부된 이름은 기본 숨김(`--all`이면 `(policy:<reason>)` 표시·JSON `policy_denied`). JSON은 추가로 `policy_reason`(`deny_hit`/`not_allowed`/`invalid_pattern`)과 `policy_rule`(매칭된 패턴)을 **선택 필드**로 싣는다 — 스키마 v1의 하위 호환 추가다. 같은 이유로 `kind`(`login`/`token`/`key`/`otp`/`note`), `url`, `username`도 **값이 있을 때만** 실린다(file store 전용). `--stale`은 원장에 기록된 이름만 읽어 `*`/`stale_export`를 표시하며 거부 이름은 읽지 않음 |
-| `kc get NAME [--source]` | 값만 stdout. `--source`는 **stderr**에 출처만 출력(예: `keychain:local.study.ai.groq/groq_api_key`, `env:GROQ_API_KEYS`). 값은 절대 포함하지 않음 |
-| `kc exec [--only a,b] [--require] [--otp NAME...] -- CMD...` | 매핑된 환경변수로 주입해 실행. `--otp NAME`은 seed 대신 **현재 일회용 코드**를 `NAME_OTP`(이름이 `_otp`로 끝나면 `NAME_OTP`)로 주입한다. `kind=otp` 항목은 `--only`로 명시하지 않는 한 자식 환경에 주입하지 않는다(seed 노출 방지). `--require`는 `--only`에 적은 이름이 **모두** resolve·policy 통과할 때만 자식 시작(누락·거부 시 exit 2/5, 자식 0회). `--only` 생략 시 조회 가능한 전체 시크릿 주입(에이전트는 `--require --only` 권장). 자식 종료 코드를 그대로 반환. 자식 환경에서 `KC_KEY`·`KC_AGENT`는 제거 |
-| `kc policy show [--agent A] [--json]` | 해당 에이전트에 실제 적용되는 `allow`/`deny`와 출처(`explicit`/`default`/`none`), 강제 여부(`enforced`)를 보여준다. `--json`은 `{"v":1,...}`. 규칙이 깨져 있어도 동작한다; 정상 규칙에서는 유효 정책·alias 테이블의 SHA-256 `policy_digest`를 추가하며, 패턴 오류 시 해당 필드를 생략한다. [P5 계약](effective-policy-digest-v1.md) |
-| `kc policy validate [--json]` | 모든 `allow`/`deny` 패턴을 검증해 **첫 오류가 아니라 전부** 보고한다. 정상이면 exit 0, 오류가 있으면 각 줄을 stderr에 쓰고 exit 1. `--json`은 `{"v":1,"ok":bool,"agents":n,"errors":[...]}` |
-| `kc mcp [--allow-secret-values]` | MCP JSON-RPC 2.0 stdio 서버. 기본 **메타데이터 전용**(`list_secrets`, `policy_check`, `doctor`); `get_secret`은 서버 소유자가 `--allow-secret-values`로 명시적으로 허용한 경우에만 노출·실행 |
-| `kc login --site HOST --cdp WS [--json] [--dry-run] [--username U] [--otp NAME] [--allow-http] [--otp-wait D] [--outcome-wait D]` | 승인된 사이트의 로그인 폼을 Chrome CDP로 채운다. **값·OTP 코드·페이지 텍스트를 출력하지 않고** `ok`/`filled`/`rejected`/`needs_approval`/`needs_user`/`denied`/`failed` 상태만 stdout에 쓴다. `--cdp`는 `ws://127.0.0.1:PORT/devtools/page/ID`만 허용. origin은 브라우저의 실제 URL로 검증하며(승인 origin과 정확 일치·https), 같은 origin iframe 폼을 지원하고 cross-origin iframe·CAPTCHA·passkey·OTP seed 없음은 사람 인계(exit 3)다. 제출 후 `--outcome-wait`(기본 2초) 동안 관찰해 `ok`(세션 표시+URL 변경) 또는 `rejected`(오류 alert, exit 1)를 판정하고, 근거가 없으면 `filled`+`reason`이다. [계약](agent-login-v1.md) · [가이드](../guides/agent-login.md) |
-| `kc login status --site HOST --cdp WS [--json] [--allow-http]` | 승인된 페이지의 세션 상태를 **자격증명 읽기 없이** `signed_in`/`signed_out`/`mfa_prompt`/`captcha`/`unknown`으로 보고한다. 입력·클릭·전송을 하지 않으며 origin 검증은 `kc login`과 같다. [계약](agent-login-v1.md) |
+| `kc ls [--json] [--all] [--stale]` | Available names and metadata (store, note, expiry). **Never prints values**. Names whose read is denied by policy are hidden by default (with `--all`, shown as `(policy:<reason>)` and JSON `policy_denied`). JSON additionally carries `policy_reason` (`deny_hit`/`not_allowed`/`invalid_pattern`) and `policy_rule` (the matched pattern) as **optional fields** — a backward-compatible addition to schema v1. For the same reason, `kind` (`login`/`token`/`key`/`otp`/`note`), `url` and `username` are included **only when they have a value** (file store only). `--stale` reads only names recorded in the ledger and marks `*`/`stale_export`, and does not read denied names |
+| `kc get NAME [--source]` | Value only to stdout. `--source` prints only the source to **stderr** (for example `keychain:local.study.ai.groq/groq_api_key`, `env:GROQ_API_KEYS`). Never includes the value |
+| `kc exec [--only a,b] [--require] [--otp NAME...] -- CMD...` | Runs with mapped environment variables injected. `--otp NAME` injects the **current one-time code** instead of the seed into `NAME_OTP` (if the name ends with `_otp`, then `NAME_OTP`). Items with `kind=otp` are not injected into the child environment unless explicitly named with `--only` (to avoid exposing seeds). `--require` starts the child only when **all** names listed in `--only` resolve and pass policy (missing/denied gives exit 2/5 with zero child runs). Omitting `--only` injects all resolvable secrets (agents should prefer `--require --only`). Returns the child's exit code as-is. `KC_KEY` and `KC_AGENT` are removed from the child environment |
+| `kc policy show [--agent A] [--json]` | Shows the `allow`/`deny` actually applied to that agent plus the source (`explicit`/`default`/`none`) and whether it is enforced (`enforced`). `--json` is `{"v":1,...}`. Works even if rules are broken; for valid rules it adds the SHA-256 `policy_digest` of the effective policy and alias table, and omits those fields on pattern errors. [P5 contract](effective-policy-digest-v1.md) |
+| `kc policy validate [--json]` | Validates every `allow`/`deny` pattern and reports **all of them, not just the first error**. Exit 0 if valid, otherwise writes each line to stderr and exits 1. `--json` is `{"v":1,"ok":bool,"agents":n,"errors":[...]}` |
+| `kc mcp [--allow-secret-values]` | MCP JSON-RPC 2.0 stdio server. By default **metadata only** (`list_secrets`, `policy_check`, `doctor`); `get_secret` is exposed and runs only when the server owner explicitly allows it with `--allow-secret-values` |
+| `kc login --site HOST --cdp WS [--json] [--dry-run] [--username U] [--otp NAME] [--allow-http] [--otp-wait D] [--outcome-wait D]` | Fills the login form of an approved site over Chrome CDP. **Prints no values, OTP codes or page text** and writes only the `ok`/`filled`/`rejected`/`needs_approval`/`needs_user`/`denied`/`failed` status to stdout. `--cdp` allows only `ws://127.0.0.1:PORT/devtools/page/ID`. The origin is verified against the browser's actual URL (exact match with the approved origin, https), same-origin iframe forms are supported, and cross-origin iframes, CAPTCHAs, passkeys and a missing OTP seed are handed to a human (exit 3). After submission it observes for `--outcome-wait` (default 2 seconds) and decides `ok` (session indicator + URL change) or `rejected` (error alert, exit 1); without evidence it is `filled`+`reason`. [contract](agent-login-v1.md) · [guide](../guides/agent-login.md) |
+| `kc login status --site HOST --cdp WS [--json] [--allow-http]` | Reports the session state of an approved page as `signed_in`/`signed_out`/`mfa_prompt`/`captcha`/`unknown` **without reading credentials**. Performs no input, click or submission, and origin verification is the same as `kc login`. [contract](agent-login-v1.md) |
 
-**릴리스/소스 구분:** 이 MCP 계약은 게시된 **v0.7.2 바이너리**와 PR #16 병합 이후 소스에서 적용됩니다. **v0.7.1 이하**는 `get_secret` 기본 노출·opt-in 옵션 부재가 있으므로 동일한 기본 보안 계약으로 간주하지 않습니다. [릴리스 증거](../planning/v072-release-evidence.md)는 Linux 배포 자산의 SHA256 및 재설치 테스트에 한정됩니다.
+**Release/source distinction:** this MCP contract applies to the published **v0.7.2 binary** and to source after PR #16 was merged. **v0.7.1 and earlier** expose `get_secret` by default and lack the opt-in option, so they are not considered to have the same default security contract. [release evidence](../planning/v072-release-evidence.md) is limited to the SHA256 of the Linux distribution assets and the reinstall test.
 
-이름 해석: 별칭 표(`github` = `gh` = `GITHUB_TOKEN` = `GH_TOKEN`)와 대소문자 무시. 없으면 stderr에 한 줄 `kc: NAME 없음. 사용자에게 'kc set NAME' 실행을 요청하세요.`
+Name resolution: the alias table (`github` = `gh` = `GITHUB_TOKEN` = `GH_TOKEN`) and case-insensitive matching. If not found, one line to stderr: `kc: NAME 없음. 사용자에게 'kc set NAME' 실행을 요청하세요.`
 
-## 사람용
+## For humans
 
-| 명령 | 동작 |
+| command | behavior |
 |---|---|
-| `kc [interactive]` (별칭 `kc i`, `kc ui`) | 대화형 TUI 시크릿 관리자(목록 검색, 상세 조회, 복사, 생성, 삭제) |
-| `kc set [NAME] [--clip] [--note TEXT] [--expires DATE] [--kind KIND] [--url URL] [--username USER] [--normalize] [--no-verify] [--force]` | 숨김 입력 또는 클립보드에서 저장. 이름 생략 시 대화형 마법사 실행. 기본은 시크릿 **바이트 보존**; 파이프 stdin은 끝 개행 1개만 제거, `--clip`은 텍스트 끝 `\n`만 제거. 붙여넣기 PAT 정리는 `--normalize`. `--clip`은 저장에 성공한 뒤에만 클립보드 비움. Cloudflare 등 provider 이름이면 저장 전 [set-time verify](set-time-verify-v1.md)(기본 on; `--no-verify` 생략, 실패 시 중단·`--force`로 무시). `--kind`는 `login`/`token`/`key`/`otp`/`note`/`none`만 허용하며 생략하면 미분류(기존 항목과 동일), `none`은 미분류로 되돌린다. `--url`·`--username`은 `--kind login`일 때만 허용하고 file store에만 저장된다(keychain·env·link는 메타데이터를 보관하지 않음). 플래그 없이 같은 이름을 덮어쓰면(교체) 기존 `kind`·`url`·`username`은 유지되고, `--url ""`처럼 **명시한 빈 값은 지운다**. `login`이 아닌 kind로 바꾸면 `url`·`username`은 지워진다. `otp` kind는 새 저장이든 교체든 provider 검증을 건너뛴다(seed를 외부 API로 보내지 않음) |
-| `kc otp NAME [--stdout] [--at RFC3339] [--fresh]` | 저장된 otpauth 항목의 현재 코드를 출력한다. TOTP·HOTP·Steam(`encoder=steam`)을 지원하고, HOTP는 `~/.kc/otp-state.json`(0600)의 카운터를 **사용 전에** 전진시켜 재사용을 막는다. `--fresh`는 이미 내보낸 TOTP step이면 코드 대신 `retry in Ns`와 exit 3을 낸다. TTY가 아니면 `--stdout` 없이 거부한다. `--at`은 HOTP에서 usage 오류다. [계약](otp-v1.md) |
-| `kc cp [NAME] [--otp]` | 클립보드 복사, 30초 뒤 삭제(그새 다른 걸 복사했으면 유지). `--otp`는 값 대신 **현재 일회용 코드**를 복사한다(코드는 화면·로그에 남기지 않음). 이름 생략 시 실시간 대화형 검색 및 선택 |
-| `kc get [NAME]` | 값만 stdout. 이름 생략 시 대화형 선택 |
-| `kc rm [NAME]` | 삭제. 이름 생략 시 대화형 선택 및 확인 |
-| `kc init` (별칭 `keygen`) | `KC_KEY` → `~/.kc/receiver.key` → 키체인 `kc.age` 순으로 **기존 identity**를 찾아 공개 recipient(`age1…`)만 stdout에 출력. 없을 때만 새 identity를 `~/.kc/receiver.key`(0600)에 저장. `--print-identity`는 identity(비밀값)를 stdout에 출력 |
-| `kc link NAME keychain:SERVICE[/ACCOUNT]` | 기존 키체인 항목을 config에 **참조만** 저장. 읽기는 `security` 경로(최초 1회 Always Allow 가능) |
-| `kc unlink NAME` | config에서 link 제거 |
-| `kc setup-git [--host HOST] [--dry-run] [--undo]` | `git config --global credential.https://HOST.helper '!…/kc git-credential'` (기본 `github.com`). 토큰은 gitconfig에 쓰지 않음. 대상 호스트의 `[git."HOST"]` 매핑이 없으면 명시적으로 기록. 기본 호스트면 `gh`용 `kc exec --only github -- gh` 래퍼 스니펫 출력 |
-| `kc login approve HOST --credential NAME [--otp NAME] [--origin URL] [--username U] [--no-auto] [--force] [--yes]` | 사이트를 로그인 허용 목록에 추가한다(사람 작업). `HOST`는 registrable domain만. `--no-auto`면 매 실행 재승인. 기존 승인 변경은 `--force`가 필요하고, 생략한 플래그는 기존 값을 유지한다. `--origin`은 채우기 시 정확히 강제된다. `--yes`는 터미널 없는 사용자 스크립트용이며 보안 경계가 아니다. [계약](agent-login-v1.md) |
-| `kc login revoke HOST` · `kc login sites [--json]` | 승인 제거 · 승인 목록(값 없음). |
-| `kc passkey approve HOST [--origin URL] [--username U] [--no-auto] [--force] [--yes] [--allow-http]` | 패스키 RP(registrable domain)를 승인 목록에 추가한다(사람 작업). `--no-auto`면 서명마다 재승인. `--origin`은 브라우저의 실제 origin과 정확히 일치해야 한다. `--yes`는 터미널 없는 사용자 스크립트용이며 보안 경계가 아니다. 승인은 `~/.config/kc/config.toml`의 `[passkey."HOST"]`에 기록된다. [계획](../planning/keycli-passkey-2fa-2026-12-05.md) |
-| `kc passkey revoke HOST` · `kc passkey sites [--json]` · `kc passkey list [--json]` | 승인 제거 · 승인 목록 · 저장된 credential 메타데이터(RP·user·signCount·앞 8자만, 키 없음). |
-| `kc passkey register --site HOST --cdp WS [--user-name U] [--json] [--allow-http]` | 승인된 RP의 현재 페이지에서 패스키를 만들고 개인키를 저장한다. 키·서명은 출력하지 않고 `registered`/`needs_approval`/`needs_user`/`denied`/`failed`만 낸다. origin은 브라우저의 실제 `location.origin`으로 승인 값과 정확히 대조한다. [계약](passkey-v1.md) |
-| `kc passkey login --site HOST --cdp WS [--user-name U] [--json] [--allow-http]` | 저장된 credential을 가상 인증자에 주입해 서명하고 `signCount`를 갱신한다. `auto=false`면 실행마다 TTY 확인이 필요하고, TTY가 없으면 `needs_user`(exit 3)다. 같은 RP에 credential이 여럿이면 `--user-name`이 필요하다(`needs_user`/`ambiguous_credential`). [계약](passkey-v1.md) |
-| `kc git-credential get\|store\|erase` | git credential helper. `get`은 config `[git."HOST"]` 매핑을 조회해 username/password 출력, 매핑 없는 호스트는 무응답. `[git."github.com"]`이 없을 때만 내장 기본값을 쓰되 시크릿이 없으면 무응답. 명시 매핑의 시크릿이 없으면 종료 2. `command`가 있으면 secret을 env로 주입해 실행한 stdout을 password로 사용(네트워크는 그 명령에서만). store/erase는 no-op |
-| `kc rules [--target cursor\|claude\|codex\|agents] [--write PATH]` | 에이전트용 규칙 블록 출력·삽입 (`<!-- kc-rules-begin/end -->`) |
-| `kc doctor [--json]` | 백엔드·config·identity 출처(`KC_KEY`/`receiver.key`/`kc.age`)·PATH `kc` 충돌·키체인·클립보드·git helper (값 미출력). JSON `kc_age`는 `env`/`file`/`keychain`/`missing`/`locked`/`blocked`, `identity_path`는 file일 때만 |
-| `kc delivery plan --profile NAME [--config PATH] [--json]` | GitHub Actions WIF·Cloudflare 비활성 버전·OCI WIF의 오프라인 계획. [설정과 출력](../guides/delivery-plan.md) |
-| `kc auth probe --profile NAME --offline --claims PATH [--config PATH] [--json]` | GitHub Actions WIF의 합성 claim을 로컬에서 비교. [입력 형식](../guides/delivery-plan.md#github-actions-wif-합성-claim-검사) |
-| `kc auth wif-check --registration PATH --registration-sha256 SHA256` | 등록된 GitHub Actions 또는 OCI 호스트의 OpenAI 모델 조회를 한 번 실행하고 메타데이터 영수증 출력. [호스트 등록과 실행](../guides/wif-host-check.md) |
-| `kc push cursor\|gh\|cloudflare [NAME...] [--repos …] [--worker W --worker-env E --wrangler-config PATH]` | 플랫폼 시크릿에 직접 등록 ([전송 계약](transfer.md)) |
-| `kc export NAME... --to KEY\|--to-github USER\|--format dotenv` | 암호화 번들 또는 클립보드용 dotenv |
-| `kc export NAME... --format csv --output-file F --allow-plaintext` | Apple Passwords 가져오기용 6열 CSV(`Title,URL,Username,Password,Notes,OTPAuth`). **평문·`0600`·`O_EXCL`**, stdout 불가, `--to`·`--to-github`·`--stdout`·`--verified-recipient`와 조합 불가. Title=시크릿 이름, Password=값, Notes=kc note. URL·Username은 `kind=login` 항목의 전용 필드에서, OTPAuth는 짝이 맞는 `kind=otp` 항목(`NAME.otp`)에서 채우고 없으면 빈 셀. 값이 UTF-8이 아니면 거부. 성공 시 행 수만 stderr에 보고 ([가이드](../guides/apple-passwords-csv.md)) |
-| `kc import [--force]` | stdin의 age 번들을 저장소에 추가. 번들은 만료를 싣지 않으며, **기존 이름을 덮어쓰려 하면 거부**한다(`--force` 필요). 새 이름은 원자적으로 생성되므로, 사전 검사 후 동시 writer가 같은 이름을 먼저 만들면 그 값도 덮어쓰지 않고 거부한다. 성공 시 "no expiry" 경고를 stderr에 남긴다 |
-| `kc import --format csv [--input-file F] --allow-plaintext [--dry-run] [--keep-otp] [--keep-notes] [--report] [--force]` | Apple Passwords CSV를 저장소에 추가. Title→이름(소문자·`[a-z0-9._-]`, alias는 쓰기 전에 canonical로 해석, 같은 파일 내 중복 제목은 `-2`이며 생성된 접미사는 기존 이름과 겹치지 않게 회피), Password→값(`kind=login`), URL·Username→전용 필드(`url`·`username`, note 아님). **Apple의 Notes 셀은 기본 미보관**(`ls --json`으로 읽히는 메타데이터라 복구 코드·seed가 들어 있을 수 있음), `--keep-notes`로만 포함. 이름이 이미 있으면 `--force` 필요. 비밀번호 없는 행은 건너뛰고, OTPAuth는 기본 미보관(개수만 보고)이며 `--keep-otp`면 `kind=otp`인 `NAME.otp`로 저장한다 — note 필드는 `ls --json`으로 읽히므로 2FA seed를 note에 넣지 않는다. `--dry-run`은 이름만 출력하고 쓰지 않는다. `--report`는 카운트 전용 JSON(`v`, `source`, `dry_run`, `rows`, `imported`, `skipped{archived,no_password,verification_codes}`, `otp{stored,not_stored}`, `renamed`, `conflicts`)을 stdout에 쓴다(이름·값 없음) ([가이드](../guides/apple-passwords-csv.md)) |
-| `kc import --format 1password-csv [--input-file F] --allow-plaintext [--dry-run] [--include-archived] [--report] [--force]` | 1Password 8 CSV(Login/Password 행)를 한 번 이전한다. 헤더는 `Title,Url/Website,Username,Password,OTP/OTPAuth,Favorite,Archived,Tags,Notes` 변형을 허용한다. Password→`kind=login`, URL·Username→전용 필드, OTP→`NAME.otp`(`kind=otp`, **기본 보관**), Notes는 기본 미보관(`--keep-notes`), Archived는 기본 건너뜀(`--include-archived`). bare TOTP seed는 `otpauth://totp?secret=…`로 감싼다. 기존 이름은 `--force` 없이 덮어쓰지 않는다. `--report`는 카운트 전용 JSON 요약을 stdout에 쓴다(이름·값 없음). **이것이 1Password 연동이 아니라 대체 경로다** ([가이드](../guides/1password-migration.md)) |
-| `kc status` | 내보낸 뒤 바뀐 항목 표시. 읽을 수 없는 이름은 값 없이 stderr에 이름·사유를 보고 |
-| `kc doctor [--json]` | 백엔드·config·키·PATH 충돌 (값 미출력) |
-| `kc plugin list [--json]` | `kc-backend-*` 발견, enabled, protocol v1, capabilities (enabled만 handshake) |
-| `kc audit [--since DUR] [--name N] [--agent A] [--json]` | `~/.kc/audit.log` JSONL 조회(값·해시·길이 없음). `--json`은 항목이 없어도 `[]`. 정책 거부 레코드는 `outcome=denied`에 `reason`·`rule`을 선택 필드로 함께 남긴다 |
-| `kc policy check [--agent A] NAME` | 현재(또는 지정) 에이전트가 NAME 읽기 허용 여부(거부 시 종료 5) |
-| `kc wire opencode-vertex [--dry-run] [--config PATH]` | `vertex-byok` 로컬 프록시용 OpenCode `provider` 블록을 `opencode.json`에 병합. `apiKey`는 `{env:PROXY_API_KEY}` |
-| `kc wire cursor-vertex [--dry-run] [--db PATH] [--base-url URL] [--restart]` | `vertex-byok` Quick Tunnel URL을 Cursor 데스크톱의 `state.vscdb`(`openAIBaseUrl`, `useOpenAIKey=true`)에 자동 반영. 실행 중인 Cursor의 DB를 `--restart` 없이 수정하지 않음(실패 처리); `--dry-run`은 항상 무변경. `--restart` 시 정상 종료 후 DB 기록 및 재실행 |
+| `kc [interactive]` (aliases `kc i`, `kc ui`) | Interactive TUI secret manager (search list, view details, copy, create, delete) |
+| `kc set [NAME] [--clip] [--note TEXT] [--expires DATE] [--kind KIND] [--url URL] [--username USER] [--normalize] [--no-verify] [--force]` | Store from hidden input or the clipboard. Omitting the name runs the interactive wizard. Default is secret **byte preservation**; piped stdin has only one trailing newline removed, and `--clip` removes only a trailing `\n` from the text. Use `--normalize` to clean up a pasted PAT. `--clip` clears the clipboard only after the store succeeds. For a provider name such as Cloudflare, [set-time verify](set-time-verify-v1.md) runs before storing (on by default; skip with `--no-verify`, abort on failure and ignore with `--force`). `--kind` accepts only `login`/`token`/`key`/`otp`/`note`/`none`; omitting it means unclassified (same as existing entries) and `none` reverts to unclassified. `--url` and `--username` are allowed only with `--kind login` and are stored only in the file store (keychain, env and link do not keep metadata). Overwriting the same name without any flag (replacement) keeps the existing `kind`, `url` and `username`, and an **explicitly given empty value such as `--url ""` clears them**. Changing to a kind other than `login` clears `url` and `username`. The `otp` kind skips provider verification for both new stores and replacements (the seed is not sent to an external API) |
+| `kc otp NAME [--stdout] [--at RFC3339] [--fresh]` | Prints the current code of a stored otpauth entry. Supports TOTP, HOTP and Steam (`encoder=steam`), and for HOTP it advances the counter in `~/.kc/otp-state.json` (0600) **before use** to prevent reuse. `--fresh` returns `retry in Ns` and exit 3 instead of a code if the TOTP step was already emitted. Without a TTY it refuses unless `--stdout` is given. `--at` is a usage error for HOTP. [contract](otp-v1.md) |
+| `kc cp [NAME] [--otp]` | Copy to the clipboard and clear after 30 seconds (kept if something else was copied in the meantime). `--otp` copies the **current one-time code** instead of the value (the code is not left on screen or in logs). Omitting the name runs a live interactive search and selection |
+| `kc get [NAME]` | Value only to stdout. Omitting the name runs an interactive selection |
+| `kc rm [NAME]` | Delete. Omitting the name runs an interactive selection and confirmation |
+| `kc init` (alias `keygen`) | Looks for an **existing identity** in the order `KC_KEY` → `~/.kc/receiver.key` → keychain `kc.age` and prints only the public recipient (`age1…`) to stdout. Only when none exists does it create a new identity in `~/.kc/receiver.key` (0600). `--print-identity` prints the identity (a secret) to stdout |
+| `kc link NAME keychain:SERVICE[/ACCOUNT]` | Stores an existing keychain item in config as a **reference only**. Reads go through the `security` path (a one-time Always Allow is possible) |
+| `kc unlink NAME` | Remove the link from config |
+| `kc setup-git [--host HOST] [--dry-run] [--undo]` | `git config --global credential.https://HOST.helper '!…/kc git-credential'` (default `github.com`). The token is not written to gitconfig. If the target host has no `[git."HOST"]` mapping, it is recorded explicitly. For the default host it prints a `kc exec --only github -- gh` wrapper snippet for `gh` |
+| `kc login approve HOST --credential NAME [--otp NAME] [--origin URL] [--username U] [--no-auto] [--force] [--yes]` | Adds a site to the login allowlist (a human action). `HOST` must be a registrable domain only. `--no-auto` requires re-approval on every run. Changing an existing approval requires `--force`, and omitted flags keep the existing values. `--origin` is enforced exactly when filling. `--yes` is for terminal-less user scripts and is not a security boundary. [contract](agent-login-v1.md) |
+| `kc login revoke HOST` · `kc login sites [--json]` | Remove an approval · approval list (no values). |
+| `kc passkey approve HOST [--origin URL] [--username U] [--no-auto] [--force] [--yes] [--allow-http]` | Adds a passkey RP (registrable domain) to the allowlist (a human action). `--no-auto` requires re-approval for every signing. `--origin` must exactly match the browser's actual origin. `--yes` is for terminal-less user scripts and is not a security boundary. The approval is recorded in `[passkey."HOST"]` of `~/.config/kc/config.toml`. [plan](../planning/keycli-passkey-2fa-2026-12-05.md) |
+| `kc passkey revoke HOST` · `kc passkey sites [--json]` · `kc passkey list [--json]` | Remove an approval · approval list · stored credential metadata (RP, user, signCount, first 8 characters only, no keys). |
+| `kc passkey register --site HOST --cdp WS [--user-name U] [--json] [--allow-http]` | Creates a passkey on the current page of an approved RP and stores the private key. It prints no keys or signatures and returns only `registered`/`needs_approval`/`needs_user`/`denied`/`failed`. The origin is compared exactly with the approved value using the browser's actual `location.origin`. [contract](passkey-v1.md) |
+| `kc passkey login --site HOST --cdp WS [--user-name U] [--json] [--allow-http]` | Injects the stored credential into the virtual authenticator, signs, and updates `signCount`. If `auto=false`, TTY confirmation is required on every run, and without a TTY it is `needs_user` (exit 3). If the same RP has multiple credentials, `--user-name` is required (`needs_user`/`ambiguous_credential`). [contract](passkey-v1.md) |
+| `kc git-credential get\|store\|erase` | git credential helper. `get` looks up the config `[git."HOST"]` mapping and prints username/password; hosts without a mapping get no response. Only when `[git."github.com"]` is absent does it use the built-in default, and it gives no response if the secret is missing. For an explicit mapping with a missing secret it exits 2. If `command` is set, it injects the secret as an env var, runs the command and uses its stdout as the password (network only in that command). store/erase are no-ops |
+| `kc rules [--target cursor\|claude\|codex\|agents] [--write PATH]` | Print or insert rules blocks for agents (`<!-- kc-rules-begin/end -->`) |
+| `kc doctor [--json]` | Backend, config, identity source (`KC_KEY`/`receiver.key`/`kc.age`), PATH `kc` conflicts, keychain, clipboard, git helper (values not printed). JSON `kc_age` is `env`/`file`/`keychain`/`missing`/`locked`/`blocked`, and `identity_path` only when it is file |
+| `kc delivery plan --profile NAME [--config PATH] [--json]` | Offline plan for GitHub Actions WIF, Cloudflare inactive versions and OCI WIF. [settings and output](../guides/delivery-plan.md) |
+| `kc auth probe --profile NAME --offline --claims PATH [--config PATH] [--json]` | Compares GitHub Actions WIF synthetic claims locally. [input format](../guides/delivery-plan.md#github-actions-wif-synthetic-claim-check) |
+| `kc auth wif-check --registration PATH --registration-sha256 SHA256` | Runs one OpenAI model lookup on a registered GitHub Actions or OCI host and prints a metadata receipt. [host registration and execution](../guides/wif-host-check.md) |
+| `kc push cursor\|gh\|cloudflare [NAME...] [--repos …] [--worker W --worker-env E --wrangler-config PATH]` | Registers directly as platform secrets ([transfer contract](transfer.md)) |
+| `kc export NAME... --to KEY\|--to-github USER\|--format dotenv` | Encrypted bundle or dotenv for the clipboard |
+| `kc export NAME... --format csv --output-file F --allow-plaintext` | 6-column CSV for Apple Passwords import (`Title,URL,Username,Password,Notes,OTPAuth`). **Plaintext, `0600`, `O_EXCL`**, stdout not allowed, cannot be combined with `--to`, `--to-github`, `--stdout` or `--verified-recipient`. Title=secret name, Password=value, Notes=kc note. URL and Username come from the dedicated fields of `kind=login` entries, and OTPAuth from the matching `kind=otp` entry (`NAME.otp`), empty if absent. Non-UTF-8 values are rejected. On success it reports only the row count to stderr ([guide](../guides/apple-passwords-csv.md)) |
+| `kc import [--force]` | Adds an age bundle from stdin to the store. The bundle carries no expiry, and **refuses to overwrite an existing name** (`--force` required). New names are created atomically, so if a concurrent writer creates the same name first after the pre-check, that value is not overwritten either and the import is refused. On success it writes a "no expiry" warning to stderr |
+| `kc import --format csv [--input-file F] --allow-plaintext [--dry-run] [--keep-otp] [--keep-notes] [--report] [--force]` | Adds Apple Passwords CSV to the store. Title→name (lowercase, `[a-z0-9._-]`, aliases are resolved to canonical before writing, duplicate titles within the same file become `-2`, and generated suffixes avoid colliding with existing names), Password→value (`kind=login`), URL/Username→dedicated fields (`url`, `username`, not note). **Apple's Notes cell is not kept by default** (it is metadata readable via `ls --json` and may contain recovery codes or seeds); include it only with `--keep-notes`. If the name already exists, `--force` is required. Rows without a password are skipped, and OTPAuth is not kept by default (only counted); with `--keep-otp` it is stored as `NAME.otp` with `kind=otp` — because the note field is readable via `ls --json`, 2FA seeds are not put in notes. `--dry-run` prints only names and writes nothing. `--report` writes a counts-only JSON (`v`, `source`, `dry_run`, `rows`, `imported`, `skipped{archived,no_password,verification_codes}`, `otp{stored,not_stored}`, `renamed`, `conflicts`) to stdout (no names or values) ([guide](../guides/apple-passwords-csv.md)) |
+| `kc import --format 1password-csv [--input-file F] --allow-plaintext [--dry-run] [--include-archived] [--report] [--force]` | One-time migration of 1Password 8 CSV (Login/Password rows). Headers may vary as `Title,Url/Website,Username,Password,OTP/OTPAuth,Favorite,Archived,Tags,Notes`. Password→`kind=login`, URL/Username→dedicated fields, OTP→`NAME.otp` (`kind=otp`, **kept by default**), Notes not kept by default (`--keep-notes`), Archived skipped by default (`--include-archived`). A bare TOTP seed is wrapped as `otpauth://totp?secret=…`. Existing names are not overwritten without `--force`. `--report` writes a counts-only JSON summary to stdout (no names or values). **This is a replacement path, not a 1Password integration** ([guide](../guides/1password-migration.md)) |
+| `kc status` | Shows entries changed since export. For unreadable names it reports the name and reason to stderr without a value |
+| `kc doctor [--json]` | Backend, config, key, PATH conflicts (values not printed) |
+| `kc plugin list [--json]` | `kc-backend-*` discovery, enabled, protocol v1, capabilities (handshake only when enabled) |
+| `kc audit [--since DUR] [--name N] [--agent A] [--json]` | Queries `~/.kc/audit.log` JSONL (no values, hashes or lengths). `--json` is `[]` even when there are no entries. Policy denial records also carry `reason` and `rule` as optional fields alongside `outcome=denied` |
+| `kc policy check [--agent A] NAME` | Whether the current (or specified) agent is allowed to read NAME (exit 5 on denial) |
+| `kc wire opencode-vertex [--dry-run] [--config PATH]` | Merges the OpenCode `provider` block for the `vertex-byok` local proxy into `opencode.json`. `apiKey` is `{env:PROXY_API_KEY}` |
+| `kc wire cursor-vertex [--dry-run] [--db PATH] [--base-url URL] [--restart]` | Automatically applies the `vertex-byok` Quick Tunnel URL to Cursor desktop's `state.vscdb` (`openAIBaseUrl`, `useOpenAIKey=true`). It does not modify the DB of a running Cursor without `--restart` (treated as failure); `--dry-run` always leaves it unchanged. With `--restart` it shuts down gracefully, records to the DB and relaunches |
 
-## 출력 형식
+## Output format
 
-`ls --json`: `{"v":1,"items":[{"name":"","aliases":[],"backend":"","source":"","note":"","expires":null,"stale_export":false,"policy_denied":false}]}`. `source`는 link·출처 표시용(선택). `stale_export`: 원장 기록 이후 값 변경(`--stale`일 때 계산). `policy_denied`: 에이전트 정책으로 `get` 등이 거부될 이름. 필드 추가는 호환, 삭제·의미 변경은 `v` 증가.
+`ls --json`: `{"v":1,"items":[{"name":"","aliases":[],"backend":"","source":"","note":"","expires":null,"stale_export":false,"policy_denied":false}]}`. `source` is for link/source display (optional). `stale_export`: value changed since the ledger record (computed with `--stale`). `policy_denied`: names for which `get` etc. is denied by agent policy. Adding fields is compatible; removing or changing meaning increments `v`.
 
-## 미들웨어 설정
+## Middleware configuration
 
-`middleware = ["audit", "policy"]` 순서는 바깥→안쪽(첫 항목이 가장 바깥). 미설정 시 미들웨어 없음(기존 동작).
+The order of `middleware = ["audit", "policy"]` is outside→inside (the first item is outermost). If not set, there is no middleware (existing behavior).
 
 ```toml
 middleware = ["audit", "policy"]
 
 [audit]
-enabled = true          # false면 감사 미들웨어 no-op
-required = false        # true면 로그 쓰기 실패 시 성공한 읽기도 실패
+enabled = true          # if false, the audit middleware is a no-op
+required = false        # if true, a log write failure also fails a successful read
 path = "~/.kc/audit.log"
 max_bytes = 5242880
 
@@ -88,97 +88,98 @@ deny  = ["github", "sogang-*"]
 allow = ["demo"]
 ```
 
-정책 섹션이 없으면 모든 읽기 허용. 에이전트별 `[policy.agent.NAME]`만 deny-by-default(글로브 허용). `default`·`human`은 미식별·TTY·CI 등에 적용. **`deny`는 `allow`보다 먼저 평가된다** — 넓은 `allow` 아래 좁은 예외를 둘 때 쓴다(`allow = ["*"]` + `deny = ["github"]`). `deny`만 있고 `allow`가 비어 있으면 여전히 deny-by-default이며, `deny`는 allow를 만들어내지 않는다. **잘못된 글로브는 조용히 무시되지 않는다**: 설정 로드 자체는 성공하지만 `doctor`·`policy`·`rules`를 제외한 모든 명령이 에이전트·목록·패턴을 지목해 실패(exit 1)하고, 정책 미들웨어도 fail-closed로 전부 거부한다. 진단 명령은 계속 동작해 원인을 확인할 수 있다. **`[policy.agent.*]` 규칙만으로는 강제되지 않는다.** `middleware`에 `"policy"`가 있을 때만 `get` 거부와 `ls`의 `(policy)`/`policy_denied` 표시가 함께 적용된다. `kc policy check`도 같은 기준을 쓰며, 규칙만 있고 미들웨어가 없으면 "not enforced"를 알린다.
+Without a policy section, all reads are allowed. Only per-agent `[policy.agent.NAME]` is deny-by-default (glob allow). `default` and `human` apply to unidentified, TTY and CI, etc. **`deny` is evaluated before `allow`** — use it to place a narrow exception under a broad `allow` (`allow = ["*"]` + `deny = ["github"]`). With only `deny` and an empty `allow` it is still deny-by-default, and `deny` does not create an allow. **Invalid globs are not silently ignored**: config loading itself succeeds, but every command except `doctor`, `policy` and `rules` fails (exit 1) naming the agent, list and pattern, and the policy middleware also denies everything fail-closed. Diagnostic commands keep working so the cause can be found. **`[policy.agent.*]` rules alone are not enforced.** `get` denial and the `(policy)`/`policy_denied` display in `ls` apply only when `"policy"` is in `middleware`. `kc policy check` uses the same criterion and reports "not enforced" when there are rules but no middleware.
 
-정책은 **실제 조회 이름 기준**이며 읽기 경로에만 적용된다. `set`·`rm`·`login approve`·`passkey approve` 같은 쓰기·승인 명령은 정책 대상이 아니다. `kc login`의 OTP seed(`<credential>.otp`)와 `kc passkey`의 개인키(`passkey-…`)는 파생 이름이므로 allowlist에 명시하거나 glob으로 포함해야 한다(예: `allow = ["gh-login*", "passkey-*"]`). 결정 배경은 [ADR 0009](../decisions/0009-derived-secret-policy.md)에 있다.
+Policy is **based on the actual lookup name** and applies only to the read path. Write and approval commands such as `set`, `rm`, `login approve` and `passkey approve` are not subject to policy. Because the OTP seed of `kc login` (`<credential>.otp`) and the private key of `kc passkey` (`passkey-…`) are derived names, they must be listed explicitly in the allowlist or included by a glob (for example `allow = ["gh-login*", "passkey-*"]`). The decision rationale is in [ADR 0009](../decisions/0009-derived-secret-policy.md).
 
-## git credential 호스트 매핑
+## git credential host mapping
 
-`kc git-credential get`은 stdin의 `host=`로 config의 `[git."HOST"]`를 찾는다. 매핑이 없으면 아무것도 출력하지 않는다(no-op).
+`kc git-credential get` looks up `[git."HOST"]` in config from stdin's `host=`. If there is no mapping it prints nothing (no-op).
 
-- **명시 매핑만 강제된다.** config에 쓴 `[git."HOST"]`의 시크릿이 없으면 종료 코드 2로 실패한다.
-- `[git."github.com"]`이 없으면 내장 기본값(secret `github`, username `git`)을 쓰지만, 이 암묵적 기본값은 시크릿이 없을 때 조용히 무응답한다(git의 다른 helper로 넘어갈 수 있게).
-- `kc setup-git`은 대상 호스트의 매핑이 없으면 config에 명시적으로 기록한다. 기본 호스트는 secret `github`, 그 외 호스트는 secret 이름을 호스트로 둔다.
+- **Only explicit mappings are enforced.** If the secret for a `[git."HOST"]` written in config is missing, it fails with exit code 2.
+- If `[git."github.com"]` is absent, the built-in default (secret `github`, username `git`) is used, but this implicit default silently gives no response when the secret is missing (so git can fall through to another helper).
+- `kc setup-git` records the mapping explicitly in config when the target host has none. The default host uses secret `github`, and other hosts use the host name as the secret name.
 
 ```toml
 [git."github.com"]
-secret = "github"        # 생략 시 호스트 이름을 secret 이름으로 사용
-username = "git"         # 생략 시 "git"
+secret = "github"        # if omitted, the host name is used as the secret name
+username = "git"         # if omitted, "git"
 
 [git."origin.cursor.com"]
 secret = "cursor_api_key"
 username = "x-access-token"
-command = "origin auth token"   # secret을 env로 주입해 실행, stdout(trim)이 password
+command = "origin auth token"   # inject the secret as env, run; stdout (trimmed) is the password
 ```
 
-- `secret`은 일반 resolver 경로로 읽히므로 **audit·policy 미들웨어가 그대로 적용**된다.
-- `command`는 `sh -c`로 실행되며, secret은 `resolve.EnvNames(secret)`이 만든 환경변수로만 전달된다(argv 금지). stdout만 password로 쓰고 stderr는 전달하지 않는다. 60초 타임아웃.
-- **kc 본체는 이 경로에서 네트워크를 쓰지 않는다.** 네트워크는 사용자가 config에 명시한 `command`에서만 발생한다.
-- `command`가 실패하거나 빈 출력이면 종료 코드 1과 stderr 메시지(값 미포함)로 실패한다.
+- `secret` is read through the normal resolver path, so the **audit and policy middleware apply as-is**.
+- `command` runs with `sh -c`, and the secret is passed only as the environment variable created by `resolve.EnvNames(secret)` (argv forbidden). Only stdout is used as the password and stderr is not forwarded. 60-second timeout.
+- **The kc core uses no network on this path.** Network occurs only in the `command` the user explicitly sets in config.
+- If `command` fails or produces empty output, it fails with exit code 1 and a stderr message (no value included).
 
-## 종료 코드
+## Exit codes
 
-| 코드 | 의미 |
+| code | meaning |
 |---|---|
-| 0 | 성공 |
-| 1 | 일반 오류 |
-| 2 | 이름 없음 |
-| 3 | 샌드박스 등 환경 제약으로 차단 |
-| 4 | 저장소 잠김 / 키(`KC_KEY`) 없음 |
-| 5 | 정책 거부 — stderr에 사용자에게 허용 목록 변경 요청 안내 |
-| 64 | 사용법 오류 |
+| 0 | success |
+| 1 | general error |
+| 2 | name not found |
+| 3 | blocked by an environment constraint such as a sandbox |
+| 4 | store locked / no key (`KC_KEY`) |
+| 5 | policy denial — stderr guides the user to request an allowlist change |
+| 64 | usage error |
 
 ## Rotation
 
-`kc rotation`은 JSON v1 메타데이터를 출력한다. 아래 파일 경로에는 절대 경로를 사용한다.
+`kc rotation` prints JSON v1 metadata. Use absolute paths for the file paths below.
 
-| 명령 | 입력 |
+| command | input |
 | --- | --- |
-| `kc rotation plan --input <metadata.json>` | 로컬 세대와 필수 소비자 메타데이터 |
-| `kc rotation status --journal <directory> --plan <digest>` | 로컬 journal과 PR-07 회전 세션 |
-| `kc rotation status --profile <writer.json> <operation-id>` | 등록 작업의 인증된 Gateway 상태 |
-| `kc rotation submit --profile <writer.json> <operation-id>` | 등록 작업의 인증된 제출 |
-| `kc rotation reconcile --profile <writer.json> <operation-id>` | 원본 작업의 인증된 독립 관측 요청 |
+| `kc rotation plan --input <metadata.json>` | Local generation and required consumer metadata |
+| `kc rotation status --journal <directory> --plan <digest>` | Local journal and PR-07 rotation session |
+| `kc rotation status --profile <writer.json> <operation-id>` | Authenticated Gateway status of a registered operation |
+| `kc rotation submit --profile <writer.json> <operation-id>` | Authenticated submission of a registered operation |
+| `kc rotation reconcile --profile <writer.json> <operation-id>` | Authenticated independent observation request of an original operation |
 
-계획 입력은 현재 UID 소유의 단일 링크 일반 파일이며 모드는 `0600` 또는
-`0400`이다. JSON의 최상위 필드는 `v`, `old`, `new`, `required_consumers`다.
-`v`는 1이며 각 세대의 필드는 `alias`, `kind`, `provider`, `target`,
-`number`다. `required_consumers`는 고유한 소비자 ID 배열이다. 로컬 조회는
-비밀 저장소를 열지 않는다. 저장된 소비자 증거와 grace 시각은 독립 검증이
-연결되기 전까지 미검증으로 표시한다.
+The plan input is a single-link regular file owned by the current UID with mode
+`0600` or `0400`. Top-level JSON fields are `v`, `old`, `new`, `required_consumers`.
+`v` is 1 and each generation's fields are `alias`, `kind`, `provider`, `target`,
+`number`. `required_consumers` is an array of unique consumer IDs. Local queries
+do not open the secret store. Stored consumer evidence and the grace time are
+marked unverified until independent verification is connected.
 
-writer 프로필은 현재 UID가 소유하는 `0600` 파일이다. 최상위 필드는 `v`,
-`gateway_config`, `session_key_file`, `goal_id`, `owner`, `session`,
-`generation`, `operations`다. `gateway_config`는 별도로 보호된 Gateway
-HTTPS 주소 설정 파일이며 `session_key_file`은 현재 세션 키 파일이다. 각
-`operations` 항목의 정확한 필드는 다음과 같다.
+The writer profile is a `0600` file owned by the current UID. Top-level fields are
+`v`, `gateway_config`, `session_key_file`, `goal_id`, `owner`, `session`,
+`generation`, `operations`. `gateway_config` is a separately protected Gateway
+HTTPS address settings file and `session_key_file` is the current session key
+file. The exact fields of each `operations` entry are as follows.
 
-- `operation`과 `mutation_id`
-- `provider`와 `provider_operation`
+- `operation` and `mutation_id`
+- `provider` and `provider_operation`
 - `resource_digest`, `target_digest`, `plan_digest`, `grant_digest`
 
-명령의 `operation-id`는 프로필의 `operation`에 해당한다. Gateway가 호스트
-등록과 현재 세션을 다시 검증한다. 제출 응답을 확인할 수 없으면 원래
-`mutation_id`로 상태를 한 번 조회한다. [Gateway 설정 계약](effect-gateway-v1.md).
+The command's `operation-id` corresponds to `operation` in the profile. The
+Gateway re-verifies host registration and the current session. If the submission
+response cannot be confirmed, it queries the status once with the original
+`mutation_id`. [Gateway configuration contract](effect-gateway-v1.md).
 
-출력에는 `v`, `command`와 해당되는 `plan`, `rotation`, `effect`,
-`error`가 있다. Gateway 결과에는 등록 ID인 `operation`도 표시한다.
-`effect.outcome`은 `ACKNOWLEDGED_UNVERIFIED`, `UNKNOWN_EFFECT`,
-`OBSERVED_APPLIED`, `OBSERVED_NO_EFFECT`, `DUPLICATE`,
-`SUBMIT_UNCONFIRMED`를 구분한다. `journal_state`는 Gateway가 확인한
-경우에만 표시한다. `status_lookup`은 제출 이후 상태 조회를 시도했는지
-나타낸다. 조회로 대체된 응답에는 원래 제출의 `provider_calls`를 표시하지
-않는다. Gateway가 Authority 정산 상태를 보고하면 선택 필드
-`effect.authority_settlement`에 `DONE`, `FAILED`, `UNCONFIRMED` 중 하나를
-표시한다. 이 필드는 기존 `outcome`이나 종료 코드를 바꾸지 않는다.
-오류는 `error.code`로 표시한다.
+Output includes `v`, `command` and, as applicable, `plan`, `rotation`, `effect`,
+`error`. Gateway results also show the registration ID `operation`.
+`effect.outcome` distinguishes `ACKNOWLEDGED_UNVERIFIED`, `UNKNOWN_EFFECT`,
+`OBSERVED_APPLIED`, `OBSERVED_NO_EFFECT`, `DUPLICATE`, `SUBMIT_UNCONFIRMED`.
+`journal_state` is shown only when the Gateway confirms it. `status_lookup`
+indicates whether a status lookup was attempted after submission. A response
+replaced by a lookup does not show the original submission's `provider_calls`.
+When the Gateway reports the Authority settlement state, the optional field
+`effect.authority_settlement` shows one of `DONE`, `FAILED`, `UNCONFIRMED`. This
+field does not change the existing `outcome` or exit codes.
+Errors are shown as `error.code`.
 
-| 종료 코드 | Rotation 명령의 의미 |
+| exit code | meaning for Rotation commands |
 | --- | --- |
-| `0` | 계획·상태 조회 성공, 적용 관측 확인 또는 복구에서 효과 없음 확인 |
-| `2` | 인수, 계획 메타데이터 또는 등록 입력 오류 |
-| `3` | 사용 불가, 응답 미확인, ACK만 수신 또는 아직 미결인 제출·복구 |
-| `5` | 인증·권한 거부 |
+| `0` | plan/status query success, application observation confirmed, or no effect confirmed in recovery |
+| `2` | input, plan metadata or registration input error |
+| `3` | unavailable, unconfirmed response, ACK only received, or submission/recovery still pending |
+| `5` | authentication or permission denied |
 
-성공적으로 조회한 상태에는 `UNKNOWN_EFFECT`가 포함될 수 있다. 이때 상태
-조회 자체는 `0`을 반환한다.
+A successfully queried status may include `UNKNOWN_EFFECT`. In that case the
+status query itself returns `0`.

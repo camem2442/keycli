@@ -42,7 +42,7 @@ No existing file was modified. `providerlifecycle` still accepts any
 | `gofmt -l internal/hostbridge` | clean |
 | `go vet ./internal/hostbridge/` | ok |
 | `go test -count=1 ./internal/hostbridge/` | 20 tests ok |
-| `go test -tags=kc_testhooks ./...` (Go 1.22.12) | 37 패키지 ok, `internal/cursor` 1건 실패 |
+| `go test -tags=kc_testhooks ./...` (Go 1.22.12) | 37 packages ok, 1 failure in `internal/cursor` |
 | `verify.sh --suite docs` / `--suite policy` | ok |
 
 `internal/cursor.TestWireCursorVertex` fails because a real Cursor process is
