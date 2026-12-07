@@ -137,7 +137,8 @@ def validate_document(document):
     """Fail closed on the SBOM mistakes this generator must not repeat."""
     if document.get("bomFormat") != "CycloneDX":
         raise ValueError("not a CycloneDX document")
-    if not str(document.get("specVersion", "")).startswith("1."):
+    spec_version = document.get("specVersion")
+    if not isinstance(spec_version, str) or not re.fullmatch(r"1\.[0-9]+", spec_version):
         raise ValueError("missing or unsupported specVersion")
     metadata_component = document.get("metadata", {}).get("component", {})
     if not metadata_component.get("name") or not metadata_component.get("version"):
@@ -343,6 +344,8 @@ def self_test():
                 lambda d: d.pop("metadata"),
                 lambda d: d["metadata"]["component"].pop("version"),
                 lambda d: d.__setitem__("specVersion", "9.9"),
+                lambda d: d.__setitem__("specVersion", "1.invalid"),
+                lambda d: d.__setitem__("specVersion", 1.5),
             ):
                 broken = json.loads(json.dumps(document))
                 mutate(broken)
