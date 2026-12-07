@@ -154,9 +154,17 @@ def validate_document(document):
             license_id = choice.get("license", {}).get("id")
             if not license_id or license_id == "NOASSERTION":
                 raise ValueError(f"license id must be an SPDX id: {name}")
-    for subcomponent in document.get("metadata", {}).get("component", {}).get("components", []):
+    binaries = document.get("metadata", {}).get("component", {}).get("components")
+    if not binaries:
+        raise ValueError("SBOM needs at least one binary subcomponent")
+    for subcomponent in binaries:
         hashes = subcomponent.get("hashes") or []
-        if not any(entry.get("alg") == "SHA-256" for entry in hashes):
+        if not any(
+            entry.get("alg") == "SHA-256"
+            and isinstance(entry.get("content"), str)
+            and re.fullmatch(r"[0-9a-fA-F]{64}", entry["content"])
+            for entry in hashes
+        ):
             raise ValueError(f"binary subcomponent needs a SHA-256: {subcomponent.get('name', '?')}")
     return document
 
@@ -318,6 +326,9 @@ def self_test():
                 lambda d: d["components"][0].__setitem__("scope", "excluded"),
                 lambda d: d["components"][0].__setitem__("scope", "required-ish"),
                 lambda d: d["metadata"]["component"]["components"][0].__setitem__("hashes", []),
+                lambda d: d["metadata"]["component"]["components"][0].__setitem__(
+                    "hashes", [{"alg": "SHA-256", "content": "invalid"}]),
+                lambda d: d["metadata"]["component"].__setitem__("components", []),
             ):
                 broken = json.loads(json.dumps(document))
                 mutate(broken)
