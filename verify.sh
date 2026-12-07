@@ -104,6 +104,7 @@ run_release() {
       exit 1
     }
   done
+  python3 -B "$ROOT/scripts/release-supply-chain.py" verify --file "$ROOT/dist/bom.cdx.json"
   # Exercise the built Linux release binary, not just its Go unit-test source.
   # The smoke runs the artifact, so it must match the host architecture: an
   # amd64 binary on arm64 (or the reverse) needs emulation and is not native

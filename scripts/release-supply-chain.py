@@ -377,11 +377,25 @@ def main():
     nt.add_argument("--output", type=Path, required=True)
     nt.add_argument("--binary", action="append", default=[], metavar="NAME=PATH")
 
+    vf = sub.add_parser("verify")
+    vf.add_argument("--file", type=Path, required=True)
+
     sub.add_parser("self-test")
 
     args = parser.parse_args()
     if args.command == "self-test":
         self_test()
+        return 0
+    if args.command == "verify":
+        try:
+            document = json.loads(args.file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            raise SystemExit(f"release-supply-chain: unreadable SBOM: {args.file}")
+        try:
+            validate_document(document)
+        except ValueError as error:
+            raise SystemExit(f"release-supply-chain: {error}")
+        print(f"ok {args.file}: {len(document.get('components', []))} components")
         return 0
     binaries = parse_binaries(args.binary)
     if args.command == "notices":
