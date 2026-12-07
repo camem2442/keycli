@@ -478,7 +478,7 @@ See [README.md](README.md).
 
 Real-use evidence: Mac Cursor · git push · OpenCode standalone, Cloud Agent VM. Codex/Claude 1 turn is **NOT VERIFIED**.
 
-Open items: KC-25 (gh 401, only if reproduced). Optional: Mac `/Users/k/bin/kc` reinstall, Codex/Claude E2E, infra Goal.
+Open items: KC-25 (gh 401, only if reproduced). Optional: Mac `~/bin/kc` reinstall, Codex/Claude E2E, infra Goal.
 
 ## Milestones (M1–M6, 2026-10-29)
 
@@ -515,7 +515,7 @@ Implementation vs operation. A real `git-credential` push ≠ `kc push cursor/gh
 | OpenCode CLI turn (real `opencode` after `kc wire`) | **PARTIAL** | KC-15/KC-18: `kc exec --only vertex-byok-proxy,PROXY_API_KEY -- opencode run --standalone` 1 turn OK; background `opencode run` (non-standalone) is NOT VERIFIED |
 | `exec` environment keychain item exposure | **COMPLETE** | B-2 (SJ Mac 2026-10-25): throwaway `kc.secret.*`, no secret · `KC_*` leakage in `kc exec -- env` |
 | clip auto-delete measured | **COMPLETE** | KC-20: after `KC_CP_CLEAR_SECONDS=4` · throwaway `kc cp`, the secret is not retained on the clipboard once the delay elapses |
-| Installed `~/.local/bin/kc` | **COMPLETE** | Mac: `KC_INSTALL_REF=v0.7.0 bash scripts/install.sh` (sha256 verified, KC-55 2026-10-28). `/Users/k/bin/kc` may be a pre-KC-57 build — reinstalling is an optional task |
+| Installed `~/.local/bin/kc` | **COMPLETE** | Mac: `KC_INSTALL_REF=v0.7.0 bash scripts/install.sh` (sha256 verified, KC-55 2026-10-28). `~/bin/kc` may be a pre-KC-57 build — reinstalling is an optional task |
 | v0.7.0 operational close | **COMPLETE** | KC-55 (Mac) · KC-40 (Cloud) · KC-57/59 (alias, dry-run) — [v07-operational-evidence.md](docs/planning/v07-operational-evidence.md) |
 | TTL cache / rate limit / masking / 1Password | **DEFERRED** | roadmap |
 
@@ -536,7 +536,7 @@ Untagged `go test ./...` does not compile the clipboard tests, so it is safe. To
 
 Completed through the v0.7.0 [GitHub Release](https://github.com/camem2442/keycli/releases/tag/v0.7.0) and the operational close (KC-55 · KC-40 · KC-57/59).
 
-1. Remaining after v0.7: KC-25 (gh 401, if reproduced), Codex/Claude 1-turn E2E (**NOT VERIFIED**), agent+policy once, real PUT via alias · other gh `--app` scopes (**NOT VERIFIED**). Optional: Mac `/Users/k/bin/kc` reinstall, infra Goal. The OpenCode background service is excluded from the default path by ADR 0006.
+1. Remaining after v0.7: KC-25 (gh 401, if reproduced), Codex/Claude 1-turn E2E (**NOT VERIFIED**), agent+policy once, real PUT via alias · other gh `--app` scopes (**NOT VERIFIED**). Optional: Mac `~/bin/kc` reinstall, infra Goal. The OpenCode background service is excluded from the default path by ADR 0006.
 2. The real Mac mac-smoke passed on 2026-10-25 (keychain write/read · rebuild read · `kc.secret.*` in `ls --json` · ai-core keychain read · `kc.age` round trip · link · setup-git · sandbox exit 3). Re-running is also **impossible over an SSH session**: `launchctl managername=Background` plus a locked login keychain makes `security -i` fail with `-25308 User interaction is not allowed`. Run `KC="$PWD/dist/kc" bash scripts/mac-smoke.sh` from the Mac's GUI login session after unlocking the keychain.
 3. P2-6: **COMPLETE** — `c4b09ea` (code) · `39a19c3` (docs), installed `~/.local/bin/kc` rebuilt · mac-smoke passed. Align the `main` @ `v0.6.0` installed build with `bash scripts/lifecycle.sh build-dev --install` or the release binary.
 Behavior changed in P1/P2 (script caveats):

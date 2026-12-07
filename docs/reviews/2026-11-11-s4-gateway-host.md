@@ -28,7 +28,7 @@ Observations:
 ```
 ~/.lima/kc-isolation-20261111        drwx------ k
 ~/.lima/kc-isolation-20261111/disk   -rw-r--r-- 8589934592 (8 GiB, readable by Mac user)
-guest mounts                          /Users/k (virtiofs, ro)
+guest mounts                          /Users/<user> (virtiofs, ro)
 guest sudoers                         k ALL=(ALL) NOPASSWD:ALL
 ```
 
@@ -93,7 +93,7 @@ and the VM segment is loopback plaintext but does not leave the tailnet.
 | Direct read of `~/.lima/<vm>/disk` (8 GiB, 0644) | **Possible** | Guest FS and credentials extractable offline |
 | Modify `~/.lima/<vm>/lima.yaml` then restart (add a mount) | Possible | Injects host paths into the guest |
 | Guest login with `~/.lima/<vm>/ssh/key` | Possible | Guest user `k` = passwordless sudo |
-| Guest→host read through the host home mount (`/Users/k`, ro) | Possible (read) | Host files exposed |
+| Guest→host read through the host home mount (`/Users/<user>`, ro) | Possible (read) | Host files exposed |
 | Guest → host write | Not possible | Mount is ro |
 | Network path (port forward) bypass | Limited | loopback forward only, gateway authentication retained |
 
@@ -144,3 +144,5 @@ PROVIDER_LIVE                  NOT_VERIFIED
    and keep credentials only on that host.
 2. Re-run S4-C/D/E unchanged on that host and bind the evidence to the new HEAD.
 3. Until then, do not declare operational v0.10.0. Only a development RC (provider disabled) may be reviewed.
+
+Private environment identifiers in this record are masked as `100.x.y.z`, `<tailnet-device>` and `/Users/<user>`. Observed results, dates and decisions are unchanged.
