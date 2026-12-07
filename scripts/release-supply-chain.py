@@ -64,7 +64,7 @@ def module_dirs():
             break
         obj, index = decoder.raw_decode(text, index)
         if obj.get("Dir"):
-            known[obj["Path"]] = (obj["Dir"], bool(obj.get("Indirect")))
+            known[obj["Path"]] = obj["Dir"]
     return known
 
 
@@ -109,6 +109,52 @@ def selected_modules(binaries, main_path="github.com/camem2442/keycli"):
     return sorted(selected)
 
 
+def license_choice(files):
+    """CycloneDX license choice: an SPDX id, or the NOASSERTION expression."""
+    spdx = spdx_id(files)
+    if spdx == "NOASSERTION":
+        return [{"expression": "NOASSERTION"}]
+    return [{"license": {"id": spdx}}]
+
+
+def schema_validate(document, schema_path):
+    """Optional strict check against a CycloneDX JSON schema (needs jsonschema)."""
+    try:
+        import jsonschema
+    except ImportError:
+        raise SystemExit("release-supply-chain: jsonschema is not installed")
+    schema = json.loads(Path(schema_path).read_text(encoding="utf-8"))
+    errors = sorted(jsonschema.Draft7Validator(schema).iter_errors(document),
+                    key=lambda e: list(e.path))
+    if errors:
+        first = errors[0]
+        where = "/".join(str(p) for p in first.path)
+        raise SystemExit(f"release-supply-chain: schema error at {where}: {first.message}")
+    return document
+
+
+def validate_document(document):
+    """Fail closed on the SBOM mistakes this generator must not repeat."""
+    for component in document.get("components", []):
+        name = component.get("name", "?")
+        if component.get("scope") not in {"required", "optional", "excluded"}:
+            raise ValueError(f"invalid scope for {name}")
+        if "hashes" in component:
+            raise ValueError(f"library component carries file hashes: {name}")
+        choices = component.get("licenses")
+        if not choices:
+            raise ValueError(f"missing license choice for {name}")
+        for choice in choices:
+            if "expression" in choice:
+                if choice["expression"] != "NOASSERTION":
+                    raise ValueError(f"unexpected license expression for {name}")
+                continue
+            license_id = choice.get("license", {}).get("id")
+            if not license_id or license_id == "NOASSERTION":
+                raise ValueError(f"license id must be an SPDX id: {name}")
+    return document
+
+
 def sbom(binaries, version, source_sha):
     known = module_dirs()
     components = []
@@ -116,7 +162,7 @@ def sbom(binaries, version, source_sha):
         ref = purl(module, module_version)
         if ref is None:
             continue
-        directory, indirect = known.get(module, ("", False))
+        directory = known.get(module, "")
         files = license_files(directory) if directory else []
         component = {
             "type": "library",
@@ -124,11 +170,19 @@ def sbom(binaries, version, source_sha):
             "name": module,
             "version": module_version,
             "purl": ref,
-            "scope": "optional" if indirect else "required",
-            "licenses": [{"license": {"id": spdx_id(files)}}],
+            # Every module here is linked into a shipped binary, so it is a
+            # required component. `Indirect` only says whether our own source
+            # imports it directly; it says nothing about the artifact scope.
+            "scope": "required",
+            "licenses": license_choice(files),
         }
         if files:
-            component["hashes"] = [{"alg": "SHA-256", "content": digest(files[0])}]
+            # A license file is not the component, so its hash belongs in a
+            # namespaced property rather than component.hashes.
+            component["properties"] = [
+                {"name": "keycli:license_file", "value": files[0].name},
+                {"name": "keycli:license_sha256", "value": digest(files[0])},
+            ]
         components.append(component)
 
     subcomponents = [
@@ -170,7 +224,7 @@ def notices(binaries):
     ]
     entries = 0
     for module, module_version in selected_modules(binaries):
-        directory, _ = known.get(module, ("", False))
+        directory = known.get(module, "")
         files = license_files(directory) if directory else []
         if not files:
             continue
@@ -215,27 +269,54 @@ def self_test():
         global module_dirs, binary_modules
         original = (module_dirs, binary_modules)
         module_dirs = lambda: {
-            "example.com/mit": (str(mit), False),
-            "example.com/unknown": (str(unknown), True),
-            "example.com/bare": (str(bare), False),
+            "example.com/mit": str(mit),
+            "example.com/unknown": str(unknown),
+            "example.com/bare": str(bare),
         }
         binary_modules = lambda path: parsed
         try:
             document = sbom([("kc-test", binary)], "v0.0.0-test", "a" * 40)
-            licenses = {c["name"]: c["licenses"][0]["license"]["id"] for c in document["components"]}
-            assert licenses == {
-                "example.com/mit": "MIT",
-                "example.com/unknown": "NOASSERTION",
-                "example.com/bare": "NOASSERTION",
-            }, licenses
-            scopes = {c["name"]: c["scope"] for c in document["components"]}
-            assert scopes == {
-                "example.com/mit": "required",
-                "example.com/unknown": "optional",
-                "example.com/bare": "required",
-            }, scopes
-            assert document["metadata"]["component"]["components"][0]["hashes"][0]["alg"] == "SHA-256"
-            assert len(document["components"]) == 3
+            validate_document(document)
+            by_name = {c["name"]: c for c in document["components"]}
+            assert len(by_name) == 3
+
+            # A known license is an SPDX id; an unresolved one is the expression.
+            assert by_name["example.com/mit"]["licenses"] == [{"license": {"id": "MIT"}}]
+            assert by_name["example.com/unknown"]["licenses"] == [{"expression": "NOASSERTION"}]
+            assert by_name["example.com/bare"]["licenses"] == [{"expression": "NOASSERTION"}]
+
+            # Linked modules are required regardless of direct-import status.
+            assert {c["scope"] for c in document["components"]} == {"required"}
+
+            # A license file hash must not be published as the component hash.
+            for component in document["components"]:
+                assert "hashes" not in component, component["name"]
+            assert by_name["example.com/mit"]["properties"] == [
+                {"name": "keycli:license_file", "value": "LICENSE"},
+                {"name": "keycli:license_sha256", "value": digest(mit / "LICENSE")},
+            ]
+            assert "properties" not in by_name["example.com/bare"]
+
+            # Binary subcomponents do carry real artifact hashes.
+            subcomponent = document["metadata"]["component"]["components"][0]
+            assert subcomponent["hashes"][0]["alg"] == "SHA-256"
+
+            # The validator must fail closed on the mistakes this fix addresses.
+            for mutate in (
+                lambda d: d["components"][0].__setitem__(
+                    "hashes", [{"alg": "SHA-256", "content": "0" * 64}]),
+                lambda d: d["components"][1].__setitem__(
+                    "licenses", [{"license": {"id": "NOASSERTION"}}]),
+                lambda d: d["components"][0].__setitem__("licenses", []),
+            ):
+                broken = json.loads(json.dumps(document))
+                mutate(broken)
+                try:
+                    validate_document(broken)
+                except ValueError:
+                    pass
+                else:
+                    raise AssertionError("validator accepted an invalid document")
 
             text = notices([("kc-test", binary)])
             assert "example.com/mit v1.0.0 (MIT)" in text
@@ -268,6 +349,8 @@ def main():
     sb.add_argument("--version", required=True)
     sb.add_argument("--source-sha", required=True)
     sb.add_argument("--binary", action="append", default=[], metavar="NAME=PATH")
+    sb.add_argument("--schema", type=Path,
+                    help="optional CycloneDX JSON schema for a strict check")
 
     nt = sub.add_parser("notices")
     nt.add_argument("--output", type=Path, required=True)
@@ -284,7 +367,9 @@ def main():
         args.output.write_text(notices(binaries), encoding="utf-8")
         print(f"wrote {args.output}")
         return 0
-    document = sbom(binaries, args.version, args.source_sha)
+    document = validate_document(sbom(binaries, args.version, args.source_sha))
+    if args.schema:
+        document = schema_validate(document, args.schema)
     args.output.write_text(json.dumps(document, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(f"wrote {args.output} ({len(document['components'])} components)")
     return 0

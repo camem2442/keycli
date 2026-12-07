@@ -39,6 +39,20 @@ It does not publish a release, rewrite history or change an existing asset.
 | `verify.sh` | self-test in the docs suite; the release suite asserts both assets exist |
 | `docs/contracts/release-workflow-v1.md` | asset table and generator requirement |
 
+## Correction after review (same day)
+
+The first version of the generator, merged as #172, wrote three fields in a way that misstates
+the artifact. All three are fixed in the follow-up:
+
+| defect | why it is wrong | fix |
+|---|---|---|
+| license file SHA-256 in `component.hashes` | that field is the hash of the component, so the SBOM claimed the package digest was the license file digest | license file name and hash moved to the namespaced properties `keycli:license_file` / `keycli:license_sha256`; library components carry no `hashes` |
+| linked modules marked `optional` because Go calls them indirect | `Indirect` only says our own source does not import the module directly; a module linked into a shipped binary is a required component | every linked module is `required` |
+| `NOASSERTION` placed in `license.id` | `license.id` must be an SPDX license id; `NOASSERTION` is an SPDX expression value | unresolved licenses are emitted as `{"expression": "NOASSERTION"}` |
+
+`validate_document()` now fails closed on all three cases and runs before the file is written, and
+the self-test mutates a valid document in each way to prove the validator rejects it.
+
 ## Verification
 
 ```
@@ -46,9 +60,10 @@ python3 -B scripts/release-supply-chain.py self-test     # synthetic graph, lice
 bash scripts/lifecycle.sh release                        # 9 binaries + 2 artifacts + SHA256SUMS
 ```
 
-Local result (macOS arm64, Go 1.27.3): 15 components, 4 license ids
-(Apache-2.0, BSD-3-Clause, ISC, MIT), no `NOASSERTION`, 9 binary subcomponents,
-43 KB notices, checksums covering all 11 files.
+Local result (macOS arm64, Go 1.27.3): 15 components, all `required`, 4 license ids
+(Apache-2.0, BSD-3-Clause, ISC, MIT), no `NOASSERTION`, no component `hashes`,
+9 binary subcomponents, 43 KB notices, checksums covering all 11 files. The document also
+passed the upstream CycloneDX 1.5 schema with 0 errors (`--schema`, `jsonschema` 4.25.1).
 
 ## Not verified
 
@@ -58,4 +73,5 @@ Local result (macOS arm64, Go 1.27.3): 15 components, 4 license ids
 - Go 1.22.12 toolchain equivalence: the local run used Go 1.27.3.
 - SPDX detection is marker-based over the license file. A module with unusual wording yields
   `NOASSERTION` and must be reviewed by hand; the self-test covers that path.
-- SBOM validity against the official CycloneDX schema was checked structurally only.
+- The schema check is a manual step: it needs the `jsonschema` package and a downloaded
+  `bom-1.5.schema.json`, and it is not part of `verify.sh`.

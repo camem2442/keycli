@@ -66,7 +66,7 @@ selection uses the existing GitHub-hosted path.
 | `kc-gateway-linux-{arm64,amd64}` | 2 Gateway builds |
 | `kc-effectclient-linux-{arm64,amd64}` | 2 client builds that call the Gateway with a registered session |
 | `provenance.json` | source SHA, workflow SHA, version, channel, run ID and attempt number, tag object or candidate approval reference |
-| `bom.cdx.json` | CycloneDX 1.5 SBOM: one component per module linked into the released binaries, with SPDX license id, and one subcomponent per binary with its SHA-256 |
+| `bom.cdx.json` | CycloneDX 1.5 SBOM: one `required` component per module linked into the released binaries, each carrying an SPDX license id (or the `NOASSERTION` expression when the license wording is not recognized) with the license-file hash as a namespaced property, plus one subcomponent per binary with its SHA-256 |
 | `THIRD-PARTY-NOTICES.txt` | upstream license text of every module with a license file in the module cache |
 | `SHA256SUMS` | all of the above assets |
 
@@ -80,6 +80,13 @@ admission enables it; adding the files without the checksums, and the checksum g
 file set, is not a valid release. The SBOM is a build-composition record: it does not establish
 that the published bytes were produced from that source, which remains the provenance job's
 scope.
+
+The document does not use `component.hashes` for license files: that field means the hash of the
+component itself, so a license-file hash would misstate the package. A license file hash is kept
+in `keycli:license_sha256`. An unresolved license is written as the SPDX expression
+`NOASSERTION`, never as a license id. `--schema <bom-1.5.schema.json>` runs an optional strict
+check against the upstream CycloneDX schema; it needs the `jsonschema` Python package and is not
+part of the default path.
 
 `verify` runs `verify.sh --suite all`. The immutable artifact ID and manifest digest
 uploaded by `build` are passed to `gate`. `gate` cross-checks the file set and checksums,
