@@ -137,8 +137,10 @@ def validate_document(document):
     """Fail closed on the SBOM mistakes this generator must not repeat."""
     for component in document.get("components", []):
         name = component.get("name", "?")
-        if component.get("scope") not in {"required", "optional", "excluded"}:
-            raise ValueError(f"invalid scope for {name}")
+        # Every library component here comes from a module linked into a shipped
+        # binary, so any other scope is a false statement about the artifact.
+        if component.get("scope") != "required":
+            raise ValueError(f"library component must be required: {name}")
         if "hashes" in component:
             raise ValueError(f"library component carries file hashes: {name}")
         choices = component.get("licenses")
@@ -152,6 +154,10 @@ def validate_document(document):
             license_id = choice.get("license", {}).get("id")
             if not license_id or license_id == "NOASSERTION":
                 raise ValueError(f"license id must be an SPDX id: {name}")
+    for subcomponent in document.get("metadata", {}).get("component", {}).get("components", []):
+        hashes = subcomponent.get("hashes") or []
+        if not any(entry.get("alg") == "SHA-256" for entry in hashes):
+            raise ValueError(f"binary subcomponent needs a SHA-256: {subcomponent.get('name', '?')}")
     return document
 
 
@@ -308,6 +314,10 @@ def self_test():
                 lambda d: d["components"][1].__setitem__(
                     "licenses", [{"license": {"id": "NOASSERTION"}}]),
                 lambda d: d["components"][0].__setitem__("licenses", []),
+                lambda d: d["components"][0].__setitem__("scope", "optional"),
+                lambda d: d["components"][0].__setitem__("scope", "excluded"),
+                lambda d: d["components"][0].__setitem__("scope", "required-ish"),
+                lambda d: d["metadata"]["component"]["components"][0].__setitem__("hashes", []),
             ):
                 broken = json.loads(json.dumps(document))
                 mutate(broken)
