@@ -18,7 +18,7 @@ bash scripts/cloud-install.sh
 
 What it does:
 
-1. Runs [`scripts/install.sh`](../scripts/install.sh) at `KC_INSTALL_REF` (default `v0.7.2`) — GitHub release + `SHA256SUMS` verification.
+1. Runs [`scripts/install.sh`](../../scripts/install.sh) at `KC_INSTALL_REF` (default `v0.7.2`) — GitHub release + `SHA256SUMS` verification.
 2. Puts `kc` in `~/.local/bin` and symlinks it into `/usr/local/bin` (login PATH).
 3. `kc doctor --json` smoke (exit 0).
 

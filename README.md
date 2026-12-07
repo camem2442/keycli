@@ -1,6 +1,6 @@
 # keycli (`kc`)
 
-**Product Goal:** A terminal tool shared by macOS and headless Linux that lets AI coding agents and humans pull tokens, API keys and keychain passwords right when they need them, with no approval window and no copy-paste.
+**Product Goal:** A terminal tool shared by macOS and headless Linux that lets AI coding agents and humans pull tokens, API keys and keychain passwords right when they need them, without repeated copy-paste or per-read UI prompts on an already authorized local path. Remote use and browser login have separate explicit authorization boundaries; same-user policy is a guardrail, not process isolation.
 
 > **Development source (2026-11-16):** v0.9/v0.10 sources were integrated into [main 2897465f](https://github.com/camem2442/keycli/commit/2897465f7abd9ca205d774c42c26cd95d5b9899a) as #69 and passed Linux post-merge CI. This is not a formal v0.10 release or provider operational acceptance. See the [current roadmap, 13 PRs, G1–G6](docs/planning/keycli-current-roadmap-2026-11-16.md).
 
@@ -49,6 +49,8 @@ kc import --format 1password-csv --input-file 1password.csv --allow-plaintext --
 
 | Question | Document |
 |---|---|
+| Contributing and safe local verification | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| Security reporting and supported trust model | [SECURITY.md](SECURITY.md) |
 | Agent working rules | [AGENTS.md](AGENTS.md) |
 | Current work and handoff | [HANDOFF.md](HANDOFF.md) |
 | Documentation index | [docs/README.md](docs/README.md) |
