@@ -17,6 +17,10 @@ Status words: use only **COMPLETE / PARTIAL / BLOCKED / DEFERRED / NOT VERIFIED*
 4. Tests must not touch the real user keychain or the `~/.kc` store. The keychain is tested on Linux with a fake implementation.
 5. The `local.study.ai.*` keychain items in `ai-core` are **read-only**. Writing and deleting are forbidden.
 
+## Documentation language and evidence
+
+Write new or edited documentation in English. Keep literal CLI output, provider UI labels, recognition patterns, and historical evidence unchanged where translation would alter their meaning. The exact path/line exceptions in `scripts/check-docs.py` are narrowly scoped; additions require a reason in the PR. Preserve commands, identifiers, exit codes, normative strength and verification status. Do not translate or rewrite runtime messages or generated rule markers as a documentation-only change. Run the existing docs suite; link candidates are diagnostic until their baseline is independently verified.
+
 ## Verification (planned after implementation)
 
 `bash verify.sh --suite <docs|policy|unit|backend|release|all>`. Run only the suites for the changed scope. Passing `./verify.sh --suite all` in Linux CI marks that scope **COMPLETE**; mac-smoke, real Mac and real third-party plugin integration remain **NOT VERIFIED**.
