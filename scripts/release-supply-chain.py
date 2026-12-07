@@ -133,20 +133,34 @@ def schema_validate(document, schema_path):
     return document
 
 
+def require_mapping(value, label):
+    if not isinstance(value, dict):
+        raise ValueError(f"{label} must be a JSON object")
+    return value
+
+
 def validate_document(document):
     """Fail closed on the SBOM mistakes this generator must not repeat."""
+    require_mapping(document, "the SBOM")
     if document.get("bomFormat") != "CycloneDX":
         raise ValueError("not a CycloneDX document")
     spec_version = document.get("specVersion")
     if not isinstance(spec_version, str) or not re.fullmatch(r"1\.[0-9]+", spec_version):
         raise ValueError("missing or unsupported specVersion")
-    metadata_component = document.get("metadata", {}).get("component", {})
+    metadata_component = require_mapping(
+        require_mapping(document.get("metadata"), "metadata").get("component"),
+        "metadata.component",
+    )
     if not metadata_component.get("name") or not metadata_component.get("version"):
         raise ValueError("metadata component needs a name and version")
-    if not document.get("components"):
+    components = document.get("components")
+    if not isinstance(components, list) or not components:
         raise ValueError("no components: an empty SBOM proves nothing")
-    for component in document.get("components", []):
+    for component in components:
+        require_mapping(component, "component")
         name = component.get("name", "?")
+        if component.get("type") != "library":
+            raise ValueError(f"component must be a library: {name}")
         # Every library component here comes from a module linked into a shipped
         # binary, so any other scope is a false statement about the artifact.
         if component.get("scope") != "required":
@@ -164,10 +178,15 @@ def validate_document(document):
             license_id = choice.get("license", {}).get("id")
             if not license_id or license_id == "NOASSERTION":
                 raise ValueError(f"license id must be an SPDX id: {name}")
-    binaries = document.get("metadata", {}).get("component", {}).get("components")
-    if not binaries:
+    binaries = metadata_component.get("components")
+    if not isinstance(binaries, list) or not binaries:
         raise ValueError("SBOM needs at least one binary subcomponent")
     for subcomponent in binaries:
+        require_mapping(subcomponent, "binary subcomponent")
+        if subcomponent.get("type") != "application":
+            raise ValueError(
+                f"binary subcomponent must be an application: {subcomponent.get('name', '?')}"
+            )
         hashes = subcomponent.get("hashes") or []
         if not any(
             entry.get("alg") == "SHA-256"
@@ -346,6 +365,11 @@ def self_test():
                 lambda d: d.__setitem__("specVersion", "9.9"),
                 lambda d: d.__setitem__("specVersion", "1.invalid"),
                 lambda d: d.__setitem__("specVersion", 1.5),
+                lambda d: d.__setitem__("metadata", "not-an-object"),
+                lambda d: d["components"][0].__setitem__("type", "operating-system"),
+                lambda d: d["components"][0].pop("type"),
+                lambda d: d["metadata"]["component"]["components"][0].__setitem__(
+                    "type", "library"),
             ):
                 broken = json.loads(json.dumps(document))
                 mutate(broken)

@@ -62,6 +62,14 @@ SHA-256 on every binary subcomponent so the real artifact hashes cannot be dropp
 rejects a document without a CycloneDX header, a versioned metadata component or any library
 component, so `verify` cannot succeed on an empty or truncated file.
 
+An independent review of that change found four smaller gaps, all fixed before merge: the
+component list was only checked for length, so a non-`library` component passed; a non-object
+`metadata` or component raised `AttributeError` instead of a clean rejection; `specVersion` was
+stringified, so the JSON number `1.5` passed; and the contract did not say that `verify` is a
+structural check rather than provenance. Rules now require `type: library` and
+`type: application`, check every field's JSON type, require a string `1.x` `specVersion`, and
+the contract states the limit.
+
 ## Verification
 
 ```
