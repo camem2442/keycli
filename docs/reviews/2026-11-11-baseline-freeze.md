@@ -41,7 +41,7 @@ Confirmed that the prior baseline `7f19eb8` is an ancestor of `bf7a8b3` (`git me
 | OCI WIF | `keycli/internal/identity/ociwif` | source-only |
 | Isolation canary | `keycli/scripts/isolation-canary.sh` | dry-run by default, `--execute` requires a peer UID |
 
-**There is no effect fencing implementation** → [effect-fencing-decision-v1.md](../../../workspace-infra/docs/contracts/effect-fencing-decision-v1.md).
+**There is no effect fencing implementation** → the internal workspace-infra decision `docs/contracts/effect-fencing-decision-v1.md` (not available in this public checkout; historical reference, not newly verified).
 
 ## Regression results (measured on this HEAD)
 
