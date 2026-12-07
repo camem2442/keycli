@@ -53,6 +53,12 @@ the artifact. All three are fixed in the follow-up:
 `validate_document()` now fails closed on all three cases and runs before the file is written, and
 the self-test mutates a valid document in each way to prove the validator rejects it.
 
+The first version of the validator still accepted `optional` and `excluded` because it only
+checked that the scope was a legal CycloneDX value. That check was too weak for this generator:
+every component comes from a module linked into a shipped binary, so any scope other than
+`required` misstates the artifact. The validator now requires `required`, and it also requires a
+SHA-256 on every binary subcomponent so the real artifact hashes cannot be dropped.
+
 ## Verification
 
 ```
