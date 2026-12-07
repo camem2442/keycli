@@ -7,133 +7,139 @@ extends: portable-native-oauth-r0.md
 # Portable native OAuth token exchange R0
 
 Packages:
-- `internal/auth/oauth` — `BuildExchange`(요청 폼), `ParseTokenResponse`/`ParseTokenError`(응답 파서), **순수**
-- `internal/auth/oauth/tokenexchange` — 폼 POST와 응답 수신, 네트워크
+- `internal/auth/oauth` — `BuildExchange` (request form), `ParseTokenResponse`/`ParseTokenError` (response parser), **pure**
+- `internal/auth/oauth/tokenexchange` — form POST and response receipt, network
 
-`portable-native-oauth-r0`의 `Begin`은 브라우저를 열고 콜백까지 처리하지만 "The caller owns
-... token exchange"라고 남겨 두었다. 이 파일이 그 교환을 채운다. 파서·빌더는 여전히 시계·네트워크·
-저장소가 없고, 호출자가 `now`를 넘긴다.
+`Begin` in `portable-native-oauth-r0` opens the browser and handles the callback but
+left "The caller owns ... token exchange" to the caller. This file fills in that exchange.
+The parser and builder still have no clock, network or store, and the caller passes `now`.
 
-## 요청 — RFC 6749 §4.1.3
+## Request — RFC 6749 §4.1.3
 
-| 필드 | 값 | 이유 |
+| field | value | reason |
 | --- | --- | --- |
-| `grant_type` | `authorization_code` | 고정 |
-| `code` | 콜백 코드 | 빈 값·공백·제어문자·4096자 초과 거부 |
-| `redirect_uri` | `Pending.RedirectURI` | `client.RedirectURI`와 **일치**해야 함 |
-| `client_id` | `Client.ID` | 공용 클라이언트라 secret 없음 |
-| `code_verifier` | `Pending.CodeVerifier` | RFC 7636: 43–128자 unreserved |
-| `resource` | `Pending.Resource` | 있을 때만, `Client.Resource`와 일치(RFC 8707) |
+| `grant_type` | `authorization_code` | fixed |
+| `code` | callback code | refuses empty, whitespace, control characters, over 4096 characters |
+| `redirect_uri` | `Pending.RedirectURI` | must **match** `client.RedirectURI` |
+| `client_id` | `Client.ID` | public client, so no secret |
+| `code_verifier` | `Pending.CodeVerifier` | RFC 7636: 43–128 unreserved characters |
+| `resource` | `Pending.Resource` | only when present, matches `Client.Resource` (RFC 8707) |
 
-`Pending.Issuer`가 `Provider.Issuer`와 다르면 거부한다. `Begin`이 만든 상태와 다른 발급자에
-코드를 보내는 것은 재사용·오배송의 시작이다.
+If `Pending.Issuer` differs from `Provider.Issuer` it is refused. Sending a code
+created by `Begin` to a different issuer is the start of reuse and misdelivery.
 
-**`scope`는 보내지 않는다.** 코드 교환에는 포함하지 않는 것이 RFC 6749의 형태이고, 일부
-제공자는 이 필드가 있으면 요청을 거부한다.
+**`scope` is not sent.** Omitting it from the code exchange is the RFC 6749 shape,
+and some providers reject the request if the field is present.
 
-## 응답 — RFC 6749 §5
+## Response — RFC 6749 §5
 
-| 조건 | 결과 |
+| condition | result |
 | --- | --- |
-| `access_token` 없음·빈 값·공백/비ASCII·8192자 초과 | `ErrTokenResponse` |
-| `token_type`이 있고 `Bearer`가 아님(대소문자 무시) | `ErrTokenResponse` |
-| `token_type` 생략/빈 값 | 허용(이 클라이언트는 bearer만 보냄) |
-| `refresh_token`이 있고 공백/비ASCII·8192자 초과 | `ErrTokenResponse` |
-| `expires_in`이 정수 아님(문자열·소수·지수), ≤0, 1년 초과 | `ErrTokenResponse` |
-| `expires_in` 생략 | 허용, `ExpiresAt`은 zero(수명 미상) |
-| `scope` 토큰이 RFC 6749 §3.3 형식 위반 | `ErrTokenResponse` |
-| 중복 키, JSON 아님, 후행 콘텐츠, 64KB 초과 | `ErrTokenResponse` |
-| `error` + `access_token` 동시 | `ErrTokenResponse` (어느 쪽도 신뢰 불가) |
+| `access_token` missing, empty, whitespace/non-ASCII, over 8192 characters | `ErrTokenResponse` |
+| `token_type` present and not `Bearer` (case-insensitive) | `ErrTokenResponse` |
+| `token_type` omitted/empty | allowed (this client sends only bearer) |
+| `refresh_token` present and whitespace/non-ASCII, over 8192 characters | `ErrTokenResponse` |
+| `expires_in` not an integer (string, decimal, exponent), ≤0, over 1 year | `ErrTokenResponse` |
+| `expires_in` omitted | allowed, `ExpiresAt` is zero (lifetime unknown) |
+| `scope` token violates the RFC 6749 §3.3 format | `ErrTokenResponse` |
+| duplicate keys, not JSON, trailing content, over 64KB | `ErrTokenResponse` |
+| `error` and `access_token` together | `ErrTokenResponse` (neither can be trusted) |
 
-### 오류 분류
+### Error classification
 
-| 코드 | 오류 | 의미 |
+| code | error | meaning |
 | --- | --- | --- |
-| `invalid_request` `invalid_client` `invalid_grant` `unauthorized_client` `unsupported_grant_type` `invalid_scope` `access_denied` | `ErrTokenRejected` | 같은 요청 재시도 무의미 → 재인증 |
-| `server_error` `temporarily_unavailable` | `ErrTokenTransient` | 나중에 다시 시도 가능(자동 재시도 없음) |
-| 그 밖 | `ErrTokenResponse` | 분류 불가 |
+| `invalid_request` `invalid_client` `invalid_grant` `unauthorized_client` `unsupported_grant_type` `invalid_scope` `access_denied` | `ErrTokenRejected` | retrying the same request is pointless → re-authenticate |
+| `server_error` `temporarily_unavailable` | `ErrTokenTransient` | can be retried later (no automatic retry) |
+| anything else | `ErrTokenResponse` | unclassifiable |
 
-`error_description`은 **오류 메시지에 넣지 않는다.** 서버가 보낸 텍스트를 로그·영수증으로
-흘리는 경로를 만들지 않기 위해서다.
+`error_description` is **not included in the error message.** This avoids creating a
+path that leaks server-supplied text into logs or receipts.
 
-`error` 코드도 그대로 넣지 않는다. 64자 이하이면서 scope-token 형식(printable ASCII, `"`·`\`
-제외)일 때만 `%q`로 인용해 포함하고, 그 밖은 `ErrTokenResponse`로 끝낸다. CR/LF나 임의의 긴
-문자열이 로그 한 줄에 들어가는 것을 막기 위해서다.
+The `error` code is not included verbatim either. It is quoted with `%q` and included
+only when it is at most 64 characters and matches the scope-token format (printable
+ASCII, excluding `"` and `\`); anything else ends as `ErrTokenResponse`. This keeps
+CR/LF or an arbitrarily long string from landing in a single log line.
 
-`scope`는 **원문 바이트를 먼저 검사**한다(space 또는 0x21–0x7E, `"`·`\` 제외). `strings.Fields`는
-탭·개행도 구분자로 받아들이므로, 먼저 나누면 제어문자가 들어간 원문이 그대로 저장된다.
+`scope` is **checked on the raw bytes first** (space or 0x21–0x7E, excluding `"` and
+`\`). `strings.Fields` also accepts tabs and newlines as separators, so splitting
+first would store raw input containing control characters as is.
 
-## 네트워크 어댑터
+## Network adapter
 
-| 조건 | 오류 |
+| condition | error |
 | --- | --- |
-| provider/issuer/token endpoint가 https 아님·userinfo/query/fragment·2048자 초과 | `oauth.ErrExchange` (요청 시도 전) |
-| 폼이 16KB 초과 | `ErrRequest` |
-| doer nil·요청 실패·응답/본문 nil·읽기 실패·ctx 취소 | `ErrTransport` (원인 `%w` 보존) |
-| 응답 `Request.URL`이 endpoint와 다름 | `ErrRedirect` |
-| status ≠ 200 | `ErrStatus` (+ 분류된 `ErrTokenRejected`/`ErrTokenTransient`) |
-| 200인데 Content-Type이 JSON 아님 | `ErrContentType` |
-| 본문 64KB 초과 | `ErrTooLarge` |
+| provider/issuer/token endpoint not https, or userinfo/query/fragment, or over 2048 characters | `oauth.ErrExchange` (before attempting the request) |
+| form exceeds 16KB | `ErrRequest` |
+| doer nil, request fails, response/body nil, read fails, ctx cancelled | `ErrTransport` (cause preserved with `%w`) |
+| response `Request.URL` differs from the endpoint | `ErrRedirect` |
+| status ≠ 200 | `ErrStatus` (+ classified `ErrTokenRejected`/`ErrTokenTransient`) |
+| 200 but Content-Type is not JSON | `ErrContentType` |
+| body over 64KB | `ErrTooLarge` |
 
-**200이 아닌 응답은 절대 자격증명을 반환하지 않는다.** 본문이 성공 문서처럼 생겨도
-`ErrStatus`다. 자격증명을 보내지 않고(`Authorization` 없음), 요청 본문은 오류 메시지에 넣지
-않으며, 응답에서는 검증을 통과한 오류 코드만 인용한다.
+**A non-200 response never returns credentials.** Even if the body looks like a
+success document, it is `ErrStatus`. No credentials are sent (no `Authorization`),
+the request body is not put in the error message, and only error codes that pass
+validation are quoted from the response.
 
-**status 판정이 크기 판정보다 먼저다.** 401의 본문이 상한을 넘더라도 `ErrTooLarge` 대신
-`ErrStatus`(+분류)를 반환한다. 호출자가 행동할 정보는 상태 코드이기 때문이다.
+**Status is determined before size.** Even if a 401 body exceeds the cap, it returns
+`ErrStatus` (+ classification) instead of `ErrTooLarge`, because the information the
+caller can act on is the status code.
 
-**폼과 endpoint는 분리할 수 없다.** `Exchange`는 `Provider`·`Client`·`Pending`·코드를 받아
-내부에서 `BuildExchange`를 호출한다. 폼을 따로 받으면 한 발급자용 폼을 다른 호스트로 보내는
-실수가 가능하고, 그 실수는 verifier 유출이다.
+**The form and the endpoint cannot be separated.** `Exchange` takes `Provider`,
+`Client`, `Pending` and the code, and calls `BuildExchange` internally. Accepting the
+form separately would allow the mistake of sending one issuer's form to another host,
+and that mistake is a verifier leak.
 
-## 주장하지 않는 것
+## What this does not claim
 
-1. **refresh 호출** — `ApplyRefresh`는 응답을 받은 뒤의 판정만 한다. HTTP refresh는 미구현.
-2. **재시도·백오프** — 없음. `ErrTokenTransient`는 분류일 뿐 스케줄러가 아니다.
-3. **DCR** — client_id는 사전 등록 값.
-4. **토큰 저장** — `Tokens`는 `MarshalJSON`을 거부하지만, 실제 보관은 Keychain/age 어댑터 몫.
-5. **revoke 전송** — 미구현(`PlanLogout`은 계획만).
-6. **TLS 검증** — `Doer`(*http.Client 기본값) 책임.
+1. **refresh call** — `ApplyRefresh` only decides after receiving a response. HTTP refresh is not implemented.
+2. **retry and backoff** — none. `ErrTokenTransient` is a classification, not a scheduler.
+3. **DCR** — client_id is a pre-registered value.
+4. **token storage** — `Tokens` refuses `MarshalJSON`, but actual custody is the Keychain/age adapter's job.
+5. **revoke transmission** — not implemented (`PlanLogout` only plans).
+6. **TLS verification** — the `Doer`'s responsibility (`*http.Client` defaults).
 
-## 검증
+## Verification
 
 ```text
-gofmt -l (변경 파일)                         출력 없음
+gofmt -l (changed files)                     no output
 go vet ./internal/auth/oauth/...             PASS
 go test -count=1 ./internal/auth/oauth/...   PASS
 go test -race -count=1 ...                   PASS
 go build ./...                               PASS
 ```
 
-변이로 방어선 고정을 확인했다(각 변이는 1줄, 실행 후 원복).
+Mutation testing confirmed the defenses are pinned (each mutation was one line, reverted after running).
 
-| 변이 | 실패한 테스트 |
+| mutation | failing test |
 | --- | --- |
-| endpoint 동일성 검사 제거 | `TestExchangeRefusesRedirectedResponse` |
-| non-200을 성공으로 처리 | `TestExchangeNeverAcceptsCredentialsFromANon200` |
-| 200 Content-Type 검사 제거 | `TestExchangeRequiresJSONOnSuccess` |
-| 본문 상한 제거 | `TestExchangeBoundsTheResponse` |
-| issuer 일치 검사 제거 | `TestBuildExchangeRefusesMismatchedState` |
-| verifier 형식 검사 제거 | `TestBuildExchangeRefusesMismatchedState` |
-| error+access_token 모호성 검사 제거 | `TestParseTokenResponseRefusesAmbiguousErrorDocument` |
-| `expires_in` 상한 제거 | `TestParseTokenResponseBoundsExpiresIn` |
-| access_token `safeToken` 제거 | `TestParseTokenResponseRejectsUnusableCredentials` |
-| `error` 코드 검증 제거 | `TestParseTokenErrorSanitisesHostileCodes` |
-| `scope` 원문 바이트 검사 제거 | `TestParseTokenResponseRejectsMalformedScope` |
-| issuer의 https 검사 제거 | `TestBuildExchangeRefusesMismatchedState/insecure_issuer` |
-| 크기 판정을 status보다 먼저 | `TestExchangeKeepsTheStatusWhenAnErrorBodyIsOversized` |
+| remove endpoint identity check | `TestExchangeRefusesRedirectedResponse` |
+| treat non-200 as success | `TestExchangeNeverAcceptsCredentialsFromANon200` |
+| remove the 200 Content-Type check | `TestExchangeRequiresJSONOnSuccess` |
+| remove body cap | `TestExchangeBoundsTheResponse` |
+| remove issuer match check | `TestBuildExchangeRefusesMismatchedState` |
+| remove verifier format check | `TestBuildExchangeRefusesMismatchedState` |
+| remove the error+access_token ambiguity check | `TestParseTokenResponseRefusesAmbiguousErrorDocument` |
+| remove the `expires_in` cap | `TestParseTokenResponseBoundsExpiresIn` |
+| remove `safeToken` from access_token | `TestParseTokenResponseRejectsUnusableCredentials` |
+| remove `error` code validation | `TestParseTokenErrorSanitisesHostileCodes` |
+| remove the raw-byte `scope` check | `TestParseTokenResponseRejectsMalformedScope` |
+| remove the issuer https check | `TestBuildExchangeRefusesMismatchedState/insecure_issuer` |
+| determine size before status | `TestExchangeKeepsTheStatusWhenAnErrorBodyIsOversized` |
 
-실 제공자 **오류 경로** 1회 확인(임시 테스트, 커밋 안 함): 실제 Cloudflare 토큰 엔드포인트에
-가짜 코드를 보내 `401 invalid_client` → `ErrStatus` + `ErrTokenRejected`, 자격증명 없음.
-호출은 현재 시그니처로 `Exchange(ctx, &http.Client{}, provider, client, pending, "not-a-real-code", time.Now(), Policy{Timeout: 15 * time.Second})`.
+One-off check of the **error path** against a real provider (temporary test, not
+committed): sending a fake code to the real Cloudflare token endpoint yielded
+`401 invalid_client` → `ErrStatus` + `ErrTokenRejected`, with no credentials. The
+call with the current signature is `Exchange(ctx, &http.Client{}, provider, client, pending, "not-a-real-code", time.Now(), Policy{Timeout: 15 * time.Second})`.
 
 ```text
 tokens_empty=true status_err=true rejected=true transient=false
 err=… unexpected status: 401: … invalid_client
 ```
 
-## 남는 미검증
+## Remaining unverified
 
-- **성공 교환 실측** — 실제 대화형 로그인으로 받은 코드가 필요. **NOT VERIFIED**
-- Linux/Flip3 exact-head 게이트 — **NOT VERIFIED**
-- refresh·revoke·저장 어댑터 — 미구현(위 "주장하지 않는 것")
+- **Real successful exchange measurement** — requires a code from a real interactive login. **NOT VERIFIED**
+- Linux/Flip3 exact-head gate — **NOT VERIFIED**
+- refresh, revoke and storage adapters — not implemented (see "What this does not claim" above)

@@ -3,54 +3,54 @@ status: proposal
 owner: delivery
 ---
 
-# 개발 릴리스 설치 인수 (v0.10.0-dev.N)
+# Dev release install acceptance (v0.10.0-dev.N)
 
-목표: 게시된 개발 자산을 **기존 v0.8.0 설치본을 건드리지 않고** 검증한다.
+Goal: verify published dev assets **without touching the existing v0.8.0 installation**.
 
-## 자동 스크립트
+## Automated script
 
-`scripts/verify-dev-release.sh` — 릴리스 자산만 사용하며 실토큰·Keychain·설치본을
-변경하지 않는다.
+`scripts/verify-dev-release.sh` — uses only release assets and does not change real tokens,
+the Keychain or the installation.
 
 ```bash
-# 게시된 릴리스 (네트워크)
+# published release (network)
 scripts/verify-dev-release.sh --tag v0.10.0-dev.1
 
-# 로컬 빌드 자산으로 오프라인 검증
+# offline verification with locally built assets
 scripts/verify-dev-release.sh --tag v0.10.0-dev.1 --assets-dir dist
 
-# 실제 installer까지 검증 (install.sh 사용)
+# verify through the real installer too (uses install.sh)
 scripts/verify-dev-release.sh --tag v0.10.0-dev.1 --use-installer
 ```
 
-검사 항목:
+Checks:
 
-| 항목 | 방법 | 실패 시 |
+| Item | Method | On failure |
 |---|---|---|
-| SHA256SUMS | `sha256sum -c` (전 자산) | 중단 |
-| 호스트 자산 존재 | `uname` → `kc-<os>-<arch>` | FAIL (또는 `--allow-arch-skip`) |
-| 설치 바이트 일치 | 자산 → 임시 PREFIX 복사 후 `cmp` | FAIL |
-| 버전 문자열 | `<prefix>/kc --version` == tag | FAIL |
+| SHA256SUMS | `sha256sum -c` (all assets) | abort |
+| Host asset present | `uname` → `kc-<os>-<arch>` | FAIL (or `--allow-arch-skip`) |
+| Installed bytes identical | asset → copy to a temp PREFIX, then `cmp` | FAIL |
+| Version string | `<prefix>/kc --version` == tag | FAIL |
 | MCP smoke | `scripts/verify-mcp-binary.sh` | FAIL |
-| Provider 잠금 | `kc-gateway -lock-report` → `provider_enabled=false` | FAIL |
-| 기존 설치 불변 | `~/.local/bin/kc` sha256 before/after | FAIL |
+| Provider lock | `kc-gateway -lock-report` → `provider_enabled=false` | FAIL |
+| Existing install unchanged | `~/.local/bin/kc` sha256 before/after | FAIL |
 
-종료: `PASS` exit 0, `FAIL` exit 3. JSON 한 줄을 출력한다.
+Exit: `PASS` exit 0, `FAIL` exit 3. Prints one line of JSON.
 
-## 플랫폼 매트릭스
+## Platform matrix
 
-| 플랫폼 | 방법 | 현재 |
+| Platform | Method | Current |
 |---|---|---|
-| macOS arm64 | 자산 다운로드 → 임시 PREFIX → `--version`·MCP·(선택) mac-smoke | 스크립트로 **PASS** (오프라인 자산) |
-| macOS amd64 | 빌드·arch 확인, 실행 가능 환경에서 smoke | 미실행 |
-| Linux amd64 | GitHub runner 또는 Lima에서 설치·MCP smoke | 다음 단계 |
-| Linux arm64 | Lima Ubuntu aarch64에서 설치·실행 | 다음 단계 |
-| Android Termux | Go linux/arm64 바이너리는 Bionic TLS 정렬로 실행 불가 → Python 클라이언트만 | 별도 계약 |
+| macOS arm64 | download asset → temp PREFIX → `--version`, MCP, (optional) mac-smoke | **PASS** by script (offline assets) |
+| macOS amd64 | build, check arch, smoke in an environment where it can run | not run |
+| Linux amd64 | install and MCP smoke on a GitHub runner or in Lima | next step |
+| Linux arm64 | install and run on Lima Ubuntu aarch64 | next step |
+| Android Termux | the Go linux/arm64 binary cannot run due to Bionic TLS alignment → Python client only | separate contract |
 
-macOS live(B10)에서 `mac-smoke.sh`는 실제 Keychain 항목을 만든다. 이 인수 범위에서는
-**실행하지 않는다**. 실 Keychain 시험은 별도 승인 범위다.
+On macOS live (B10), `mac-smoke.sh` creates real Keychain items. Within this acceptance scope
+**it is not run**. Real Keychain testing is a separately approved scope.
 
-## 실제 실행 결과 (오프라인, 2026-11-11)
+## Actual run result (offline, 2026-11-11)
 
 ```
 assets                             local: .tmp/assets
@@ -59,27 +59,28 @@ host_asset                         PASS (kc-darwin-arm64)
 installed_bytes                    PASS
 installed_version                  PASS
 mcp_smoke                          PASS
-provider_lock                      PASS   ← gateway 자산을 넣은 경우
+provider_lock                      PASS   ← when the gateway asset was included
 existing_install_unchanged         PASS
 {"status":"PASS","tag":"v0.10.0-dev.1","host_asset":"kc-darwin-arm64"}
 ```
 
-현재 스크립트는 체크섬 실패 또는 실행할 자산의 체크섬 항목 누락·중복을 확인하면
-바이너리 실행 전에 `BLOCK`과 exit 3을 반환한다.
+The current script returns `BLOCK` and exit 3 before running the binary when it detects a
+checksum failure or a missing or duplicate checksum entry for the asset to run.
 
-## 게시 후 필수 확인
+## Required checks after publishing
 
 1. `gh release view v0.10.0-dev.1 --json isPrerelease,assets` → `isPrerelease=true`
 2. `gh attestation verify kc-darwin-arm64 --repo camem2442/keycli`
-3. 위 스크립트를 네트워크 모드로 재실행 (`--tag`, `--use-installer`)
-4. 기존 설치본 `~/.local/bin/kc` 해시 불변 확인
+3. Rerun the script above in network mode (`--tag`, `--use-installer`)
+4. Confirm the existing installation `~/.local/bin/kc` hash is unchanged
 
-## Gateway 자산 정책
+## Gateway asset policy
 
-PR-02 후보 워크플로는 Linux amd64·arm64 Gateway를 포함한다. Linux에서 해당 자산이
-있으면 다운로드 파일의 임시 복사본을 실행해 기본 환경과 `KC_PROVIDER_EFFECTS=enabled`
-환경 모두에서 잠금 보고서를 검사한다. macOS용 Gateway 자산은 포함되지 않으며,
-이전 릴리스와 같이 해당 호스트의 Gateway 자산이 없는 경우 검사 결과는 `SKIP`이다.
+The PR-02 candidate workflow includes Linux amd64 and arm64 Gateway builds. If that asset
+exists on Linux, it runs a temporary copy of the downloaded file and checks the lock report
+both in the default environment and with `KC_PROVIDER_EFFECTS=enabled`. No macOS Gateway asset
+is included, and as with earlier releases, the check result is `SKIP` when the host has no
+Gateway asset.
 
-워크플로의 다운로드 산출물 검사와 실제 서비스 기동·운영 인수는 각각 별도의 증거로
-기록한다.
+The workflow's downloaded-artifact check and the actual service startup and operational
+acceptance are recorded as separate evidence.
