@@ -86,8 +86,12 @@ scope.
 
 The document does not use `component.hashes` for license files: that field means the hash of the
 component itself, so a license-file hash would misstate the package. A license file hash is kept
-in `keycli:license_sha256`. The generator refuses to emit a document whose library component is
-not `required` or whose binary subcomponent carries no SHA-256. An unresolved license is written as the SPDX expression
+in `keycli:license_sha256`. The generator refuses to emit a document without a CycloneDX header, a versioned metadata
+component and at least one component of type `library`, or whose library component is not
+`required` or whose binary subcomponent is not type `application` with a SHA-256. `verify`
+applies the same rules to an existing file, so an empty or truncated SBOM fails instead of
+reporting `0 components`. `verify` is a structural check: it does not prove that the document
+describes the shipped binaries, which stays the provenance job's scope. An unresolved license is written as the SPDX expression
 `NOASSERTION`, never as a license id. `--schema <bom-1.5.schema.json>` runs an optional strict
 check against the upstream CycloneDX schema; it needs the `jsonschema` Python package and is not
 part of the default path.

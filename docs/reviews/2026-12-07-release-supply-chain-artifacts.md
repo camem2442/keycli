@@ -49,6 +49,7 @@ the artifact. All three are fixed in the follow-up:
 | license file SHA-256 in `component.hashes` | that field is the hash of the component, so the SBOM claimed the package digest was the license file digest | license file name and hash moved to the namespaced properties `keycli:license_file` / `keycli:license_sha256`; library components carry no `hashes` |
 | linked modules marked `optional` because Go calls them indirect | `Indirect` only says our own source does not import the module directly; a module linked into a shipped binary is a required component | every linked module is `required` |
 | `NOASSERTION` placed in `license.id` | `license.id` must be an SPDX license id; `NOASSERTION` is an SPDX expression value | unresolved licenses are emitted as `{"expression": "NOASSERTION"}` |
+| `verify` accepted a document with no library components | an empty component list passes every per-component rule, so a truncated SBOM would report `0 components` and pass | `verify` and generation now require a CycloneDX document with a versioned metadata component and at least one library component |
 
 `validate_document()` now fails closed on all three cases and runs before the file is written, and
 the self-test mutates a valid document in each way to prove the validator rejects it.
@@ -57,7 +58,17 @@ The first version of the validator still accepted `optional` and `excluded` beca
 checked that the scope was a legal CycloneDX value. That check was too weak for this generator:
 every component comes from a module linked into a shipped binary, so any scope other than
 `required` misstates the artifact. The validator now requires `required`, and it also requires a
-SHA-256 on every binary subcomponent so the real artifact hashes cannot be dropped.
+SHA-256 on every binary subcomponent so the real artifact hashes cannot be dropped. It also
+rejects a document without a CycloneDX header, a versioned metadata component or any library
+component, so `verify` cannot succeed on an empty or truncated file.
+
+An independent review of that change found four smaller gaps, all fixed before merge: the
+component list was only checked for length, so a non-`library` component passed; a non-object
+`metadata` or component raised `AttributeError` instead of a clean rejection; `specVersion` was
+stringified, so the JSON number `1.5` passed; and the contract did not say that `verify` is a
+structural check rather than provenance. Rules now require `type: library` and
+`type: application`, check every field's JSON type, require a string `1.x` `specVersion`, and
+the contract states the limit.
 
 ## Verification
 
