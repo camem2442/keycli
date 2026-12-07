@@ -77,6 +77,21 @@ release_artifacts() {
     GOOS=linux GOARCH=$arch go build -trimpath -ldflags "$LDFLAGS" \
       -o "$DIST/kc-effectclient-linux-$arch" ./cmd/kc-effectclient
   done
+  command -v python3 >/dev/null 2>&1 || {
+    echo "release: need python3 to emit the SBOM and third-party notices" >&2
+    exit 1
+  }
+  local sc_bins=()
+  for a in "${assets[@]}"; do sc_bins+=(--binary "$a=$DIST/$a"); done
+  python3 -B "$ROOT/scripts/release-supply-chain.py" sbom \
+    --output "$DIST/bom.cdx.json" \
+    --version "$VERSION" \
+    --source-sha "$(git -C "$ROOT" rev-parse HEAD)" \
+    "${sc_bins[@]}"
+  python3 -B "$ROOT/scripts/release-supply-chain.py" notices \
+    --output "$DIST/THIRD-PARTY-NOTICES.txt" \
+    "${sc_bins[@]}"
+  assets+=(bom.cdx.json THIRD-PARTY-NOTICES.txt)
   (
     cd "$DIST"
     if command -v sha256sum >/dev/null 2>&1; then
