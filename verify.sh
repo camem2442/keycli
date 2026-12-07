@@ -59,6 +59,7 @@ run_docs() {
   python3 -B "$ROOT/scripts/check-docs.py" --self-test
   python3 -B "$ROOT/scripts/check-docs.py"
   python3 -B "$ROOT/scripts/audit-public.py" self-test
+  python3 -B "$ROOT/scripts/release-supply-chain.py" self-test
   bash -n "$ROOT/scripts/verify-mcp-binary.sh"
   bash "$ROOT/scripts/tests/test-device-debt.sh"
   python3 -B "$ROOT/scripts/tests/test-dev-cas-pilot.py"
@@ -97,6 +98,12 @@ run_policy() {
 
 run_release() {
   bash "$ROOT/scripts/lifecycle.sh" release
+  for asset in bom.cdx.json THIRD-PARTY-NOTICES.txt; do
+    [[ -f "$ROOT/dist/$asset" ]] || {
+      echo "verify.sh: release asset missing: $asset" >&2
+      exit 1
+    }
+  done
   # Exercise the built Linux release binary, not just its Go unit-test source.
   # The smoke runs the artifact, so it must match the host architecture: an
   # amd64 binary on arm64 (or the reverse) needs emulation and is not native

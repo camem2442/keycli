@@ -1,0 +1,294 @@
+#!/usr/bin/env python3
+"""Generate release supply-chain artifacts offline: CycloneDX SBOM and notices.
+
+The component list comes from the released binaries themselves (`go version -m`),
+so the SBOM describes what is actually shipped rather than the full test graph of
+the module set. License text is read from the local module cache; nothing is
+fetched. No third-party tool, no CGO, and no secret values are printed.
+"""
+import argparse
+import hashlib
+import json
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+SPDX_MARKERS = (
+    ("MIT", ("Permission is hereby granted, free of charge",)),
+    ("Apache-2.0", ("Apache License", "Version 2.0")),
+    ("MPL-2.0", ("Mozilla Public License Version 2.0",)),
+    ("ISC", ("Permission to use, copy, modify", "distribute this software")),
+    ("Unlicense", ("This is free and unencumbered software released into the public domain",)),
+    ("BSD-3-Clause", ("Redistribution and use in source and binary forms", "Neither the name")),
+    ("BSD-2-Clause", ("Redistribution and use in source and binary forms",)),
+)
+LICENSE_NAMES = re.compile(r"^(LICEN[CS]E|COPYING|NOTICE)(\..*)?$", re.I)
+PURL_SAFE = re.compile(r"^[A-Za-z0-9._~/-]+$")
+
+
+def binary_modules(path):
+    """Return [(module path, version)] from the build info embedded in a binary."""
+    result = subprocess.run(
+        ["go", "version", "-m", str(path)],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
+    )
+    if result.returncode != 0:
+        raise SystemExit(f"release-supply-chain: not a Go binary: {path}")
+    return parse_build_info(result.stdout.decode("utf-8", "replace"))
+
+
+def parse_build_info(text):
+    modules = []
+    for line in text.splitlines():
+        fields = line.split()
+        if len(fields) >= 3 and fields[0] in {"dep", "mod"}:
+            modules.append((fields[1], fields[2]))
+    return modules
+
+
+def module_dirs():
+    result = subprocess.run(
+        ["go", "list", "-m", "-json", "all"],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
+    )
+    if result.returncode != 0:
+        raise SystemExit("release-supply-chain: go list failed")
+    text = result.stdout.decode("utf-8", "replace")
+    decoder, index, known = json.JSONDecoder(), 0, {}
+    while index < len(text):
+        while index < len(text) and text[index].isspace():
+            index += 1
+        if index >= len(text):
+            break
+        obj, index = decoder.raw_decode(text, index)
+        if obj.get("Dir"):
+            known[obj["Path"]] = (obj["Dir"], bool(obj.get("Indirect")))
+    return known
+
+
+def license_files(directory):
+    try:
+        entries = sorted(Path(directory).iterdir())
+    except (OSError, TypeError):
+        return []
+    return [p for p in entries if p.is_file() and LICENSE_NAMES.match(p.name)]
+
+
+def spdx_id(files):
+    for path in files:
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for spdx, markers in SPDX_MARKERS:
+            if all(marker in text for marker in markers):
+                return spdx
+    return "NOASSERTION"
+
+
+def digest(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def purl(path, version):
+    if not PURL_SAFE.match(path):
+        return None
+    return f"pkg:golang/{path}@{version}" if version else f"pkg:golang/{path}"
+
+
+def selected_modules(binaries, main_path="github.com/camem2442/keycli"):
+    seen, selected = set(), []
+    for _, path in binaries:
+        for module, version in binary_modules(path):
+            if module == main_path or (module, version) in seen:
+                continue
+            seen.add((module, version))
+            selected.append((module, version))
+    return sorted(selected)
+
+
+def sbom(binaries, version, source_sha):
+    known = module_dirs()
+    components = []
+    for module, module_version in selected_modules(binaries):
+        ref = purl(module, module_version)
+        if ref is None:
+            continue
+        directory, indirect = known.get(module, ("", False))
+        files = license_files(directory) if directory else []
+        component = {
+            "type": "library",
+            "bom-ref": ref,
+            "name": module,
+            "version": module_version,
+            "purl": ref,
+            "scope": "optional" if indirect else "required",
+            "licenses": [{"license": {"id": spdx_id(files)}}],
+        }
+        if files:
+            component["hashes"] = [{"alg": "SHA-256", "content": digest(files[0])}]
+        components.append(component)
+
+    subcomponents = [
+        {
+            "type": "application",
+            "name": name,
+            "version": version,
+            "hashes": [{"alg": "SHA-256", "content": digest(path)}],
+        }
+        for name, path in binaries
+    ]
+    return {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "version": 1,
+        "metadata": {
+            "component": {
+                "type": "application",
+                "bom-ref": f"keycli@{version}",
+                "name": "keycli",
+                "version": version,
+                "purl": f"pkg:golang/github.com/camem2442/keycli@{version}",
+                "properties": [{"name": "keycli:source_sha", "value": source_sha}],
+                "components": subcomponents,
+            }
+        },
+        "components": components,
+    }
+
+
+def notices(binaries):
+    known = module_dirs()
+    lines = [
+        "keycli — third-party license notices",
+        "",
+        "Generated from the module list embedded in the released binaries.",
+        "Each entry reproduces the upstream license file shipped with the module.",
+        "",
+    ]
+    entries = 0
+    for module, module_version in selected_modules(binaries):
+        directory, _ = known.get(module, ("", False))
+        files = license_files(directory) if directory else []
+        if not files:
+            continue
+        entries += 1
+        lines.append("=" * 78)
+        lines.append(f"{module} {module_version} ({spdx_id(files)})")
+        lines.append("=" * 78)
+        lines.append("")
+        for path in files:
+            lines.append(path.read_text(encoding="utf-8", errors="replace").strip())
+            lines.append("")
+    lines.append(f"-- {entries} module(s) with an upstream license file")
+    return "\n".join(lines) + "\n"
+
+
+def self_test():
+    build_info = (
+        "kc: go1.22.12\n"
+        "\tpath\tgithub.com/camem2442/keycli/cmd/kc\n"
+        "\tmod\tgithub.com/camem2442/keycli\t(devel)\t\n"
+        "\tdep\texample.com/mit\tv1.0.0\th1:aaa=\n"
+        "\tdep\texample.com/unknown\tv2.0.0\th1:bbb=\n"
+        "\tdep\texample.com/bare\tv3.0.0\th1:ccc=\n"
+    )
+    parsed = parse_build_info(build_info)
+    assert ("example.com/mit", "v1.0.0") in parsed, parsed
+    assert len(parsed) == 4, parsed
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        mit, unknown, bare = root / "mit", root / "unknown", root / "bare"
+        for directory in (mit, unknown, bare):
+            directory.mkdir()
+        (mit / "LICENSE").write_text(
+            "MIT License\n\nPermission is hereby granted, free of charge, to any person\n"
+            "obtaining a copy of this software.\n", encoding="utf-8")
+        (unknown / "LICENSE").write_text("All rights reserved.\n", encoding="utf-8")
+        (bare / "README").write_text("no license\n", encoding="utf-8")
+        binary = root / "kc-test"
+        binary.write_bytes(b"not a real binary")
+
+        global module_dirs, binary_modules
+        original = (module_dirs, binary_modules)
+        module_dirs = lambda: {
+            "example.com/mit": (str(mit), False),
+            "example.com/unknown": (str(unknown), True),
+            "example.com/bare": (str(bare), False),
+        }
+        binary_modules = lambda path: parsed
+        try:
+            document = sbom([("kc-test", binary)], "v0.0.0-test", "a" * 40)
+            licenses = {c["name"]: c["licenses"][0]["license"]["id"] for c in document["components"]}
+            assert licenses == {
+                "example.com/mit": "MIT",
+                "example.com/unknown": "NOASSERTION",
+                "example.com/bare": "NOASSERTION",
+            }, licenses
+            scopes = {c["name"]: c["scope"] for c in document["components"]}
+            assert scopes == {
+                "example.com/mit": "required",
+                "example.com/unknown": "optional",
+                "example.com/bare": "required",
+            }, scopes
+            assert document["metadata"]["component"]["components"][0]["hashes"][0]["alg"] == "SHA-256"
+            assert len(document["components"]) == 3
+
+            text = notices([("kc-test", binary)])
+            assert "example.com/mit v1.0.0 (MIT)" in text
+            assert "example.com/bare" not in text
+            assert "2 module(s) with an upstream license file" in text
+            assert "PRIVATE KEY" not in json.dumps(document)
+        finally:
+            module_dirs, binary_modules = original
+    print("release-supply-chain: synthetic self-test passed")
+
+
+def parse_binaries(values):
+    binaries = []
+    for item in values:
+        name, _, path = item.partition("=")
+        if not name or not path or not Path(path).is_file():
+            raise SystemExit("release-supply-chain: bad --binary argument")
+        binaries.append((name, path))
+    if not binaries:
+        raise SystemExit("release-supply-chain: at least one --binary NAME=PATH is required")
+    return binaries
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    sb = sub.add_parser("sbom")
+    sb.add_argument("--output", type=Path, required=True)
+    sb.add_argument("--version", required=True)
+    sb.add_argument("--source-sha", required=True)
+    sb.add_argument("--binary", action="append", default=[], metavar="NAME=PATH")
+
+    nt = sub.add_parser("notices")
+    nt.add_argument("--output", type=Path, required=True)
+    nt.add_argument("--binary", action="append", default=[], metavar="NAME=PATH")
+
+    sub.add_parser("self-test")
+
+    args = parser.parse_args()
+    if args.command == "self-test":
+        self_test()
+        return 0
+    binaries = parse_binaries(args.binary)
+    if args.command == "notices":
+        args.output.write_text(notices(binaries), encoding="utf-8")
+        print(f"wrote {args.output}")
+        return 0
+    document = sbom(binaries, args.version, args.source_sha)
+    args.output.write_text(json.dumps(document, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    print(f"wrote {args.output} ({len(document['components'])} components)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

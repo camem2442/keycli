@@ -66,7 +66,20 @@ selection uses the existing GitHub-hosted path.
 | `kc-gateway-linux-{arm64,amd64}` | 2 Gateway builds |
 | `kc-effectclient-linux-{arm64,amd64}` | 2 client builds that call the Gateway with a registered session |
 | `provenance.json` | source SHA, workflow SHA, version, channel, run ID and attempt number, tag object or candidate approval reference |
+| `bom.cdx.json` | CycloneDX 1.5 SBOM: one component per module linked into the released binaries, with SPDX license id, and one subcomponent per binary with its SHA-256 |
+| `THIRD-PARTY-NOTICES.txt` | upstream license text of every module with a license file in the module cache |
 | `SHA256SUMS` | all of the above assets |
+
+`bom.cdx.json` and `THIRD-PARTY-NOTICES.txt` are produced by `scripts/release-supply-chain.py`
+from the binaries themselves (`go version -m`), so the SBOM lists what is shipped instead of
+the full test graph of the module set. The generator reads license text from the local module
+cache, needs no network and no third-party tool, and runs as part of
+`scripts/lifecycle.sh release` before the checksums are written. The build channel, version and
+source SHA stay the ones used for the binaries. A release job must call the same script when G4
+admission enables it; adding the files without the checksums, and the checksum gate without the
+file set, is not a valid release. The SBOM is a build-composition record: it does not establish
+that the published bytes were produced from that source, which remains the provenance job's
+scope.
 
 `verify` runs `verify.sh --suite all`. The immutable artifact ID and manifest digest
 uploaded by `build` are passed to `gate`. `gate` cross-checks the file set and checksums,
