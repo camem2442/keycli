@@ -3,12 +3,12 @@ status: historical
 owner: keycli-delivery
 ---
 
-# Cloudflare Free-only 파일럿 사전검사 (2026-11-10)
+# Cloudflare Free-only pilot prescreen (2026-11-10)
 
-## 판정
+## Verdict
 
 ```
-CF_READONLY_AUDIT = NOT_VERIFIED   (승인된 host binding·자격증명 없음 → GET 0회)
+CF_READONLY_AUDIT = NOT_VERIFIED   (no approved host binding or credentials → 0 GETs)
 CF_FREE_PROOF     = HOLD
 CF_WRITER_AUTHORITY = HOLD
 CF_BOOTSTRAP      = NOT_AUTHORIZED
@@ -16,73 +16,74 @@ CF_STAGE          = NOT_AUTHORIZED
 CF_CLEANUP        = NOT_AUTHORIZED
 ```
 
-## 왜 읽기 전용 조회조차 하지 않았는가
+## Why even the read-only lookups were not performed
 
-이번 작업에는 Cloudflare 계정에 접근할 수 있는 **승인된 호스트 바인딩이나
-자격증명 경로가 없다.** `~/.kc`의 실제 항목, Keychain, `KC_KEY`, 운영 토큰을 읽지
-않는다는 불변식이 그대로 적용된다. 따라서 아래 "선행 검사"는 **수행하지 않았고**,
-과거 관측값(Workers 6, Billing 403, entitlements empty)을 현재값으로 재사용하지도
-않는다.
+This work has **no approved host binding or credential path that can access a Cloudflare account.**
+The invariant of not reading real entries in `~/.kc`, the Keychain, `KC_KEY` or operational tokens
+applies as-is. Therefore the "pre-checks" below were **not performed**, and past observations
+(Workers 6, Billing 403, entitlements empty) are not reused as current values.
 
-## 코드 수준에서 확인한 것 (provider 접촉 없음)
+## What was confirmed at the code level (no provider contact)
 
-| 항목 | 근거 | 결과 |
+| Item | Basis | Result |
 |---|---|---|
-| `wrangler secret put`을 쓰지 않는가 | `internal/target/cloudflare/version_stage.go`는 `wrangler versions secret put` 경로만 사용 | 확인 |
-| active deployment/traffic weight 무변경 검사 | `version_observe.go` `validWeights`, deployment ID·버전 집합 비교 | 확인 |
-| Version tag를 Wrangler 출력이 아니라 독립 API로 검증 | #55 `TestVersionTagNeedsIndependentWorkerVersionAPIProof` | 확인 |
-| Free-only 서명 게이트 | `delivery/freegate/gate.go` ed25519 + 계정 ID 고정 + 실 재고 일치 | 확인 |
-| Free 증거 없으면 provider read 없이 차단 | `TestMissingOrForgedFreeEvidenceBlocksWithoutProviderRead` | 확인 |
-| 불확실 응답 자동 재시도 없음 | `TestVersionStageUnknownEffectAndRedaction`, journal `UNKNOWN_EFFECT` | 확인 |
+| Does not use `wrangler secret put` | `internal/target/cloudflare/version_stage.go` only uses the `wrangler versions secret put` path | confirmed |
+| Check for no change to active deployment/traffic weight | `version_observe.go` `validWeights`, comparison of deployment ID and version sets | confirmed |
+| Verify Version tag via an independent API, not Wrangler output | #55 `TestVersionTagNeedsIndependentWorkerVersionAPIProof` | confirmed |
+| Free-only signed gate | `delivery/freegate/gate.go` ed25519 + pinned account ID + real inventory match | confirmed |
+| Block without a provider read when Free evidence is missing | `TestMissingOrForgedFreeEvidenceBlocksWithoutProviderRead` | confirmed |
+| No automatic retry on uncertain responses | `TestVersionStageUnknownEffectAndRedaction`, journal `UNKNOWN_EFFECT` | confirmed |
 
-즉 **코드 경로는 fail-closed**이지만, 실제 계정의 Free 플랜·권한·재고는 증명되지 않았다.
+That is, **the code path is fail-closed**, but the Free plan, permissions and inventory of the actual
+account were not proven.
 
-## 실행 전 필요한 선행 검사 (승인된 호스트에서만)
+## Pre-checks required before execution (only on an approved host)
 
-| # | 검사 | 통과 기준 | 현재 |
+| # | Check | Pass criterion | Current |
 |---|---|---|---|
-| 1 | 계정 소유권 | 지정 Development Infrastructure 계정 ID 일치 | 미확인 |
-| 2 | Worker 전체 목록 | 조회 시점 목록이 서명 증거와 정확히 일치 | 미확인 |
-| 3 | Free 플랜 증거 | 계정별 entitlement 또는 대시보드 서명 증거 | 미확인 |
-| 4 | 유료 부가 기능 | Workers Paid/D1/R2/KV/DO 등 유료 바인딩 0 | 미확인 |
-| 5 | Writer 소유권 | 동일 target 동시 Writer 없음(claim generation) | 미확인 |
-| 6 | 권한 범위 | 최소 권한(비운영 Worker 1개, secret 1개) | 미확인 |
+| 1 | Account ownership | account ID matches the designated Development Infrastructure account | not confirmed |
+| 2 | Full Worker list | the list at query time exactly matches the signed evidence | not confirmed |
+| 3 | Free plan evidence | per-account entitlement or dashboard-signed evidence | not confirmed |
+| 4 | Paid add-ons | 0 paid bindings such as Workers Paid/D1/R2/KV/DO | not confirmed |
+| 5 | Writer ownership | no concurrent Writer on the same target (claim generation) | not confirmed |
+| 6 | Permission scope | minimal permissions (1 non-production Worker, 1 secret) | not confirmed |
 
-`default_usage_model=standard` 또는 빈 entitlement는 **Free 증명이 아니다.**
+`default_usage_model=standard` or an empty entitlement is **not proof of Free.**
 
-## Disposable Worker 설계 (승인 시 적용)
+## Disposable Worker design (applied upon approval)
 
-| 제약 | 값 |
+| Constraint | Value |
 |---|---|
-| 신규 Worker | 1개, 기존 Worker 덮어쓰기 금지 |
+| New Worker | 1, must not overwrite an existing Worker |
 | routes / custom domain / cron | 0 |
-| D1 / R2 / KV / DO 바인딩 | 0 |
+| D1 / R2 / KV / DO bindings | 0 |
 | production traffic | 0 |
-| bootstrap operation | 1회 |
-| inactive secret version | 1개 (`wrangler versions secret put`) |
-| 관측 | before/after read-only, active deployment ID + traffic weights 비교 |
-| cleanup | 별도 승인 후 정확한 Worker 1개 삭제 |
+| bootstrap operation | 1 time |
+| inactive secret version | 1 (`wrangler versions secret put`) |
+| observation | before/after read-only, compare active deployment ID + traffic weights |
+| cleanup | delete exactly 1 Worker after separate approval |
 
-Version URL은 연결 리소스 부작용 가능성이 있으므로 비운영 Worker 외에는 호출하지 않는다.
+Version URLs may cause side effects on connected resources, so they are not called except on the
+non-production Worker.
 
-## Free-only Gate 항목과 현재 상태
+## Free-only Gate items and current state
 
-| 항목 | 요구 | 현재 |
+| Item | Requirement | Current |
 |---|---|---|
-| `owner_attestation_fresh` | 서명 증거 유효기간 내 | 미확인 |
-| `account_id_exact` | 계정 ID 고정 일치 | 미확인 |
-| `worker_inventory_exact` | 조회 목록 == 서명 목록 | 미확인 |
-| `plan_scope_exact` | Free 범위 정확 | 미확인 |
-| `free_entitlement_evidence` | 계정별 증거 존재 | 미확인 |
-| `no_paid_bindings` | 유료 바인딩 0 | 미확인 |
-| `cleanup_authority` | 정리 권한 별도 승인 | 미확인 |
+| `owner_attestation_fresh` | within the signed evidence validity period | not confirmed |
+| `account_id_exact` | pinned account ID matches | not confirmed |
+| `worker_inventory_exact` | queried list == signed list | not confirmed |
+| `plan_scope_exact` | Free scope exact | not confirmed |
+| `free_entitlement_evidence` | per-account evidence present | not confirmed |
+| `no_paid_bindings` | 0 paid bindings | not confirmed |
+| `cleanup_authority` | cleanup authority separately approved | not confirmed |
 
-서명 검증은 출처·내용 일치만 확인하며 공급자 청구 결과를 보증하지 않는다.
-모든 읽기 전용 검사가 통과해도 `authoritative=false`,
-`authorizes_execution=false`를 유지한다.
+Signature verification only confirms provenance and content match; it does not guarantee provider
+billing outcomes. Even if all read-only checks pass, `authoritative=false` and
+`authorizes_execution=false` are kept.
 
-## 다음 승인 대상
+## Next approval targets
 
-1. Cloudflare 읽기 전용 조회용 host binding (계정 ID 고정, 최소 권한 토큰)
-2. Free 플랜 증거 확보 방법 결정(대시보드 서명 증거 vs entitlement API)
-3. 위 1–6이 통과한 뒤에만 `CF_PILOT_BOOTSTRAP` 단일 승인
+1. Host binding for Cloudflare read-only queries (pinned account ID, minimal-permission token)
+2. Decide how to obtain Free plan evidence (dashboard-signed evidence vs entitlement API)
+3. Only after 1–6 above pass, a single `CF_PILOT_BOOTSTRAP` approval

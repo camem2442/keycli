@@ -4,129 +4,132 @@ owner: keycli-delivery
 last_verified_commit: 7bbc01d533a0c7ca9eb8ff43cf51878f42289ace
 ---
 
-# 다음 실행자 인계 (2026-11-10)
+# Handoff to the next executor (2026-11-10)
 
-## 30초 복원
+## 30-second restore
 
-- 기준 `origin/main = 4c972d98` (tree `6568e233`). 최신 릴리스·설치 pin은 **v0.8.0**.
-- 후보 소스: `landing/keycli-v010-source-20261110` @ `7bbc01d5` (Tree `ee735340`, 278 paths).
-  동일 Tree의 선형 replay: `landing/keycli-v010-source-history-20261110` @ `80bdd82b` (22 commits).
-- 근거 문서: `docs/reviews/2026-11-10-v010-source-landing/` (README에서 전체 지도).
-- 상태: `MAIN_LANDING = CANDIDATE_READY`, `MERGE_HOLD`, `RELEASE = BLOCKED`.
+- Baseline `origin/main = 4c972d98` (tree `6568e233`). Latest release and install pin are **v0.8.0**.
+- Candidate source: `landing/keycli-v010-source-20261110` @ `7bbc01d5` (Tree `ee735340`, 278 paths).
+  Linear replay of the same Tree: `landing/keycli-v010-source-history-20261110` @ `80bdd82b` (22 commits).
+- Evidence documents: `docs/reviews/2026-11-10-v010-source-landing/` (full map in the README).
+- State: `MAIN_LANDING = CANDIDATE_READY`, `MERGE_HOLD`, `RELEASE = BLOCKED`.
 
-## 완료된 것
+## What is done
 
-1. `origin/main`이 고정 기준값 `4c972d98`과 동일함을 확인.
-2. #46~#63 상태·base/head/tree/blob 수집(`exact-source-manifest.json`, 75경로).
-3. 소유 PR 14개만으로 후보 Tree 재구성 — **세 방식 모두 `ee735340`**:
-   patch 적용, blob overlay, 22커밋 cherry-pick replay.
-4. #61 CI Run `42787409731` 실측: Go 1.22.12 linux/amd64, `verify.sh --suite all`,
-   checkout `f8ab4d3`, Tree `ac5c3d4a`, 37 pkg ok, mac-smoke skip.
-5. 후보 vs #61 blob 대조: 277/278 동일, 문서 1건 차이(후보가 정확).
-6. 로컬 검증(격리 worktree, Go 1.22.12): docs·policy·gofmt·vet(darwin/linux)·release ok,
-   unit 36 pkg ok + 1 환경조건 실패, 변경 패키지 `-race` 보조 통과.
-7. 병합 전략 A/B 비교 및 권고(Option B + replay payload).
+1. Confirmed `origin/main` is identical to the pinned baseline `4c972d98`.
+2. Collected #46~#63 state, base/head/tree/blob (`exact-source-manifest.json`, 75 paths).
+3. Reconstructed the candidate Tree from the 14 owning PRs alone — **all three methods produced
+   `ee735340`**: patch application, blob overlay, 22-commit cherry-pick replay.
+4. Measured #61 CI Run `42787409731`: Go 1.22.12 linux/amd64, `verify.sh --suite all`,
+   checkout `f8ab4d3`, Tree `ac5c3d4a`, 37 pkg ok, mac-smoke skipped.
+5. Candidate vs #61 blob cross-check: 277/278 identical, one documentation difference (the candidate
+   is correct).
+6. Local verification (isolated worktree, Go 1.22.12): docs, policy, gofmt, vet (darwin/linux) and
+   release ok, unit 36 pkg ok + 1 environment-condition failure, changed-package `-race` auxiliary pass.
+7. Merge strategy A/B comparison and recommendation (Option B + replay payload).
 
-## 블로커 (효과별로 분리)
+## Blockers (separated by effect)
 
-| 블로커 | 종류 | 해소 조건 |
+| Blocker | Kind | Resolution condition |
 |---|---|---|
-| landing PR 생성·병합 | **사용자 결정 필요** (게시 권한 없음) | 브랜치 push + PR 생성 + 병합 승인 |
-| Draft PR #47~#63 처리 | **사용자 결정 필요** | 병합 후에도 닫지 않음 권고. 닫으려면 별도 승인 |
-| 릴리스 태그·GitHub Release | **사용자 결정 필요** | v0.9.0 범위 확정 + 태그 권한 |
-| mac-smoke | **증거 없음** | 실 Mac 1회 실행(throwaway `kc.test.*`) |
-| `TRUSTED_HOST` | **정본 도구 미구현** | WI-KC-02 구현 (workspace-infra) |
-| 실 provider 인수 | **외부 권한·예산** | 계정·범위·예산 명시 승인 |
+| landing PR creation and merge | **user decision required** (no publication authority) | branch push + PR creation + merge approval |
+| Handling Draft PRs #47~#63 | **user decision required** | recommend not closing even after merge. Closing requires separate approval |
+| Release tag and GitHub Release | **user decision required** | confirm v0.9.0 scope + tag authority |
+| mac-smoke | **no evidence** | one run on a real Mac (throwaway `kc.test.*`) |
+| `TRUSTED_HOST` | **canonical tool not implemented** | WI-KC-02 implementation (workspace-infra) |
+| Real provider acceptance | **external authority and budget** | explicit approval of account, scope and budget |
 
-## 다음 승인 대상 (한 번에 결정할 것)
+## Next approval targets (decide in one pass)
 
-1. landing 브랜치 push + PR 생성 → CI 1회 → 병합 (Option B2 payload `80bdd82b` 권장).
-2. 병합 후 v0.9.0 태그 여부, 릴리스 노트 초안 승인.
-3. Draft PR을 열어둘지 / "landed via #NN" 코멘트만 남길지.
+1. Push landing branch + create PR → CI once → merge (Option B2 payload `80bdd82b` recommended).
+2. Whether to tag v0.9.0 after merge, approving the release-note draft.
+3. Whether to leave the Draft PRs open / only leave a "landed via #NN" comment.
 
-## 하지 말 것
+## Do not
 
-- `#54`, `#57`, `#61` 병합. 내용은 후보에 모두 포함돼 있고, 이들은 검증 전용이다.
-- #61 Tree(`ac5c3d4a`)를 그대로 후보로 쓰기 — #56 문서 1건이 빠져 있다.
-- `#40`이 체크아웃된 공유 worktree(저장소 루트의 기존 checkout)에서
-  reset/clean/checkout. 그 브랜치는 다른 작업의 활성 상태다.
+- Merge `#54`, `#57`, `#61`. All their content is already in the candidate, and they are
+  verification-only.
+- Use the #61 Tree (`ac5c3d4a`) as-is for the candidate — one #56 document is missing.
+- reset/clean/checkout in the shared worktree where `#40` is checked out (the existing checkout at the
+  repository root). That branch is the active state of another task.
 
-## 남은 정리 항목 (후속, 이번 범위 밖)
+## Remaining cleanup items (follow-up, out of this scope)
 
-| 항목 | 근거 | 제안 |
+| Item | Basis | Proposal |
 |---|---|---|
-| macOS `$TMPDIR` 심볼릭 링크에서 journal 경로 순회 실패 | `internal/rotation` 7개 테스트가 `/var → /private/var`에서 `ENOTDIR` | 테스트에서 `t.TempDir()` 대신 비심볼릭 경로를 쓰거나 `os.TempDir()` 정규화 |
-| `TestWireCursorVertex`가 로컬 Cursor 실행 중이면 실패 | `main 4c972d98`에서도 동일 재현 | 테스트에서 실행 감지를 주입 가능하게 변경 |
-| `go1.22.12 -race`가 이 macOS에서 abort | `dyld: missing LC_UUID` | CI에 `-race` 잡 추가 또는 최신 Go로 보조 실행 |
-| #61 overlay가 #56 문서 blob을 되돌림 | `git-blob-parity-report.md` | 재사용 시 문서 blob 수동 확인 |
+| journal path traversal fails on the macOS `$TMPDIR` symlink | 7 tests in `internal/rotation` get `ENOTDIR` on `/var → /private/var` | have tests use a non-symlink path instead of `t.TempDir()`, or normalize `os.TempDir()` |
+| `TestWireCursorVertex` fails if a local Cursor is running | same reproduction on `main 4c972d98` | make the run detection injectable in the test |
+| `go1.22.12 -race` aborts on this macOS | `dyld: missing LC_UUID` | add a `-race` job to CI or run auxiliarily with a newer Go |
+| the #61 overlay reverts the #56 documentation blob | `git-blob-parity-report.md` | check the documentation blob manually when reusing |
 
-## workspace-infra 연결 (구현 후속 분리)
+## workspace-infra connection (implementation follow-up separated)
 
-KeyCLI 내부에 새 Goal 승인 엔진을 만들지 않는다. 정본은
+No new Goal approval engine is created inside KeyCLI. The canonical sources are
 `tooling/goal_authority_core.py`, `goal_mutation.py`, `goal_verification.py`,
-`goal_delivery_loop.py`이며, 이번 작업은 **읽기만** 했다
-(`agent-harness/INTEGRATION.md`는 현재 `main`에 없다 → 경로 확인 필요).
+`goal_delivery_loop.py`, and this work only **read** them
+(`agent-harness/INTEGRATION.md` is not currently on `main` → path needs checking).
 
-| ID | 범위 | 입력 | 출력 |
+| ID | Scope | Input | Output |
 |---|---|---|---|
-| WI-KC-01 | Read-only receipt projection | KeyCLI journal/receipt → Goal 상태 | 조회 전용 투영, 승인 생성 없음 |
-| WI-KC-02 | Trusted Host Admission + Writer/Grant validation | HostAuthorize 신뢰 앵커, claim generation | provider effect 실행 전 fail-closed |
-| WI-KC-03 | Issuer/Revoker separation + durable reconciliation | #60 lifecycle, journal `UNKNOWN_EFFECT` | 발급/폐기 분리와 영속 대조 |
+| WI-KC-01 | Read-only receipt projection | KeyCLI journal/receipt → Goal state | read-only projection, no approval creation |
+| WI-KC-02 | Trusted Host Admission + Writer/Grant validation | HostAuthorize trust anchor, claim generation | fail-closed before provider effect execution |
+| WI-KC-03 | Issuer/Revoker separation + durable reconciliation | #60 lifecycle, journal `UNKNOWN_EFFECT` | issuance/revocation separation and durable cross-check |
 
-운영 효과 권한과 소스 검증 결과는 독립으로 유지한다. #230(Cloudflare Auth Cutover),
-#239(CI 중복 분류기), #241(Hook H1 replay), #251(KeyCLI delivery consumer design)은
-모두 **Draft/OPEN**이며 이번 작업에서 변경하지 않았다. standard-vm 작업도 침범하지 않았다.
+Operational effect authority and source verification results are kept independent. #230 (Cloudflare
+Auth Cutover),
+#239 (CI duplicate classifier), #241 (Hook H1 replay) and #251 (KeyCLI delivery consumer design) are
+all **Draft/OPEN** and were not changed in this work. The standard-vm work was not encroached on either.
 
-## 검증 재현 명령
+## Verification reproduction commands
 
 ```bash
-# 후보 Tree
+# candidate Tree
 git rev-parse 7bbc01d53^{tree}         # ee735340...
 git rev-parse 80bdd82b5^{tree}         # ee735340...
 
-# blob 재검증 (main 편입 후에도)
+# blob re-verification (also after landing on main)
 bash docs/reviews/2026-11-10-v010-source-landing/verify-source-parity.sh
 
-# 로컬 게이트 (Go 1.22.12, 격리 worktree, 비심볼릭 TMPDIR)
+# local gates (Go 1.22.12, isolated worktree, non-symlink TMPDIR)
 GR=$(GOTOOLCHAIN=go1.22.12 go env GOROOT)
 PATH="$GR/bin:$PATH" GOTOOLCHAIN=local CGO_ENABLED=0 TMPDIR="$PWD/.tmp" \
   bash verify.sh --suite docs && \
 PATH="$GR/bin:$PATH" GOTOOLCHAIN=local CGO_ENABLED=0 TMPDIR="$PWD/.tmp" \
   bash verify.sh --suite policy && \
 PATH="$GR/bin:$PATH" GOTOOLCHAIN=local CGO_ENABLED=0 TMPDIR="$PWD/.tmp" \
-  bash verify.sh --suite unit   # internal/cursor 1건은 로컬 Cursor 종료 후 재확인
+  bash verify.sh --suite unit   # re-check the 1 internal/cursor case after quitting local Cursor
 ```
 
-`--suite all`을 Mac에서 그대로 돌리면 `mac-smoke`가 **실제 키체인**을 사용한다.
-격리 작업에서는 `all` 대신 위 3개 suite + `release`를 사용한다.
+Running `--suite all` as-is on a Mac makes `mac-smoke` use the **real keychain**.
+In isolated work, use the 3 suites above plus `release` instead of `all`.
 
-## 2026-11-10 후속 직렬 실행 결과 (Phase 1–3)
+## 2026-11-10 follow-up serial run results (Phase 1–3)
 
-| 단계 | 결과 | 위치 |
+| Phase | Result | Location |
 |---|---|---|
-| Phase 0 기준선 | PASS — `origin/main` `4c972d98`, 후보 Tree `ee735340`, 65/65 blob, PR head 드리프트 0 | 이 디렉터리 |
-| Phase 1 게시 | **HOLD** — 등록 Goal/Grant 없음(`git_push`/`open_pr` 0건). 산출물 4종 기록 | [landing-pr-handoff.md](landing-pr-handoff.md) |
-| Phase 2 WI-KC-01 | **구현·테스트 완료 (source-only)** — `tooling/keycli_delivery_receipt.py`, 22 테스트 | workspace-infra `opencode/keycli-delivery-receipt-20261110` @ `e82f98d` |
-| Phase 3 WI-KC-02 | **구현·테스트 완료 (source-only)** — `tooling/keycli_host_admission.py` (19), `internal/hostbridge` (15) | 같은 workspace-infra 브랜치 + keycli `opencode/kc-hostbridge-20261110` @ `5edac37` |
+| Phase 0 baseline | PASS — `origin/main` `4c972d98`, candidate Tree `ee735340`, 65/65 blob, PR head drift 0 | this directory |
+| Phase 1 publication | **HOLD** — no registered Goal/Grant (`git_push`/`open_pr` 0). 4 artifact types recorded | [landing-pr-handoff.md](landing-pr-handoff.md) |
+| Phase 2 WI-KC-01 | **implementation and tests complete (source-only)** — `tooling/keycli_delivery_receipt.py`, 22 tests | workspace-infra `opencode/keycli-delivery-receipt-20261110` @ `e82f98d` |
+| Phase 3 WI-KC-02 | **implementation and tests complete (source-only)** — `tooling/keycli_host_admission.py` (19), `internal/hostbridge` (15) | same workspace-infra branch + keycli `opencode/kc-hostbridge-20261110` @ `5edac37` |
 
-후속 실행자는 다음을 먼저 확인한다.
+The follow-up executor checks the following first.
 
-- workspace-infra `e82f98d`는 `main`에 병합되지 않았다(로컬 전용).
-- keycli `5edac37`은 landing payload `80bdd82b` 위에 있다(`depends_on`).
-- 실제 provider mutation·Keychain·`~/.kc`·설치 바이너리 변경은 여전히 0회다.
-- `TRUSTED_HOST`는 `SOURCE_PARTIAL` 유지: 호스트 프로세스가 자격증명을 실제로 격리해야
-  운영 인수가 성립한다.
+- workspace-infra `e82f98d` was not merged to `main` (local only).
+- keycli `5edac37` sits on top of landing payload `80bdd82b` (`depends_on`).
+- Real provider mutation, Keychain, `~/.kc` and installed-binary changes are still 0.
+- `TRUSTED_HOST` remains `SOURCE_PARTIAL`: operational acceptance only holds once the host process
+  actually isolates credentials.
 
-## 2026-11-10 직렬 실행 S0–S6 후속 결과
+## 2026-11-10 serial run S0–S6 follow-up results
 
-| Phase | 결과 | 근거 |
+| Phase | Result | Basis |
 |---|---|---|
-| S0 | PASS — `origin/main` `4c972d98`, 후보 Tree `ee735340`, PR/브랜치 미게시, Claim/Grant 불변 | 이 디렉터리 |
-| S0 (정정) | `tooling/keycli_policy_receipt.py`는 `e079647c`에 **존재** | 이전 "부재"는 diverged 공유 worktree(`99657d1`) 오판 |
-| S1 | **HOLD** — `KEYCLI-V010-LANDING-PUBLISH-20261110` Grant 0건 | [landing-pr-handoff.md](landing-pr-handoff.md) |
-| S2 | WI-KC-01 22 + WI-KC-02 52(48+4) 테스트, H17–H30, nullable budget 수정 | infra `b99824a` |
-| S2 (Go) | hostbridge 20 테스트(실 journal H20/H21/H22/H23/H28) | keycli `e401112` |
-| S3 | OCI WIF 16 테스트(source-only) | keycli `7f19eb8` |
-| S4 | 읽기 전용 감사 **NOT_VERIFIED** (승인된 계정 접근 없음, GET 0회) | [cloudflare-free-pilot-prescreen.md](cloudflare-free-pilot-prescreen.md) |
-| S5 | 5개 provider 효과 전부 **NOT_AUTHORIZED** | [provider-operating-gate-s5.md](provider-operating-gate-s5.md) |
-| S6 | RC 증거·릴리스 매트릭스, release suite 정정 | [rc-evidence-2026-11-10.md](rc-evidence-2026-11-10.md) |
+| S0 | PASS — `origin/main` `4c972d98`, candidate Tree `ee735340`, PR/branch not published, Claim/Grant unchanged | this directory |
+| S0 (correction) | `tooling/keycli_policy_receipt.py` **exists** at `e079647c` | the earlier "absent" was a misjudgement of a diverged shared worktree (`99657d1`) |
+| S1 | **HOLD** — 0 `KEYCLI-V010-LANDING-PUBLISH-20261110` Grants | [landing-pr-handoff.md](landing-pr-handoff.md) |
+| S2 | WI-KC-01 22 + WI-KC-02 52(48+4) tests, H17–H30, nullable budget fix | infra `b99824a` |
+| S2 (Go) | hostbridge 20 tests (real journal H20/H21/H22/H23/H28) | keycli `e401112` |
+| S3 | OCI WIF 16 tests (source-only) | keycli `7f19eb8` |
+| S4 | read-only audit **NOT_VERIFIED** (no approved account access, 0 GETs) | [cloudflare-free-pilot-prescreen.md](cloudflare-free-pilot-prescreen.md) |
+| S5 | all 5 provider effects **NOT_AUTHORIZED** | [provider-operating-gate-s5.md](provider-operating-gate-s5.md) |
+| S6 | RC evidence and release matrix, release suite correction | [rc-evidence-2026-11-10.md](rc-evidence-2026-11-10.md) |
