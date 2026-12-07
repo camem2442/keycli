@@ -181,6 +181,8 @@ jobs:
           (cd dist && sha256sum provenance.json >> SHA256SUMS)
           echo "manifest_sha=$(sha256sum dist/SHA256SUMS | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
           echo "run_attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - name: Verify the generated SBOM
+        run: python3 -B scripts/release-supply-chain.py verify --file dist/bom.cdx.json
       - uses: actions/upload-artifact@v4
         id: upload
         with:
@@ -235,6 +237,8 @@ jobs:
           merge-multiple: true
       - name: Verify the complete artifact bundle
         run: bash ../release-control/scripts/release-contract.sh verify-bundle
+      - name: Verify the release SBOM
+        run: python3 -B scripts/release-supply-chain.py verify --file dist/bom.cdx.json
       - name: Check the downloaded Linux binaries
         env:
           ARCH: ${{ matrix.arch }}

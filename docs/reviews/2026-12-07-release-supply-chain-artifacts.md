@@ -71,11 +71,23 @@ Local result (macOS arm64, Go 1.27.3): 15 components, all `required`, 4 license 
 9 binary subcomponents, 43 KB notices, checksums covering all 11 files. The document also
 passed the upstream CycloneDX 1.5 schema with 0 errors (`--schema`, `jsonschema` 4.25.1).
 
+## Workflow wiring
+
+`release.yml` already invoked `scripts/lifecycle.sh release`, so the SBOM and notices existed in
+the build output but nothing checked them. The build and gate jobs now run
+`scripts/release-supply-chain.py verify --file dist/bom.cdx.json`, which applies the same
+fail-closed rules used at generation, and the release suite runs the same command.
+
+One dependency stays outside this repository: the gate's `verify-bundle` step lives in
+`release-control` and must be updated to accept `bom.cdx.json` and `THIRD-PARTY-NOTICES.txt`.
+Without that change the gate will reject the bundle, which is the intended fail-closed behavior
+but means this change alone cannot publish a release.
+
 ## Not verified
 
-- `release.yml` stays `if: false` (G4 SOURCE HOLD). The workflow step that must call the
-  generator when admission opens is not written or executed, so the release path in CI is
-  **NOT VERIFIED**.
+- `release.yml` stays `if: false` (G4 SOURCE HOLD), so none of these steps has executed. The
+  release path in CI remains **NOT VERIFIED**, and the `release-control` bundle update is
+  outstanding.
 - Go 1.22.12 toolchain equivalence: the local run used Go 1.27.3.
 - SPDX detection is marker-based over the license file. A module with unusual wording yields
   `NOASSERTION` and must be reviewed by hand; the self-test covers that path.
