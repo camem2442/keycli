@@ -1,544 +1,557 @@
 # HANDOFF — keycli (`kc`)
 
-## 2026-12-06 — 다중 계정 로그인 브로커 + 실제 provider 수용
+## 2026-12-06 — Multi-account login broker + real provider acceptance
 
-- **#160**: 승인 키 `HOST`/`HOST#ACCOUNT`, `--account`(login·status·revoke·approve),
-  `sites --json`의 `account`. 라벨은 keycli 내부 값이며 사이트로 보내지 않는다.
-  같은 credential·origin 재승인은 `--force` 없이 `otp_path`만 추가할 수 있다.
-- **#161**: 분할 OTP 입력(Cloudflare)은 `Input.insertText`를 버린다. OTP는 문자별
-  key event로 입력한다. 실제 Cloudflare 2단계에서 6/6 채워짐 확인.
-- **#162**: Naver `name=id`·한국어 라벨 감지, Google `/challenge/pk`를 패스키 단계로
-  인식, `otp_path`가 비밀번호 필드도 드러낼 수 있게 확장, 제출 실패 직후 Turnstile
-  재확인(0.5초). 가이드 카탈로그에 Google 경로 추가.
-- **실제 검증 범위(작성자 기록)**: Cloudflare는 TOTP로 완료한 사례와 사람 인계 후 완료한 사례가 있다. Google은 패스키 화면에서 비밀번호 단계로 이동해 완료한 사례와 미완료 사례가 있다. Naver 전체 로그인 완료는 확인하지 않았다. 계정별 결과는 공개 문서에 싣지 않는다.
-- **설치본(작성자 기록)**: `v0.8.0-247-g76c9e90`.
-- **NOT VERIFIED**: 미완료 Google·Naver 사례, 다른 Chrome/호스트. 위 확인은 모든 계정에 대한 인수를 뜻하지 않는다.
-  mocktimer24 2FA, Naver 두 계정, 다른 Chrome/호스트.
+- **#160**: Approval keys `HOST`/`HOST#ACCOUNT`, `--account` (login · status · revoke · approve),
+  `account` in `sites --json`. Labels are keycli-internal values and are not sent to the site.
+  Re-approving the same credential · origin can add only `otp_path` without `--force`.
+- **#161**: Split OTP input (Cloudflare) drops `Input.insertText`. OTP is entered as
+  per-character key events. 6/6 filled confirmed on the real Cloudflare 2FA step.
+- **#162**: Naver `name=id` · Korean label detection, recognizes Google `/challenge/pk`
+  as a passkey step, extended `otp_path` so it can also reveal password fields, Turnstile
+  re-check immediately after a failed submit (0.5s). Added the Google path to the guide catalog.
+- **Real verification scope (author's record)**: For Cloudflare there is a case completed with TOTP
+  and a case completed after human handoff. For Google there is a case that moved from the passkey
+  screen to the password step and completed, and a case that did not complete. Full Naver login
+  completion was not confirmed. Per-account results are not published in public docs.
+- **Installed build (author's record)**: `v0.8.0-247-g76c9e90`.
+- **NOT VERIFIED**: unfinished Google · Naver cases, other Chrome/host. The confirmations above do not mean acceptance for every account.
+  mocktimer24 2FA, two Naver accounts, other Chrome/host.
 
-## 2026-12-06 — kc login CDP 엔드포인트 해석 + 설치본 갱신
+## 2026-12-06 — kc login CDP endpoint resolution + installed build update
 
-- **#154**: `kc login --cdp`가 loopback DevTools HTTP 엔드포인트
-  (`http://127.0.0.1:9222`)를 받는다. `/json/list`에서 승인 registrable
-  domain에 속한 page를 **정확히 하나** 고를 때만 진행하고, 0개이거나 둘
-  이상이면 후보만 나열하고 exit 64로 끝난다. 엔드포인트가 돌려준 ws URL도
-  loopback page 검증을 다시 통과한다. `kc login status`도 같은 형식이다.
-- **설치본 교체**: `~/.local/bin/kc` `v0.8.0-107-g919685d` →
-  `v0.8.0-229-g398de0d` (`scripts/lifecycle.sh build-dev --install`). 이전
-  빌드는 `~/.local/libexec/kc-rollback/kc-v0.8.0-107-g919685d`에 보관했다
-  (sha256 `eaf79a0b…`). 이전 설치본에는 `kc login`이 없었다.
-- **실제 Chrome 158 스모크**: 합성 로그인 페이지 + 격리 HOME/KC_CONFIG +
-  일회용 프로필로 `--cdp http://127.0.0.1:9333`을 실행해 `ok`, 이어서
-  `kc login status` `signed_in`을 2회 연속 확인했다. `[guard]
-  window_onscreen=False`. 증거:
+- **#154**: `kc login --cdp` accepts a loopback DevTools HTTP endpoint
+  (`http://127.0.0.1:9222`). It proceeds only when `/json/list` yields **exactly one**
+  page belonging to an approved registrable domain; with 0 or two or more it lists
+  only candidates and exits with 64. The ws URL returned by the endpoint also
+  passes the loopback page validation again. `kc login status` uses the same format.
+- **Installed build swap**: `~/.local/bin/kc` `v0.8.0-107-g919685d` →
+  `v0.8.0-229-g398de0d` (`scripts/lifecycle.sh build-dev --install`). The previous
+  build was kept at `~/.local/libexec/kc-rollback/kc-v0.8.0-107-g919685d`
+  (sha256 `eaf79a0b…`). The previous installed build had no `kc login`.
+- **Real Chrome 158 smoke**: with a synthetic login page + isolated HOME/KC_CONFIG +
+  throwaway profile, ran `--cdp http://127.0.0.1:9333` and got `ok`, then confirmed
+  `kc login status` `signed_in` twice in a row. `[guard]
+  window_onscreen=False`. Evidence:
   `_management/evidence/keycli/2026-12-06-login-endpoint-smoke`.
-- **쿠키·세션 귀속**: 저장소는 브라우저 프로필(browser-console 소유)이다.
-  keycli는 쿠키를 읽거나 쓰거나 내보내지 않고, 만료는 `kc login status`
-  관측으로만 다룬다. [agent-login-v1.md](docs/contracts/agent-login-v1.md)에
-  명시했다. 승인은 keycli config, 계정 판정은 관찰 스킬 소유다.
-- **NOT VERIFIED**: 실제 provider 로그인, 다른 Chrome 버전, 2FA·패스키 흐름.
+- **Cookie · session ownership**: the store is the browser profile (owned by browser-console).
+  keycli does not read, write or export cookies, and expiry is handled only by
+  observing `kc login status`. Stated in [agent-login-v1.md](docs/contracts/agent-login-v1.md).
+  Approval belongs to keycli config, and account determination belongs to the observation skill.
+- **NOT VERIFIED**: real provider login, other Chrome versions, 2FA · passkey flows.
 
-## 2026-12-06 — 열린 PR 재감사 (로드맵 G1)
+## 2026-12-06 — Open PR re-audit (roadmap G1)
 
-`main` `8d0edf5` 기준으로 열린 PR 20건을 다시 조회해 각 PR의 변경 blob을
-현재 `main`과 비교했다. 전부 Draft였고 Ready는 없었다.
+Re-queried the 20 open PRs against `main` `8d0edf5` and compared each PR's changed blobs
+with current `main`. All were Drafts and none were Ready.
 
-- **정확 대체 확인 후 close**: **#71** Draft 큐 방지는 현재 `test.yml`이 Draft
-  이벤트에 job을 배정하지 않는 범위(`isolated-source`의 `workflow_dispatch`/main
-  조건)에서는 대체된다. 다만 `cancel-in-progress: false`는 실행 중인 이전
-  revision을 취소하지 않으므로 "정확 대체"는 **Draft 자동 배정 방지** 범위다.
-  **#70** Flip3 고정 HEAD 경로는 self-hosted 실행 중단과 Infra #529 소유
-  방침으로 대체됐다. **#45** `ci_guard.go`는 CLI 그룹 분리 때 파일과 함께
-  제거되어 유지할 포맷 수정이 없다.
-- **rebase 후 병합**: **#90** `verify.sh --suite release`가 호스트 아키텍처의
-  Linux 바이너리(arm64/amd64)를 실행하도록 수정 — ARM64 러너에서 amd64
-  실행 때문에 `--suite all`이 실패하던 문제. **#89** `kc import`의 새 이름을
-  `SetIfAbsent`로 원자 생성 — 사전 목록 검사와 쓰기 사이에 동시 writer가
-  만든 이름을 덮어쓰지 않는다. rebase 중 `main`이 먼저 넣은 CSV importer와
-  `secretmeta.Preserve` 메타 보존은 유지하고, 신규 이름에만 원자 생성을
-  적용했다. 두 PR 모두 required `verify` 성공 후 병합(`bd64d9d`, `d146e26`).
-  **병합은 경로 인수 완료가 아니다**:
-  - `verify.yml`은 unit/docs/policy와 ARM64 교차 빌드를 실행하지만, 변경된
-    `run_release`의 ARM64 `verify-mcp-binary.sh` 실행은 하지 않는다. 네이티브
-    ARM64 Linux에서 같은 후보의 `verify.sh --suite release`는 **NOT VERIFIED**다.
-  - #89는 새 이름을 file store에, `--force` 기존 이름을 `Resolver.Set`
-    (첫 writable backend)에 쓴다. 백엔드가 섞인 설정에서 한 번의 import가
-    두 저장소에 갈릴 수 있고, `createImports`는 I/O·lock 실패도 "동시 생성"으로
-    진단하며, 정규화 후 같은 이름이 되는 입력은 fresh map에서 하나가 사라진다.
-    세 항목 모두 후속 수정 대상으로 남긴다.
-- **남은 Draft 15건**: #25·#29·#46·#59·#61·#62·#63·#83·#86·#88·#91·#95·
-  #101·#106·#42. 이들은 단일 파일 수정이 아니라 v0.9/v0.10 provider·hostbridge
-  기능 계열이거나(예: #63 Cloudflare 토큰 만료 인자 추가는 함수 시그니처 변경),
-  정책 채택 결정이 필요한 문서(#42는 `source_commit`만 올려 lock 해시와
-  어긋난다)다. 각 main 재구성과 검증 전에는 Draft/HOLD로 둔다.
-- 검증: 두 병합 PR 모두 `./verify.sh --suite unit|docs|policy` 로컬 PASS +
-  required `verify` PASS. `isolated-source`는 SKIPPED. 위 ARM64 release smoke와
-  #89의 백엔드 혼합 경로는 실행하지 않았다.
+- **Closed after confirming exact replacement**: **#71** Draft queue prevention is replaced
+  within the scope where the current `test.yml` does not assign jobs to Draft events
+  (`workflow_dispatch`/main conditions in `isolated-source`). However, `cancel-in-progress: false`
+  does not cancel an in-progress previous revision, so "exact replacement" covers the
+  **Draft auto-assignment prevention** scope only.
+  **#70** the Flip3 pinned HEAD path was replaced by the self-hosted execution halt and the
+  Infra #529 ownership policy. **#45** `ci_guard.go` was removed along with the file when the
+  CLI groups were split, so there is no format fix to keep.
+- **Merged after rebase**: **#90** modified `verify.sh --suite release` to run the host
+  architecture's Linux binary (arm64/amd64) — the problem where `--suite all` failed on an
+  ARM64 runner because it executed amd64. **#89** atomically creates new `kc import` names with
+  `SetIfAbsent` — a name created by a concurrent writer between the pre-list check and the write
+  is not overwritten. During the rebase, the CSV importer and `secretmeta.Preserve` metadata
+  preservation that `main` had landed first were kept, and atomic creation was applied only to
+  new names. Both PRs were merged after required `verify` succeeded (`bd64d9d`, `d146e26`).
+  **Merging is not path acceptance**:
+  - `verify.yml` runs unit/docs/policy and the ARM64 cross build, but does not run the
+    changed `run_release`'s ARM64 `verify-mcp-binary.sh`. `verify.sh --suite release` for the
+    same candidate on native ARM64 Linux is **NOT VERIFIED**.
+  - #89 writes new names to the file store and `--force` existing names to `Resolver.Set`
+    (first writable backend). In a configuration with mixed backends, a single import can split
+    across two stores, `createImports` diagnoses I/O · lock failures as "concurrent creation",
+    and among inputs that normalize to the same name one disappears in the fresh map.
+    All three items are left as follow-up fixes.
+- **Remaining 15 Drafts**: #25 · #29 · #46 · #59 · #61 · #62 · #63 · #83 · #86 · #88 · #91 · #95 ·
+  #101 · #106 · #42. These are not single-file fixes but the v0.9/v0.10 provider · hostbridge
+  feature family (e.g. adding the Cloudflare token expiry argument in #63 changes a function
+  signature), or documents requiring a policy-adoption decision (#42 bumps only `source_commit`
+  and drifts from the lock hash). Each stays Draft/HOLD until the corresponding main is
+  reconstructed and verified.
+- Verification: both merged PRs had local PASS for `./verify.sh --suite unit|docs|policy` +
+  required `verify` PASS. `isolated-source` was SKIPPED. The ARM64 release smoke above and
+  #89's mixed-backend path were not run.
 
-## 2026-12-05 — 아키텍처 감사 후속 (#122~#126)
+## 2026-12-05 — Architecture audit follow-ups (#122–#126)
 
-- 감사 기록: [reviews/2026-12-05-architecture-audit.md](docs/reviews/2026-12-05-architecture-audit.md)
-- **#122** `fix(file)`: 새 값을 `value_b64`로 저장하고 기존 `value` 텍스트는
-  호환 읽기. 비UTF-8 DER 손상 클래스를 제거했다([ADR 0007](docs/decisions/0007-file-store-opaque-bytes.md)).
-- **#123** `fix(state)`: `internal/statefile`의 temp+fsync+rename+sidecar flock을
-  `config.Save`, `passkey.Save`, `otpstate.Save`에 적용([ADR 0008](docs/decisions/0008-atomic-state-writes.md)).
-- **#124** `fix(passkey)`: 동시 로그인의 out-of-order 쓰기에서도 저장 signCount가
-  역행하지 않도록 최댓값을 유지한다.
-- **#125** `refactor`: `internal/site` 추출로 `passkey → login` 의존을 제거하고,
-  `secretmeta`가 `*app.App` 대신 `*resolve.Resolver`를 받는다.
-- **#126** `docs`: PR 검증 증거 템플릿, 파생 secret 이름 정책
+- Audit record: [reviews/2026-12-05-architecture-audit.md](docs/reviews/2026-12-05-architecture-audit.md)
+- **#122** `fix(file)`: stores new values as `value_b64` and compatibly reads the existing `value`
+  text. Removed the non-UTF-8 DER corruption class ([ADR 0007](docs/decisions/0007-file-store-opaque-bytes.md)).
+- **#123** `fix(state)`: applies `internal/statefile`'s temp+fsync+rename+sidecar flock to
+  `config.Save`, `passkey.Save`, `otpstate.Save` ([ADR 0008](docs/decisions/0008-atomic-state-writes.md)).
+- **#124** `fix(passkey)`: keeps the maximum so the stored signCount does not regress even with
+  out-of-order writes from concurrent logins.
+- **#125** `refactor`: extracting `internal/site` removes the `passkey → login` dependency, and
+  `secretmeta` takes `*resolve.Resolver` instead of `*app.App`.
+- **#126** `docs`: PR verification evidence template, derived secret name policy
   ([ADR 0009](docs/decisions/0009-derived-secret-policy.md)), architecture.md
-  재작성, README 네트워크 문장 정정, 감사 기록.
-- **#127** `refactor(resolve)`: `backend.SourceProvider`/`SourceNamer`로
-  Resolver의 구체 backend 타입 switch를 제거하고 `Link.GetWithSource` 추가.
-- **#128** `test`: `cdp.ValidateURL`·`secretmeta` 병합 테스트 추가,
-  미사용 `middleware.Item` 제거.
-- **#130** `ci`: GitHub-hosted `verify` job(gofmt·vet·unit·Linux ARM64 build)을
-  추가하고 `main`의 required check로 지정했다. `isolated-source`는 계속 skip.
-- **#131** `refactor(cli)`: delivery/auth를 `internal/cli/deliverycmd`,
-  rotation을 `internal/cli/rotationcmd`로 분리하고 공용 오류 타입을
-  `internal/cli/cliutil`로 옮겼다.
-- **#132** `fix(logs)`: `internal/logfile`로 login/passkey/audit 로그를
-  5MiB에서 `.1`로 회전. `networkSkip` 인라인, `plugin list`에 `Interactive`
-  표시, doctor/interactive 테스트 추가.
-- **#134** `fix(config)`: `config.Update`가 쓰기 잠금 안에서 현재 파일을 다시
-  읽고 merge한다. 동시 승인이 서로를 덮어쓰지 않는다.
-- **#135** `refactor(resolve)`: `backend.TransferStore`로 `FileStore()`의 구체
-  타입을 제거하고, `middleware`가 `config.CanonicalName`을 재사용한다.
-- **#136** `fix(config)`: `config.ErrNoChange`로 무변경 `setup-git` 재실행이
-  사용자 TOML(주석·미모델 필드)을 다시 쓰지 않는다.
-- **#137** `fix(logfile)`: 회전을 단일 `os.Rename`으로 바꿔 실패 시 현재 로그와
-  이전 아카이브를 모두 보존한다.
-- **#138** `test(cli)`: 실제 `newRoot` 조립에서 rotation이 secret store를 열지
-  않는 회귀를 고정한다.
-- **#139** `ci(verify)`: required `verify`가 기존 isolated-source 게이트의
-  docs/policy/unit 범위와 macOS cross-vet, Linux ARM64 빌드를 모두 실행한다.
-  `rg` 없는 runner를 위한 grep fallback 포함.
-- **#140** `refactor(cli)`: plugin/MCP 명령을 `plugincmd`/`mcpcmd`로 분리.
-- **#141** `refactor(cli)`: `get/set/ls/rm/cp/exec`를 `secretcmd`로 분리하고
-  `readCtx`·클립보드·OTP 파생을 `cliutil`/`cliputil`/`otputil`로 옮겼다.
-- 검증: `go test -tags=kc_testhooks ./...`, `./verify.sh --suite
+  rewrite, README network sentence correction, audit record.
+- **#127** `refactor(resolve)`: removes the Resolver's concrete backend type switch via
+  `backend.SourceProvider`/`SourceNamer` and adds `Link.GetWithSource`.
+- **#128** `test`: adds `cdp.ValidateURL` · `secretmeta` merge tests,
+  removes unused `middleware.Item`.
+- **#130** `ci`: adds a GitHub-hosted `verify` job (gofmt · vet · unit · Linux ARM64 build)
+  and designates it as a required check on `main`. `isolated-source` stays skipped.
+- **#131** `refactor(cli)`: splits delivery/auth into `internal/cli/deliverycmd`,
+  moves rotation into `internal/cli/rotationcmd`, and moves the shared error types to
+  `internal/cli/cliutil`.
+- **#132** `fix(logs)`: rotates login/passkey/audit logs from 5MiB to `.1` with
+  `internal/logfile`. Inlines `networkSkip`, adds an `Interactive`
+  indicator to `plugin list`, and adds doctor/interactive tests.
+- **#134** `fix(config)`: `config.Update` re-reads the current file inside the write lock and
+  merges. Concurrent approvals do not overwrite each other.
+- **#135** `refactor(resolve)`: removes the concrete type of `FileStore()` via
+  `backend.TransferStore`, and `middleware` reuses `config.CanonicalName`.
+- **#136** `fix(config)`: with `config.ErrNoChange`, a no-change `setup-git` re-run does not
+  rewrite the user TOML (comments · unmodeled fields).
+- **#137** `fix(logfile)`: changes rotation to a single `os.Rename` so a failure preserves both
+  the current log and the previous archive.
+- **#138** `test(cli)`: pins the regression that rotation does not open the secret store during
+  real `newRoot` assembly.
+- **#139** `ci(verify)`: the required `verify` runs the docs/policy/unit scope of the existing
+  isolated-source gate plus macOS cross-vet and the Linux ARM64 build.
+  Includes a grep fallback for runners without `rg`.
+- **#140** `refactor(cli)`: splits plugin/MCP commands into `plugincmd`/`mcpcmd`.
+- **#141** `refactor(cli)`: splits `get/set/ls/rm/cp/exec` into `secretcmd` and
+  moves `readCtx` · clipboard · OTP derivation to `cliutil`/`cliputil`/`otputil`.
+- Verification: `go test -tags=kc_testhooks ./...`, `./verify.sh --suite
   unit|docs|policy`, `GOOS=darwin` vet, `GOOS=linux GOARCH=arm64 go build ./...`.
-  #139부터 required `verify`가 이 전체 범위를 실행한다. 이전 PR의
-  `verify` 성공은 당시의 좁은 검사 범위에 한정된다. #139 병합 커밋
-  `43289351`의 `main` 검사는 취소됐고, 후속 `main` `e39ea8b8`에서
-  전체 범위가 통과했다.
-- **#143** `feat(logs)`: 로그 보존을 `.1`·`.2` 2세대로 확장하고
-  `AppendLineKeep`으로 보존 개수를 지정할 수 있게 했다.
-- **#144** `test(coverage)`: `interactive` 프롬프트를 reader/writer 주입형으로
-  바꿔 파싱을 테스트하고, 뷰포트·렌더·복사·목록 로직을 분리해 커버했다.
-  `login` 2단계(cross-origin/timeout/otp 실패)·결과·origin 규칙과 `site`
-  origin 테스트를 추가했다. interactive 12→34.9%, login 74.2→78.9%,
-  site 0→86.5%. `PromptChoice`는 하나의 buffered reader를 재사용해 파이프
-  다중 입력 유실도 고쳤다.
-- **#145** `fix(logfile)`: 회전 보장을 "활성 로그는 항상 보존, 아카이브
-  세트는 부분 진행 가능"으로 정정하고, 두 번째 rename 실패 주입 테스트와
-  `keep=1` 기존 `.2` 보존 테스트를 추가했다.
-- **#146** `test(interactive)`: `RunManager`·`PickSecret` 키 루프를
-  `managerState`/`pickerState` + 순수 `handleManagerKey`/`handlePickerKey`로
-  분리했다. 이동·페이지·필터 입력·단축키·상태 초기화/유지 순서를 테스트해
-  interactive 34.9→51.0%. TTY 입출력 셸 자체는 여전히 분리 대상이다.
-- **#147** `refactor(interactive)`: 마법사의 이름→선택→값/메모→만료일
-  프롬프트가 하나의 `promptSession`(단일 buffered reader)을 쓰도록 묶어
-  파이프 다중 입력 유실 경계를 없앴다. 클립보드·비밀번호 입력을 주입식으로
-  바꿔 `runSetWizard`를 파이프로 테스트했다. 닫힌 입력(EOF)에서 필수
-  이름 프롬프트가 무한 재시도하던 경계를 `ErrCanceled`로 멈추고, `kc set`은
-  취소를 정상 종료로 처리한다. interactive 51.0→63.5%.
-- **#148** `test(interactive)`: `RunManager`/`PickSecret` 루프가 `console`
-  인터페이스(터미널 판정·raw 모드·크기·키 읽기·쓰기)를 받도록 분리했다.
-  스크립트 콘솔로 선택·복사·필터·해제·종료·취소·읽기 오류·raw 오류를
-  실제 루프 경로에서 테스트해 interactive 64.1→80.3%. 실제 TTY 렌더링과
-  `PromptPassword`는 여전히 NOT VERIFIED다.
-- **#149** `test(interactive)`: 상세 보기의 메타데이터 로드·헤더·값
-  마스킹/공개 렌더를 순수 함수로 분리하고, `PromptPassword`에 터미널
-  리더를 주입할 수 있게 했다. interactive 80.3→83.1%. 남은 0%는 실제
-  터미널 래퍼와 `viewSecretDetails`의 대화형 셸뿐이다.
-- **#150** `test(cli)`: secret 명령의 root 계약 스모크를 추가했다. 실제
-  root 조립에서 명령 등록/help, `get --no-newline`, `ls --json`/`--all`,
-  agent policy deny가 exit 5와 stdout 비노출로 이어지는지 확인한다.
-- **감사 P2 해소**: 프로덕션 `config.Save` 호출자는 없다(그룹 명령은 모두
-  `Update`, `Save`는 테스트 시드 전용).
-- **PTY 스모크 (2026-12-06, `main` `32eb964`, macOS, 합성·격리 HOME)**:
-  `script` pty에서 실제 바이너리로 다음을 실행했고 모두 exit 0이었다.
-  작성자 1회 실행이며 독립 재실행 증거는 아니다.
-  - 관리자: 열기/종료, 커서 hide/show와 clear가 실제 pty에 기록됨.
-  - 상세 보기: 기본 마스킹으로 합성 값이 출력에 없음.
-  - 마법사 보안 입력: `PromptPassword`가 에코 없이 읽고 저장·조회됨.
-    저장 후 `kc get wizarddemo`가 합성 값을 출력한 것은 의도된 성공 조건.
-  - `kc get` 무인자 선택: 선택한 합성 값을 stdout에 출력(의도된 동작).
-  - 삭제: 확인 프롬프트 후 목록에서 사라짐.
-  `PATH`를 비워 클립보드 읽기를 피했고 `HOME`/`KC_CONFIG`는 임시
-  디렉터리만 사용했다.
-- **실제 터미널 수용 (2026-12-06, `main` `1606c36`)**: Terminal.app에서
-  `kc get` 선택, 관리자 상세 마스킹, 마법사 보안 입력(에코 없음)·저장·조회,
-  삭제 확인을 수행해 4/4 PASS로 기록했다. 영수증은
-  `native-acceptance.receipt.v2` VALID(원본 SHA-256
-  `6f32f3c98856791d43ffb74c29f56dc50f93bac71d54b3fe8b44290726e85222`)다.
-  이 VALID와 4/4는 작성자 실행 보고이며 독립 수용은 아니다. 원본·로그·캡처는
-  저장소 밖 호스트 증거로 보관한다. `production_config`는
-  false다(격리 HOME, `allow_test_hooks`로 클립보드 읽기 비활성).
-- **남음**: 클립보드 경로, 독립 재실행, 다른 터미널 에뮬레이터는
-  `not_proven`이다. 감사 P3의 실제 터미널 수동 확인 항목은 Terminal.app
-  4개 케이스 범위에서 닫았다.
-- **NOT VERIFIED**: 실제 provider(GitHub 등) 브라우저 로그인, Safari/iPhone,
-  Credential Provider, macOS 실기기 수용은 이번 변경 범위가 아니다.
+  From #139 on, the required `verify` runs this whole scope. The `verify` success of
+  earlier PRs is limited to the narrower check scope of that time. The `main` check of the
+  merge commit `43289351` for #139 was cancelled, and the full scope passed on the follow-up
+  `main` `e39ea8b8`.
+- **#143** `feat(logs)`: extends log retention to two generations `.1` · `.2` and
+  lets `AppendLineKeep` specify the number of retained files.
+- **#144** `test(coverage)`: makes `interactive` prompts reader/writer-injectable to test
+  parsing, and splits viewport · render · copy · list logic for coverage.
+  Adds `login` step 2 (cross-origin/timeout/otp failure) · result · origin rules and `site`
+  origin tests. interactive 12→34.9%, login 74.2→78.9%,
+  site 0→86.5%. `PromptChoice` also fixed piped multi-input loss by reusing a single
+  buffered reader.
+- **#145** `fix(logfile)`: corrects the rotation guarantee to "the active log is always
+  preserved, the archive set may progress partially", and adds a second rename failure
+  injection test and a `keep=1` existing `.2` retention test.
+- **#146** `test(interactive)`: splits the `RunManager` · `PickSecret` key loops into
+  `managerState`/`pickerState` + pure `handleManagerKey`/`handlePickerKey`.
+  Tests movement · paging · filter input · shortcuts · state init/retain ordering,
+  interactive 34.9→51.0%. The TTY I/O shell itself is still a split target.
+- **#147** `refactor(interactive)`: binds the wizard's name→select→value/memo→expiry
+  prompts to a single `promptSession` (single buffered reader), removing the piped
+  multi-input loss boundary. Makes clipboard · password input injectable and tested
+  `runSetWizard` through a pipe. The boundary where the required name prompt retried
+  forever on closed input (EOF) now stops with `ErrCanceled`, and `kc set` treats
+  cancellation as a normal exit. interactive 51.0→63.5%.
+- **#148** `test(interactive)`: splits the `RunManager`/`PickSecret` loops to take a `console`
+  interface (terminal detection · raw mode · size · key read · write).
+  Tests select · copy · filter · clear · exit · cancel · read error · raw error on the
+  real loop path with a script console, interactive 64.1→80.3%. Real TTY rendering and
+  `PromptPassword` remain NOT VERIFIED.
+- **#149** `test(interactive)`: splits the detail view's metadata load · header · value
+  mask/reveal render into pure functions, and lets `PromptPassword` take an injected
+  terminal reader. interactive 80.3→83.1%. The remaining 0% is only the real
+  terminal wrapper and the interactive shell of `viewSecretDetails`.
+- **#150** `test(cli)`: adds root contract smoke for secret commands. Confirms, from real
+  root assembly, command registration/help, `get --no-newline`, `ls --json`/`--all`,
+  and that agent policy deny leads to exit 5 with no stdout exposure.
+- **Audit P2 resolved**: there are no production `config.Save` callers (group commands all
+  use `Update`, `Save` is test-seed only).
+- **PTY smoke (2026-12-06, `main` `32eb964`, macOS, synthetic · isolated HOME)**:
+  ran the following with the real binary in a `script` pty and all exited 0.
+  This is a single author run and is not independent re-execution evidence.
+  - Manager: open/exit, cursor hide/show and clear were recorded in the real pty.
+  - Detail view: with default masking the synthetic value is not in the output.
+  - Wizard secure input: `PromptPassword` reads without echo and is stored · retrieved.
+    `kc get wizarddemo` printing the synthetic value after saving was the intended success condition.
+  - `kc get` with no-argument selection: prints the selected synthetic value to stdout (intended behavior).
+  - Delete: disappears from the list after the confirmation prompt.
+  `PATH` was emptied to avoid clipboard reads, and only temporary
+  directories were used for `HOME`/`KC_CONFIG`.
+- **Real terminal acceptance (2026-12-06, `main` `1606c36`)**: performed `kc get` selection,
+  manager detail masking, wizard secure input (no echo) · save · retrieval, and
+  delete confirmation in Terminal.app and recorded 4/4 PASS. The receipt is
+  `native-acceptance.receipt.v2` VALID (original SHA-256
+  `6f32f3c98856791d43ffb74c29f56dc50f93bac71d54b3fe8b44290726e85222`).
+  This VALID and 4/4 are an author execution report, not independent acceptance. The original · logs · captures are
+  kept as host evidence outside the repository. `production_config` is
+  false (isolated HOME, clipboard reads disabled via `allow_test_hooks`).
+- **Remaining**: the clipboard path, independent re-execution and other terminal emulators are
+  `not_proven`. The audit P3 manual real-terminal check items are closed within the Terminal.app
+  4-case scope.
+- **NOT VERIFIED**: real provider (GitHub etc.) browser login, Safari/iPhone,
+  Credential Provider, and macOS physical-device acceptance are outside this change's scope.
 
-## 2026-12-05 — 패스키 P1 + 2FA P2, 실제 Chrome 검증
+## 2026-12-05 — Passkey P1 + 2FA P2, real Chrome verification
 
-- **패스키 P1** (#116, #117): `internal/cdp`(최소 CDP), `internal/passkey`
-  (모델·저장·승인·`Authorize`·가상 authenticator·runner),
-  `kc passkey register|login|approve|list|remove`. PKCS#8 키는 secret backend,
-  메타데이터는 `~/.kc/passkeys.json`(0600). 승인 origin 재확인, COSE 공개키
-  바인딩, signCount 단조 증가, suspect 처리, 실패 시 차단.
-- **2FA P2** (#118): `internal/totp`(RFC 4226/6238, Steam Guard), `internal/otpstate`
+- **Passkey P1** (#116, #117): `internal/cdp` (minimal CDP), `internal/passkey`
+  (model · storage · approval · `Authorize` · virtual authenticator · runner),
+  `kc passkey register|login|approve|list|remove`. PKCS#8 keys go to the secret backend and
+  metadata to `~/.kc/passkeys.json` (0600). Re-checks the approved origin, COSE public-key
+  binding, monotonically increasing signCount, suspect handling, and blocks on failure.
+- **2FA P2** (#118): `internal/totp` (RFC 4226/6238, Steam Guard), `internal/otpstate`
   (0600, temp+rename, flock), `kc otp`, `cp --otp`, `exec --otp`, `login` OTP.
-  `--fresh` 재사용 차단, Steam secret은 Base64 전용, 상태 키는 canonical 소문자.
-- **실제 Chrome 검증** (#119): headless Chrome 158 + 로컬 RP(`localhost`)에서
-  등록→리로드→assertion **PASS**(`KC_CHROME_SMOKE=1`, CI는 skip). 이 과정에서
-  Chrome CDP가 `credentialId`를 표준 Base64(padding)로 주고받는 반면 메타데이터는
-  base64url을 가정하던 불일치를 찾아 수정했다(직전 main `28ba2f5`은 그런 행을
-  `Load`에서 거부해 등록 결과를 다시 읽지 못했다). `Load`·`Upsert`·`Save`가 표기를
-  정규화하고, strict Base64만 받으며, suspect/signCount 대조는 `rp_id`까지 본다.
-- **발견·수정**: 실제 CLI 수용에서 파일 backend가 시크릿을 JSON 문자열로
-  저장해 PKCS#8 DER의 비UTF-8 바이트를 U+FFFD로 치환, 등록한 키가 로그인에서
-  `private_key_invalid`로 깨지는 문제를 찾았다. 이제 개인키를 base64 텍스트로
-  저장하고 읽을 때 디코딩한다(키체인·파일 모두 안전). 단위 테스트는
-  메모리 fake라 이 경로를 못 잡았고, 실제 Chrome 수용에서 드러났다.
-- **실제 외부 사이트 수용**: 공개 연습 사이트
-  `practicetestautomation.com`(문서화된 테스트 계정, 개인 계정 아님)에서
-  실제 HTTPS + browser-console Chrome으로 `kc login` **`ok`**,
-  `/logged-in-successfully/` 이동, `kc login status` **`signed_in`**을 확인했다.
-  이 페이지는 `<form>` 없이 버튼 핸들러로 제출하므로, submit 스크립트가
-  폼이 없을 때 비밀번호 필드의 가장 가까운 컨테이너에서 정확한 submit
-  라벨의 버튼만 클릭하도록 보강했다. SSO(`Continue with Google`)와 페이지
-  수준 쿠키 배너는 클릭하지 않는다.
-- **결정**: P2 Touch ID는 보류한다(Developer ID/App ID 없음, CDP는 키 반출 필요).
-  P1 승인 게이트를 일상 경로로 유지하고, P3 Credential Provider는 사람이
-  Safari/Chrome에서 직접 쓰는 용도로 분리한다.
-- 검증: 전체 `go test -tags=kc_testhooks ./...`, `-race`(otpstate/totp/cli),
-  `verify.sh --suite docs|policy`, Linux build, 실제 Chrome 로컬 RP **PASS**.
-- **NOT VERIFIED**: 실제 provider(GitHub 등) 등록·로그인, Linux CI 전체 suite,
+  `--fresh` reuse blocking, Steam secret is Base64 only, state keys are canonical lowercase.
+- **Real Chrome verification** (#119): on headless Chrome 158 + local RP (`localhost`),
+  register→reload→assertion **PASS** (`KC_CHROME_SMOKE=1`, CI skips). During this, found and
+  fixed a mismatch where Chrome CDP exchanges `credentialId` in standard Base64 (padded) while
+  the metadata assumed base64url (the immediately previous main `28ba2f5` rejected such rows in
+  `Load` and could not re-read the registration result). `Load` · `Upsert` · `Save`
+  normalize the notation, accept strict Base64 only, and suspect/signCount comparison also
+  checks `rp_id`.
+- **Found and fixed**: during real CLI acceptance, the file backend stored the secret as a
+  JSON string, replacing the non-UTF-8 bytes of the PKCS#8 DER with U+FFFD, and the registered key
+  broke at login with `private_key_invalid`. Now the private key is stored as base64 text and
+  decoded on read (safe for both keychain and file). The unit tests used a memory fake and could
+  not catch this path; it surfaced in real Chrome acceptance.
+- **Real external site acceptance**: on the public practice site
+  `practicetestautomation.com` (documented test account, not a personal account) with
+  real HTTPS + browser-console Chrome, confirmed `kc login` **`ok`**,
+  navigation to `/logged-in-successfully/`, and `kc login status` **`signed_in`**.
+  Because this page submits via a button handler with no `<form>`, the submit script was
+  hardened so that when there is no form it clicks only the button with the exact submit
+  label in the password field's nearest container. It does not click SSO (`Continue with Google`) or
+  page-level cookie banners.
+- **Decision**: defer P2 Touch ID (no Developer ID/App ID, CDP requires key export).
+  Keep the P1 approval gate as the everyday path, and separate P3 Credential Provider as a
+  means for people to use directly in Safari/Chrome.
+- Verification: full `go test -tags=kc_testhooks ./...`, `-race` (otpstate/totp/cli),
+  `verify.sh --suite docs|policy`, Linux build, real Chrome local RP **PASS**.
+- **NOT VERIFIED**: real provider (GitHub etc.) registration · login, full Linux CI suite,
   Safari/iPhone, Credential Provider.
 
-## 2026-12-05 — 1Password CSV 이전 마무리 (`--report`)
+## 2026-12-05 — 1Password CSV migration wrap-up (`--report`)
 
-P1(#108)의 1Password 대체 경로를 마무리했다.
+Wrapped up the 1Password replacement path from P1 (#108).
 
-- `kc import --report`가 카운트 전용 JSON을 stdout에 쓴다: `rows`, `imported`,
+- `kc import --report` writes count-only JSON to stdout: `rows`, `imported`,
   `skipped{archived,no_password,verification_codes}`, `otp{stored,not_stored}`,
-  `renamed`, `conflicts`. 이름·URL·값은 포함하지 않으며 `--dry-run --report`도 된다.
-- 1Password 8 실제 내보내기 헤더 순서(`Title,Url,Username,Password,OTP,Favorite,
-  Archived,Tags,Notes`)를 합성 fixture(`internal/opcsv/testdata/1password8-export.csv`)로
-  고정했다. 따옴표 안 쉼표·개행 Notes·비밀번호 앞뒤 공백·archived·한글 제목을 포함한다.
-- 폴더/보관함 구조는 CSV에 없고, Tags·Favorite는 읽기만 하고 저장하지 않는다고
-  계약·가이드에 명시했다.
-- 검증: `go test -tags=kc_testhooks ./internal/cli ./internal/opcsv` **PASS**,
-  `verify.sh --suite docs`·`policy` **PASS**. 실제 사용자 1Password 내보내기 파일
-  검증은 **NOT VERIFIED**(fixture는 합성 값).
+  `renamed`, `conflicts`. It does not include names · URLs · values, and `--dry-run --report` also works.
+- Pinned the real 1Password 8 export header order (`Title,Url,Username,Password,OTP,Favorite,
+  Archived,Tags,Notes`) as a synthetic fixture (`internal/opcsv/testdata/1password8-export.csv`).
+  It includes commas inside quotes · multi-line Notes · leading/trailing spaces in the password · archived · Korean titles.
+- Documented in the contract · guide that the folder/vault structure is not in the CSV, and that
+  Tags · Favorite are read only and not stored.
+- Verification: `go test -tags=kc_testhooks ./internal/cli ./internal/opcsv` **PASS**,
+  `verify.sh --suite docs` · `policy` **PASS**. Verification against a real user 1Password export
+  file is **NOT VERIFIED** (the fixture uses synthetic values).
 
-## 2026-12-05 — 에이전트 브라우저 로그인 P2 (결과 판정·세션 상태·iframe)
+## 2026-12-05 — Agent browser login P2 (result verdict · session status · iframe)
 
-P1(#108) 후속. `kc login`이 제출 후 verdict를 판정하고, `kc login status`가
-자격증명 읽기 없이 세션 상태를 보고한다. 같은 origin iframe 폼을 지원한다.
+Follow-up to P1 (#108). `kc login` determines a verdict after submit, and `kc login status`
+reports session state without reading credentials. Supports same-origin iframe forms.
 
-- 결과 판정: `ok`(세션 표시+URL 변경), `rejected`(보이는 오류 alert, exit 1),
-  그 외 `filled`+`reason`(`login_unconfirmed`/`still_on_form`).
-  `--outcome-wait`(기본 2초). 오류 문구는 브라우저 안에서만 불리언으로 평가하고
-  출력·로그에 남기지 않는다.
+- Result verdict: `ok` (session shown + URL change), `rejected` (visible error alert, exit 1),
+  otherwise `filled` + `reason` (`login_unconfirmed`/`still_on_form`).
+  `--outcome-wait` (default 2s). Error text is evaluated as booleans only inside the browser and
+  is not left in output · logs.
 - `kc login status --site --cdp [--json]`:
-  `signed_in|signed_out|mfa_prompt|captcha|unknown`. 입력·클릭·전송 없음,
-  자격증명 접근 없음. 감사는 `login.status` 이벤트.
-- iframe: top + same-origin frame(깊이 3)에서 필드 탐색. cross-origin iframe은
-  검사하지 않고 `needs_user:iframe_cross_origin`으로 인계. 제출은 폼 submit
-  컨트롤 클릭 → `requestSubmit` → `Enter` 순(Enter만 쓰면 iframe 폼 제출이
-  top 문서로 라우팅되는 것을 실제 Chrome에서 확인했다).
-- 검증: `go test -tags=kc_testhooks ./internal/login ./internal/cli` **PASS**,
-  `verify.sh --suite docs`·`policy` **PASS**, headless Chrome 158 + 로컬 합성
-  서버(same-origin iframe 로그인 → 303 → sign-out 링크)에서 `kc login` **`ok`**,
-  서버 POST 수신, `login status` **`signed_in`**, `~/.kc/login.log`에 값 0건.
-  실제 provider 사이트 로그인은 **NOT VERIFIED**.
-- 계약·가이드: [agent-login-v1.md](docs/contracts/agent-login-v1.md),
+  `signed_in|signed_out|mfa_prompt|captcha|unknown`. No input · click · submit,
+  no credential access. Audit is the `login.status` event.
+- iframe: searches fields in top + same-origin frames (depth 3). Cross-origin iframes are
+  not inspected and are handed off with `needs_user:iframe_cross_origin`. Submission order is
+  form submit control click → `requestSubmit` → `Enter` (confirmed in real Chrome that using
+  `Enter` alone routes the iframe form submission to the top document).
+- Verification: `go test -tags=kc_testhooks ./internal/login ./internal/cli` **PASS**,
+  `verify.sh --suite docs` · `policy` **PASS**, and on headless Chrome 158 + a local synthetic
+  server (same-origin iframe login → 303 → sign-out link) `kc login` **`ok`**,
+  the server received the POST, `login status` **`signed_in`**, 0 values in `~/.kc/login.log`.
+  Real provider site login is **NOT VERIFIED**.
+- Contracts · guides: [agent-login-v1.md](docs/contracts/agent-login-v1.md),
   [agent-login.md](docs/guides/agent-login.md), [cli.md](docs/contracts/cli.md).
 
-## 2026-12-05 — 에이전트 브라우저 로그인 P1 (Chrome CDP)
+## 2026-12-05 — Agent browser login P1 (Chrome CDP)
 
-사용자 결정(2026-12-05): **Chrome CDP 먼저**, **사이트별 최초 1회 사람 승인 +
-승인 후 allowlist 자율**. Apple Passwords는 사람용 자동 입력을 유지하고
-keycli와는 CSV 왕복만 한다. 1Password는 **대체 대상**이다 — `op`/SDK/Connect
-연동은 만들지 않고, 이전은 1Password CSV 내보내기 → keycli import 경로로만
-검토한다(헤더 매핑 미구현).
+User decision (2026-12-05): **Chrome CDP first**, **human approval once per site +
+autonomous allowlist after approval**. Apple Passwords keeps human-facing autofill and only does
+CSV round trips with keycli. 1Password is a **replacement target** — no `op`/SDK/Connect
+integration is built, and migration is reviewed only through the 1Password CSV export → keycli
+import path (header mapping not implemented).
 
-- 추가: `internal/login`(사이트/allowlist, registrable-domain origin 검증,
-  최소 CDP 클라이언트, 입력 시퀀스, 2단계 OTP, `filled`/`needs_user` 상태,
-  `~/.kc/login.log` JSONL 감사), `internal/cli/login.go`
+- Added: `internal/login` (site/allowlist, registrable-domain origin validation,
+  minimal CDP client, input sequence, 2-step OTP, `filled`/`needs_user` states,
+  `~/.kc/login.log` JSONL audit), `internal/cli/login.go`
   (`kc login`, `approve`, `revoke`, `sites`), config `[login."HOST"]`.
-- 안전 경계: `--cdp`는 loopback `devtools/page`만. 브라우저의 실제
-  `location.href`로 origin 검증(https·승인 origin과의 정확한 일치·표준 포트).
-  에이전트 입력 URL은 신뢰하지 않음. CAPTCHA/passkey/OTP seed 없음은
-  `needs_user`(exit 3), 정책 거부는 `denied`(5). 값·OTP 코드·페이지 텍스트를
-  stdout/로그/argv에 남기지 않음. `filled`는 제출 완료이며 로그인 성공 판정이 아님.
-- 승인: `kc login approve HOST --credential NAME`(TTY 필요, `--yes`는 사용자
-  스크립트용). `auto=false`는 매 실행 재승인. 승인 게이트는 보안 경계가 아닌
-  가드레일이다.
-- 1Password 대체: `internal/opcsv`(Title/Url|Website/Username/Password/OTP|OTPAuth/
-  One-Time Password/Favorite/Archived/Tags/Notes 헤더 허용) + `kc import
-  --format 1password-csv`. `--keep-otp`는 이 형식에서 기본 on, archived는 기본
-  제외, Notes는 기본 미보관. `internal/cli/import_1password_test.go` PASS.
-- 검증: `go test -tags=kc_testhooks ./...` **PASS**(Go 1.27.3, macOS; 가짜 CDP
-  서버로 채우기·OTP·origin 거부·CAPTCHA·passkey·OTP 없음·값 비노출),
-  `verify.sh --suite docs`·`policy` **PASS**, `GOOS=linux GOARCH=amd64|arm64
+- Safety boundary: `--cdp` is loopback `devtools/page` only. Origin is verified against the
+  browser's actual `location.href` (https · exact match with the approved origin · standard port).
+  Agent-provided input URLs are not trusted. Missing CAPTCHA/passkey/OTP seed is
+  `needs_user` (exit 3), policy denial is `denied` (5). Values · OTP codes · page text are
+  not left in stdout/logs/argv. `filled` means submit completed and is not a login success verdict.
+- Approval: `kc login approve HOST --credential NAME` (requires a TTY, `--yes` is for user
+  scripts). `auto=false` re-approves on every run. The approval gate is a guardrail, not a
+  security boundary.
+- 1Password replacement: `internal/opcsv` (accepts Title/Url|Website/Username/Password/OTP|OTPAuth/
+  One-Time Password/Favorite/Archived/Tags/Notes headers) + `kc import
+  --format 1password-csv`. `--keep-otp` is on by default for this format, archived is excluded
+  by default, Notes is not kept by default. `internal/cli/import_1password_test.go` PASS.
+- Verification: `go test -tags=kc_testhooks ./...` **PASS** (Go 1.27.3, macOS; fill · OTP ·
+  origin denial · CAPTCHA · passkey · missing OTP · value non-exposure with a fake CDP
+  server), `verify.sh --suite docs` · `policy` **PASS**, `GOOS=linux GOARCH=amd64|arm64
   go build ./...` **PASS**, `GOTOOLCHAIN=go1.22.12 go build ./...` **PASS**.
-  Go 1.22로 빌드한 테스트 바이너리는 이 macOS에서 `dyld: missing LC_UUID`로
-  실행 불가(기존 환경 문제, 코드 아님). `kc audit` 경로는 기존 미들웨어를
-  그대로 사용한다.
-- 실 Chrome 스모크 **PASS**(headless Chrome + 로컬 합성 로그인 폼): `kc login`이
-  `filled` 반환, 서버가 `username=octocat&password=…` POST 수신, `~/.kc/login.log`에
-  값 없음. 초기 `about:blank` 지연 로드에서 origin 검증이 실패하던 문제를
-  `waitForDocument`/`waitForFields`로 수정하고 회귀 테스트를 추가했다.
-- 리뷰 반영: 승인 origin **정확 일치** 강제(하위 도메인·다른 포트 거부), 비밀번호
-  직전 origin 재확인(사용자 이름 없는 폼 포함), 재승인 `--force` 요구와
-  `auto=false` 보존, 1Password 비밀번호/OTP 공백 보존, 죽은 `window.top` 검사
-  제거(iframe 미지원 명시). `docs/contracts/cli.md` 표·오래된 서술 수정.
-- 브랜치: `feat/agent-login-cdp-20261205` (로컬 6커밋: feat login, feat import,
-  docs, late-document fix, review hardening, docs 기록). 작업 트리 clean.
-  **PR #108로 `main`에 병합 완료**(`23eda48`, 32파일, `+3097 / −29`). 위 브랜치
-  서술은 병합 전 작성 시점의 상태이며, 남은 일은 코드가 아니라 아래 인수 검증이다.
-- 병합 후 잔여 인수: 실제 provider 스모크(일회용 계정+사용자 승인), Linux CI
-  `verify.sh --suite all`, 실제 1Password 내보내기 파일 검증, `browser-console`
-  재설치 확인(workspace-infra #1369 병합 뒤).
-- **NOT VERIFIED**: 실제 provider 사이트 로그인(일회용 계정 필요), Linux CI `verify.sh --suite all`,
-  Safari 27 MCP, computer-use(AX) 어댑터, 1Password 연동(대체 대상이라 비목표),
+  A test binary built with Go 1.22 cannot run on this macOS with `dyld: missing LC_UUID`
+  (existing environment issue, not the code). The `kc audit` path uses the existing middleware
+  unchanged.
+- Real Chrome smoke **PASS** (headless Chrome + local synthetic login form): `kc login`
+  returned `filled`, the server received the `username=octocat&password=…` POST, and there were
+  no values in `~/.kc/login.log`. Fixed the initial origin validation failure on the delayed
+  `about:blank` load with `waitForDocument`/`waitForFields` and added a regression test.
+- Review follow-ups: enforced **exact match** of the approved origin (rejects subdomains · other ports),
+  origin re-check immediately before the password (including forms without a username), the
+  `--force` requirement for re-approval and preservation of `auto=false`, preservation of
+  1Password password/OTP whitespace, and removal of the dead `window.top` check (states clearly
+  that iframes are unsupported). Fixed the `docs/contracts/cli.md` table · stale descriptions.
+- Branch: `feat/agent-login-cdp-20261205` (6 local commits: feat login, feat import,
+  docs, late-document fix, review hardening, docs record). Working tree clean.
+  **Merged into `main` as PR #108** (`23eda48`, 32 files, `+3097 / −29`). The branch
+  description above is the state at authoring time before the merge; what remains is not code but the
+  acceptance verification below.
+- Residual acceptance after merge: real provider smoke (throwaway account + user approval), Linux CI
+  `verify.sh --suite all`, verification against a real 1Password export file, `browser-console`
+  reinstall confirmation (after workspace-infra #1369 merges).
+- **NOT VERIFIED**: real provider site login (needs a throwaway account), Linux CI `verify.sh --suite all`,
+  Safari 27 MCP, computer-use (AX) adapter, 1Password integration (a non-goal as a replacement target),
   Apple Passwords
-  직접 읽기(BLOCKED: Data Protection keychain/서명/헬퍼 제약), 패스키 자동화
-  (BLOCKED). provider 사이트 스모크는 일회용 계정과 사용자 승인 후에만 한다.
-- 조사·계약·가이드: [research](docs/reviews/2026-12-05-agent-login-research.md),
+  direct read (BLOCKED: Data Protection keychain/signing/helper constraints), passkey automation
+  (BLOCKED). Provider site smoke is done only with a throwaway account and after user approval.
+- Research · contracts · guides: [research](docs/reviews/2026-12-05-agent-login-research.md),
   [agent-login-v1](docs/contracts/agent-login-v1.md),
   [guide](docs/guides/agent-login.md).
 
-## 2026-11-26 — 시크릿 종류(`kind`)와 일회용 코드(S2)
+## 2026-11-26 — Secret kinds (`kind`) and one-time codes (S2)
 
-시크릿에 **종류**를 붙였다: `kc set --kind login|token|key|otp|note`, 그리고
-`--kind login`에서만 `--url`·`--username`. `kind`·`url`·`username`은 file store에만
-저장되고 `kc ls --json`에 **값이 있을 때만** 실린다(스키마 v1의 하위 호환 추가). 미분류
-항목은 지금까지와 똑같이 필드를 생략한다.
+Added a **kind** to secrets: `kc set --kind login|token|key|otp|note`, and
+`--url` · `--username` only with `--kind login`. `kind` · `url` · `username` are
+stored only in the file store and appear in `kc ls --json` **only when a value exists**
+(backward-compatible addition to schema v1). Unclassified
+items omit the fields exactly as before.
 
-- Apple CSV 왕복이 좋아졌다: 가져오기는 `kind=login`·`url`·`username`을 전용 필드로
-  저장하고(이전에는 note 문자열), 내보내기는 그 필드로 URL·Username 셀을 채운다.
-  `--keep-otp`는 `kind=otp`인 `NAME.otp`로 저장하고, 내보낼 때 `NAME` 행의 `OTPAuth`
-  셀로 합친다. 짝이 없는 seed는 이름 없이 개수만 보고한다.
-- **일회용 코드(S2)**: `internal/totp`(RFC 6238, SHA1/256/512, 6–8자리, HOTP 거부)를
-  추가하고 `kc otp NAME [--stdout] [--at RFC3339]`·`kc cp NAME --otp`·
-  `kc exec --otp NAME -- CMD`를 붙였다. `kc otp`는 **stdout이 TTY일 때만** 출력하고
-  파이프에는 `--stdout`을 요구한다(`op item get --otp`와 다른 선택). `kc exec`의 기본
-  전체 주입은 `kind=otp` 항목을 건너뛴다 — seed가 자식 env로 새지 않게.
-- 오류 메시지는 seed를 반복하지 않고, `totp.Config`는 `String`/`GoString`이 redacted다.
-- 메타데이터 병합은 CLI(`internal/secretmeta`)에서 하고, 기준 레코드는 **쓰기 백엔드**가
-  가진 것이다(env처럼 앞에서 이름을 가리는 읽기 전용 백엔드가 아님). file store는 받은
-  값을 그대로 쓴다. 플래그 없이 같은 이름을 다시 저장(교체)해도 `kind`·`url`·`username`은 유지되고,
-  `--url ""`처럼 명시한 빈 값은 지운다. `--kind none`은 미분류로 되돌린다. `login`이 아닌
-  kind로 바꾸면 `url`·`username`은 지워진다. age 복원·마법사도 기존 분류를 보존한다.
-- `kind=otp`는 새 저장이든 교체든 provider 검증을 건너뛴다(seed를 외부 API로 보내지 않음).
-- `kc export NAME.otp --format csv`처럼 seed만 지정하면 0행 CSV를 성공으로 쓰지 않고,
-  짝이 되는 로그인 이름을 안내하며 실패한다.
-- S3(`--watch`, QR 재표시, 자동 채움)는 만들지 않고 이유·재검토 조건을
-  [계획](docs/planning/keycli-otp-s3-watch-20261126.md)에 남겼다.
-- 계약·가이드: [cli.md](docs/contracts/cli.md), [transfer.md](docs/contracts/transfer.md),
+- Apple CSV round trips improved: import stores `kind=login` · `url` · `username` as dedicated
+  fields (previously a note string), and export fills the URL · Username cells from those fields.
+  `--keep-otp` stores as `kind=otp` `NAME.otp`, and merges into the `OTPAuth`
+  cell of the `NAME` row on export. Unpaired seeds are reported as a count without a name.
+- **One-time codes (S2)**: added `internal/totp` (RFC 6238, SHA1/256/512, 6–8 digits, rejects HOTP) and
+  added `kc otp NAME [--stdout] [--at RFC3339]` · `kc cp NAME --otp` ·
+  `kc exec --otp NAME -- CMD`. `kc otp` prints **only when stdout is a TTY** and
+  requires `--stdout` for pipes (a different choice from `op item get --otp`). The default
+  full injection of `kc exec` skips `kind=otp` items — so the seed does not leak into the child env.
+- Error messages do not repeat the seed, and `totp.Config` has redacted `String`/`GoString`.
+- Metadata merging happens in the CLI (`internal/secretmeta`), and the baseline record is
+  the one the **write backend** has (not a read-only backend like env that masks the name earlier).
+  The file store uses the received values as-is. Re-saving the same name without flags (replace)
+  preserves `kind` · `url` · `username`, and an explicitly empty value such as
+  `--url ""` deletes it. `--kind none` reverts to unclassified. Changing to a
+  non-`login` kind deletes `url` · `username`. age restore · the wizard also preserve the existing classification.
+- `kind=otp` skips provider verification on both new save and replace (the seed is not sent to an external API).
+- Specifying only the seed, as in `kc export NAME.otp --format csv`, does not write a 0-row CSV as
+  success; it fails and points to the paired login name.
+- S3 (`--watch`, QR re-display, autofill) was not built; the reason and re-review conditions are
+  left in the [plan](docs/planning/keycli-otp-s3-watch-20261126.md).
+- Contracts · guides: [cli.md](docs/contracts/cli.md), [transfer.md](docs/contracts/transfer.md),
   [apple-passwords-csv.md](docs/guides/apple-passwords-csv.md),
   [one-time-codes.md](docs/guides/one-time-codes.md).
-- **병합·설치본(2026-11-28)**: PR #103 → main `27e992b`, PR #104 → main `d98c459`로
-  병합됐고 두 원격 브랜치는 삭제했다. `~/.local/bin/kc`는 병합된 main에서 재빌드한
-  `v0.8.0-105-gd98c459`(go1.22.12, `CGO_ENABLED=0`)다. 교체 전 바이너리 두 개
-  (`v0.10.0(352e12d)`, `v0.8.0-101-g7b65707`)는 `~/.local/share/keycli-backups/`에 있다.
-  교체 전후 `~/.kc/store.age` 해시·mtime이 동일함을 확인했다.
-- 검증: `internal/totp` RFC 벡터·파서 **PASS**, `internal/cli` **PASS**,
-  `internal/integration`의 kind/CSV 왕복/`otp`/`exec --otp`/`cp --otp` **PASS**(합성 값).
-  `verify.sh --suite docs`·`policy` **PASS**. `--suite unit`은 이 macOS에서 Go 1.22로 빌드한
-  cgo 동적 바이너리가 `dyld: missing LC_UUID`로 죽어 실행 불가다 — `import "net"`만 있는
-  최소 프로그램으로 재현했고 Go 1.27은 정상이라 환경 문제로 확정했다. 실행은 로컬 Go,
-  gofmt·vet은 1.22로 확인했다.
-- 병합된 exact source `d98c459`에서 `go test -tags=kc_testhooks ./...`와
-  `verify.sh --suite docs`·`policy`, `gofmt`·`go vet` **PASS**. `scripts/mac-smoke.sh`도
-  실제 로그인 키체인에서 **PASS**(테스트 항목 생성·읽기 2회·재빌드 읽기·`ls --json`·`cp`·
-  ai-core 읽기 전용·`kc.age` 왕복·`kc link`·`setup-git`·sandbox exit 3, 정리 후 잔여 0).
-- 추가 실측: TOTP를 독립 Python 구현과 218개 대조(불일치 0), 실제 pty/파이프 TTY 경계,
-  독립 TOTP 검증기에 코드 제출(200)·오답 거부(401)·seed 비주입, 실제 로그인 키체인에서
-  set/get/교체/ls/rm. macOS Passwords 앱은 가져오기 안내·파일 패널까지 확인했으나 실제
-  가져오기는 세션 간섭으로 **BLOCKED**(사용자 볼트 무변경). 실제 provider 로그인·자동 채움:
+- **Merge · installed build (2026-11-28)**: merged as PR #103 → main `27e992b` and PR #104 → main `d98c459`,
+  and both remote branches were deleted. `~/.local/bin/kc` is
+  `v0.8.0-105-gd98c459` rebuilt from the merged main (go1.22.12, `CGO_ENABLED=0`). The two
+  pre-swap binaries (`v0.10.0(352e12d)`, `v0.8.0-101-g7b65707`) are in `~/.local/share/keycli-backups/`.
+  Confirmed that the `~/.kc/store.age` hash · mtime are identical before and after the swap.
+- Verification: `internal/totp` RFC vectors · parser **PASS**, `internal/cli` **PASS**,
+  `internal/integration` kind/CSV round trip/`otp`/`exec --otp`/`cp --otp` **PASS** (synthetic values).
+  `verify.sh --suite docs` · `policy` **PASS**. `--suite unit` cannot run on this macOS because a
+  cgo dynamic binary built with Go 1.22 dies with `dyld: missing LC_UUID` — reproduced with a
+  minimal program containing only `import "net"`, and Go 1.27 is fine, so it was confirmed as an
+  environment issue. Runs used local Go; gofmt · vet were checked with 1.22.
+- On merged exact source `d98c459`, `go test -tags=kc_testhooks ./...`, `verify.sh --suite docs` · `policy`,
+  and `gofmt` · `go vet` **PASS**. `scripts/mac-smoke.sh` also
+  **PASS** against the real login keychain (test item create · read twice · rebuild read · `ls --json` · `cp` ·
+  ai-core read-only · `kc.age` round trip · `kc link` · `setup-git` · sandbox exit 3, 0 leftovers after cleanup).
+- Additional measurements: compared TOTP against an independent Python implementation across 218 cases (0 mismatches),
+  the real pty/pipe TTY boundary, submitted codes to an independent TOTP verifier (200) · rejected wrong codes (401) · seed not
+  injected, and set/get/replace/ls/rm on the real login keychain. For the macOS Passwords app, confirmed up to the
+  import guidance · file panel, but the actual import was **BLOCKED** by session interference
+  (user vault unchanged). Real provider login · autofill:
   **NOT VERIFIED**.
 
-## 2026-11-26 — Apple Passwords CSV 양방향
+## 2026-11-26 — Apple Passwords CSV bidirectional
 
-`kc export --format csv --output-file F --allow-plaintext`와
-`kc import --format csv [--input-file F] --allow-plaintext [--dry-run] [--keep-otp]`를
-추가했다. 근거: Passwords 앱은 CSV 가져오기만 제공하고 CLI·스크립팅 인터페이스가 없어
-(`sdef` -192) 파일 경로만 가능하다. 형식은 `Title,URL,Username,Password,Notes,OTPAuth`
-이고 Apple은 검증 코드를 label 없는 `otpauth://totp?secret=…`로 쓴다. 표준
-`encoding/csv`는 인용 필드 안의 CRLF를 LF로 바꾸고 CRLF 출력 모드에서 홑 `\r`을 버려
-바이트가 달라지므로 `internal/applecsv`에 보존 코덱을 두었다.
+Added `kc export --format csv --output-file F --allow-plaintext` and
+`kc import --format csv [--input-file F] --allow-plaintext [--dry-run] [--keep-otp]`.
+Rationale: the Passwords app only offers CSV import and has no CLI · scripting interface
+(`sdef` -192), so only file paths are possible. The format is `Title,URL,Username,Password,Notes,OTPAuth`
+and Apple writes verification codes as `otpauth://totp?secret=…` without a label. The standard
+`encoding/csv` changes CRLF inside quoted fields to LF and drops a lone `\r` in CRLF output mode,
+changing the bytes, so a preserving codec was placed in `internal/applecsv`.
 
-- 평문 출력은 `0600`·`O_EXCL`·stdout 금지, `--allow-plaintext` 없으면 거부.
-- 가져오기는 기존 이름을 `--force` 없이 덮어쓰지 않고, 비밀번호 없는 행은 건너뛴다.
-- `OTPAuth`는 기본 미보관(note 필드는 `ls --json`으로 읽히므로 seed를 넣지 않는다),
-  `--keep-otp`면 `NAME.otp` 시크릿.
-- 계약·가이드: [cli.md](docs/contracts/cli.md), [transfer.md](docs/contracts/transfer.md),
+- Plaintext output is `0600` · `O_EXCL` · no stdout, and refused without `--allow-plaintext`.
+- Import does not overwrite an existing name without `--force`, and skips rows without a password.
+- `OTPAuth` is not kept by default (the note field is readable via `ls --json`, so the seed is not put in),
+  with `--keep-otp` it becomes a `NAME.otp` secret.
+- Contracts · guides: [cli.md](docs/contracts/cli.md), [transfer.md](docs/contracts/transfer.md),
   [apple-passwords-csv.md](docs/guides/apple-passwords-csv.md).
-- Linux CI: 코덱·CLI 가드·왕복 **PASS**(합성 값). 실제 Passwords 앱 가져오기·자동완성·
-  Touch ID 프롬프트는 **NOT VERIFIED**.
+- Linux CI: codec · CLI guard · round trip **PASS** (synthetic values). Real Passwords app import · autofill ·
+  Touch ID prompt are **NOT VERIFIED**.
 
-## 2026-11-21 — GitCoord owner 서명 키 보관
+## 2026-11-21 — GitCoord owner signing key custody
 
-GitCoord owner attestation용 Ed25519 키를 생성해 `kc set
-gitcoord_owner_ed25519`로 보관했다(파일 `~/.config/gitcoord-owner/ed25519.pem`,
-`0600`). key id `owner-camem2442-gitcoord-2026-11`, 공개키 지문
-`sha256:2cf5ae70…`. 용도는 `workspace-infra/tooling/gitcoord_owner_attestation.py`
-서명 하나뿐이며 API 토큰·SSH 키가 아니다. 어디 있는지·어떻게 쓰는지는
-[보관 기록](docs/reviews/2026-11-21-gitcoord-owner-signing-key.md)이 정본이다.
-Apple Passwords(iCloud) 사본도 2026-11-21에 CSV 가져오기로 만들었다 —
-항목 `GitCoord owner attestation key`, 사용자 이름
-`owner-camem2442-gitcoord-2026-11`, 메모에 PEM. 가져오기용 CSV는 즉시
-삭제했고, 앱에는 CLI/스크립팅 인터페이스가 없어 이후 읽기는 사람만 할 수 있다.
+Generated an Ed25519 key for GitCoord owner attestation and stored it with `kc set
+gitcoord_owner_ed25519` (file `~/.config/gitcoord-owner/ed25519.pem`,
+`0600`). Key id `owner-camem2442-gitcoord-2026-11`, public key fingerprint
+`sha256:2cf5ae70…`. Its only use is signing for `workspace-infra/tooling/gitcoord_owner_attestation.py`,
+and it is not an API token · SSH key. [The custody record](docs/reviews/2026-11-21-gitcoord-owner-signing-key.md)
+is canonical for where it is and how it is used.
+An Apple Passwords (iCloud) copy was also created on 2026-11-21 via CSV import —
+item `GitCoord owner attestation key`, username
+`owner-camem2442-gitcoord-2026-11`, PEM in the notes. The import CSV was deleted immediately
+afterward, and since the app has no CLI/scripting interface, later reads can only be done by a person.
 
-## 2026-11-16 — 현재 계획 정본·PR 감사
+## 2026-11-16 — Current plan canonical record · PR audit
 
-현재 main `2897465f`는 #69로 v0.10 **소스만** 통합, [post-merge CI](https://github.com/camem2442/keycli/actions/runs/43695782808) 두 Job 성공. 정식 릴리스·Mac 설치 pin은 v0.8.0 유지. 열린 PR 13개와 main 531경로의 blob을 비교해 중복·역사적 검증·독립 변경을 분리했다. 현재 구현 격차와 G1~G6 의존성은 [2026-11-16 정본](docs/planning/keycli-current-roadmap-2026-11-16.md) 참조. 아래 2026-11-15 이하 원본 기록은 변경 없이 보존한다. 운영 효과/설치/CI dispatch 없음.
+Current main `2897465f` integrates v0.10 **source only** via #69, and both jobs of the
+[post-merge CI](https://github.com/camem2442/keycli/actions/runs/43695782808) succeeded. The official release and Mac install pin remain v0.8.0.
+Compared the blobs of 13 open PRs with the 531 paths in main to separate duplicates, historical verification and
+independent changes. For current implementation gaps and G1–G6 dependencies see [the 2026-11-16 canonical record](docs/planning/keycli-current-roadmap-2026-11-16.md). The original records from 2026-11-15 and earlier below are preserved unchanged. No operational effect/installation/CI dispatch.
 
-## 2026-11-15 — PR #69 소스 통합·R0 시작 회귀 수정
+## 2026-11-15 — PR #69 source integration · R0 start regression fix
 
-사용자는 #69 소스 병합과 두 저장소 main 조합의 합성 연동 확인을 승인했다.
-Ready 후 Bugbot이 찾은 `cmd/kc-gateway-r0/main.go`의 `Lstat` 오류 변수 가림을
-수정했다. 정상 신규 출력도 항상 거부되던 문제이며, 다섯 경로의 subprocess
-시작 검사를 추가했다. 원본 `c2ffd8a3` + 새 테스트의 Linux ARM64 실행에서
-정상 경로 실패를 재현했다. 수정본·정확 HEAD CI·병합 후 결과는
-[PR #69](https://github.com/camem2442/keycli/pull/69)와 호스트 증거
-`_management/evidence/keycli-pr69-main-integration-20261115/`가 소유한다.
-테스트 대기·미실행은 성공이 아니다. 이 수정은 운영 인수나 릴리스가 아니며
-실 Keychain/provider·설치 pin·M4.6 활성화·기존 PR/branch 삭제는 범위 밖이다.
+The user approved merging the #69 source and confirming the synthetic integration of the two-repository main combination.
+After Ready, fixed the `Lstat` error variable shadowing in `cmd/kc-gateway-r0/main.go` found by Bugbot.
+It was a problem where even valid new output was always rejected, and subprocess start checks were added on five paths.
+Reproduced the valid-path failure on Linux ARM64 with the original `c2ffd8a3` + the new tests. The fix · exact HEAD CI · post-merge result are
+owned by [PR #69](https://github.com/camem2442/keycli/pull/69) and the host evidence
+`_management/evidence/keycli-pr69-main-integration-20261115/`.
+Waiting for tests or not running them is not success. This fix is not operational acceptance or a release, and the
+real Keychain/provider · install pin · M4.6 activation · deletion of existing PRs/branches are out of scope.
 
-## 2026-11-10 — v0.9/v0.10 소스 랜딩 후보 (MERGE_HOLD)
+## 2026-11-10 — v0.9/v0.10 source landing candidate (MERGE_HOLD)
 
-Draft PR #47~#63(검증 전용 #54/#57/#61 제외)의 고유 변경분만으로 후보 Tree
-`ee735340`(`landing/keycli-v010-source-history-20261110` @ `80bdd82b`, 22커밋)를
-재구성했다. `main 4c972d98` 기준이며 #61 CI Run `42787409731`(Go 1.22.12 linux/amd64,
-`verify.sh --suite all`, 37 pkg ok)과 **코드 동등**이다. 유일한 차이는
-`docs/guides/credential-rotation-lifecycle.md` 1건으로, 후보가 #56의 K10-04R 절을 보존한다.
-`internal/rotation`(K10)은 아직 CLI에 배선되지 않아 사용자 표면 변화는
-`kc delivery plan|status`, `kc auth probe`(offline)뿐이다.
+Reconstructed candidate Tree `ee735340` (`landing/keycli-v010-source-history-20261110` @ `80bdd82b`, 22 commits)
+from only the unique changes of Draft PRs #47–#63 (excluding verification-only #54/#57/#61).
+Based on `main 4c972d98` and is **code-equivalent** to #61 CI Run `42787409731` (Go 1.22.12 linux/amd64,
+`verify.sh --suite all`, 37 pkg ok). The only difference is
+1 file, `docs/guides/credential-rotation-lifecycle.md`, where the candidate preserves #56's K10-04R section.
+`internal/rotation` (K10) is not yet wired into the CLI, so the only user-facing changes are
+`kc delivery plan|status`, `kc auth probe` (offline).
 
-- 상세·재현: [소스 랜딩 증거](docs/reviews/2026-11-10-v010-source-landing/README.md)
-- 판정: `SOURCE_PARITY=PASS(문서 1건 drift)` · `INTEGRATION_CI=REUSED_VERIFIED(코드 동등)` ·
+- Details · reproduction: [source landing evidence](docs/reviews/2026-11-10-v010-source-landing/README.md)
+- Verdict: `SOURCE_PARITY=PASS(1 doc drift)` · `INTEGRATION_CI=REUSED_VERIFIED(code equivalent)` ·
   `MAIN_LANDING=CANDIDATE_READY` · `TRUSTED_HOST=SOURCE_PARTIAL` ·
   `PROVIDER_LIVE=NOT_VERIFIED` · `RELEASE=BLOCKED`
-- 블로커: PR 생성·병합·태그 권한(사용자 결정), mac-smoke 미실행, WI-KC-02 미구현
-- 이번 작업의 실제 외부 효과: push/PR/merge/tag 0, provider mutation 0, Keychain·`~/.kc` 변경 0
-## 2026-11-08 — 정책·전송 계층 마감
+- Blockers: PR create · merge · tag permissions (user decision), mac-smoke not run, WI-KC-02 not implemented
+- Actual external effects of this work: push/PR/merge/tag 0, provider mutation 0, Keychain · `~/.kc` changes 0
+## 2026-11-08 — Policy · transport layer closeout
 
-PR #30–#39로 `deny`, 거부 사유, `policy show|validate`, Cursor Cloud allowlist 파일럿, alias 실 PUT, `kc push cloudflare`, import 덮어쓰기 거부를 닫았다. 요약과 NOT VERIFIED 목록은 [마감 문서](docs/reviews/2026-11-08-policy-lifecycle-closeout.md)가 소유한다. 다음은 P5(검증 통합)와 P6(v0.8.0 제안)이다.
+Closed `deny`, denial reasons, `policy show|validate`, the Cursor Cloud allowlist pilot, alias real PUT, `kc push cloudflare`, and import overwrite refusal via PR #30–#39. The summary and NOT VERIFIED list are owned by the [closeout document](docs/reviews/2026-11-08-policy-lifecycle-closeout.md). Next are P5 (verification integration) and P6 (v0.8.0 proposal).
 
-## 2026-11-08 — policy deny + 라이브 적용 검증
+## 2026-11-08 — policy deny + live enforcement verification
 
-`[policy.agent.*] deny = [...]`를 추가했다(PR #30, `b69c3b6`). Cursor Cloud 단일 VM 파일럿은 릴리스 `v0.7.2`로 **allowlist 계약 PASS**(A/B/C = 0/5/2, 허용일 때만 자식 실행, 합성 시크릿만) — [영수증](docs/reviews/2026-11-08-kc-cursor-cloud-p3-01.md). `policy_digest` 재현·`pin_match`·`deny` 기능·실제 provider 자격증명은 **NOT VERIFIED**. `deny`는 `allow`보다 먼저 평가되고, 잘못된 글로브는 진단 명령(`doctor`/`policy`/`rules`)을 제외한 모든 명령에서 명시적으로 거부되며(PR #32) 평가 단계에서도 fail-closed다. Mac 로컬 `cursor` 기준으로 `get`/`exec`/`ls`/`policy check` 네 경로의 허용·거부·오류를 합성 probe로 확인했다([검증](docs/reviews/2026-11-08-policy-deny-live-enforcement.md)). 다중 에이전트 동시 적용·Cloud Agent·`kc push` 경로는 **NOT VERIFIED**이며, 이 정책은 보안 경계가 아닌 **실수 방지 가드레일**이다. `kc policy show`(적용 규칙·출처·강제 여부)와 `kc policy validate`(전체 패턴 사전 검증)를 추가했다. Cursor Cloud 별칭 경유 실 PUT → 목록 → DELETE 왕복은 합성 값으로 **COMPLETE**([영수증](docs/reviews/2026-11-08-kc-p4-cursor-alias-put.md)); `--repos` 범위·충돌·상한·GUI 주입은 **NOT VERIFIED**. `kc push cloudflare`는 일회성 Worker에 실 PUT 후 삭제까지 **COMPLETE**([영수증](docs/reviews/2026-11-08-kc-p4-cloudflare-push.md)); 범위·한도·롤백은 **NOT VERIFIED**. Editor 토큰은 자기 자신을 삭제할 수 없어 발급 주체로 회수해야 한다. 만료·회전·정리 소유권은 [문서](docs/reviews/2026-11-08-credential-lifecycle-ownership.md)로 고정했고, unguarded `kc import`는 기존 이름 덮어쓰기를 **거부**하며(`--force` 필요) 만료 없음 경고를 남긴다. 자동 갱신·전역 스윕은 비목표다.
+Added `[policy.agent.*] deny = [...]` (PR #30, `b69c3b6`). The Cursor Cloud single-VM pilot with release `v0.7.2` is an **allowlist contract PASS** (A/B/C = 0/5/2, child execution only when allowed, synthetic secrets only) — [receipt](docs/reviews/2026-11-08-kc-cursor-cloud-p3-01.md). `policy_digest` reproduction · `pin_match` · the `deny` feature · real provider credentials are **NOT VERIFIED**. `deny` is evaluated before `allow`, an invalid glob is explicitly rejected in every command except the diagnostic commands (`doctor`/`policy`/`rules`) (PR #32) and also fails closed at the evaluation stage. Confirmed allow · deny · error on the four paths `get`/`exec`/`ls`/`policy check` with synthetic probes against the Mac local `cursor` ([verification](docs/reviews/2026-11-08-policy-deny-live-enforcement.md)). Multi-agent simultaneous enforcement · Cloud Agent · the `kc push` path are **NOT VERIFIED**, and this policy is a **mistake-prevention guardrail**, not a security boundary. Added `kc policy show` (applied rules · source · enforcement) and `kc policy validate` (pre-validation of all patterns). Real PUT via the Cursor Cloud alias → list → DELETE round trip is **COMPLETE** with synthetic values ([receipt](docs/reviews/2026-11-08-kc-p4-cursor-alias-put.md)); `--repos` scope · conflicts · limits · GUI injection are **NOT VERIFIED**. `kc push cloudflare` is **COMPLETE** including real PUT to a one-off Worker and deletion ([receipt](docs/reviews/2026-11-08-kc-p4-cloudflare-push.md)); scope · limits · rollback are **NOT VERIFIED**. An Editor token cannot delete itself, so it must be revoked by the issuing party. Expiry · rotation · cleanup ownership are fixed in the [document](docs/reviews/2026-11-08-credential-lifecycle-ownership.md), and an unguarded `kc import` **rejects** overwriting an existing name (requires `--force`) and leaves a no-expiry warning. Automatic renewal · global sweeps are non-goals.
 
-## 2026-10-26 — 공통 정책 채택
+## 2026-10-26 — Common policy adoption
 
-정책 lock을 `652dec3c`로 명시적으로 갱신했다. [의미 차이·검증 범위](docs/reviews/2026-10-26-workspace-policy-adoption.md) 참조. 제품/운영 인수와 별개인 로컬 문서 변경이다. NEXT CONTEXT: 기존 제품 작업 경계를 유지하며 다음 범위를 결정한다.
+Explicitly updated the policy lock to `652dec3c`. See [semantic differences · verification scope](docs/reviews/2026-10-26-workspace-policy-adoption.md). This is a local documentation change separate from product/operational acceptance. NEXT CONTEXT: keep the existing product work boundary and decide the next scope.
 
 ## Product Goal
 
-[README.md](README.md) 참조.
+See [README.md](README.md).
 
 ## Current Work Goal
 
-**v0.8.0 출시 범위 재정의 (2026-11-08):** v0.8.0은 모든 에이전트 운영 인수 버전이 아니라 **공통 인증 CLI 안정화 릴리스**다. 출시 차단 조건(정확한 소스 Linux CI·게시 자산 checksum·실 바이너리 합성 스모크·롤백)과 후속 **소비자 도입 조건**(에이전트별 1턴·Mac GUI/Keychain·공급자 전송)을 [v0.8.0 release gate](docs/planning/v080-release-gate.md)로 분리했다. 이전 로드맵 §4.E의 조건은 삭제하지 않고 대체 표시했으며, 소비자 조건의 현재 상태(NOT VERIFIED/PARTIAL)는 그대로다.
+**v0.8.0 release scope redefinition (2026-11-08):** v0.8.0 is not an operational acceptance release for every agent but a **common auth CLI stabilization release**. The release blocking conditions (exact-source Linux CI · published asset checksums · real-binary synthetic smoke · rollback) and the follow-up **consumer adoption conditions** (per-agent 1 turn · Mac GUI/Keychain · provider transmission) were separated into the [v0.8.0 release gate](docs/planning/v080-release-gate.md). The conditions in the previous roadmap §4.E were marked as replaced rather than deleted, and the current state of the consumer conditions (NOT VERIFIED/PARTIAL) is unchanged.
 
-**v0.8.0 출시: COMPLETE** (릴리스 gate 범위만, [증거](docs/planning/v080-release-evidence.md)) — tag `v0.8.0` → `ad30607`, Linux CI·게시 checksum·Mac `kc-darwin-arm64` 합성 스모크 PASS. Mac `~/.local/bin/kc` 한 경로만 v0.8.0으로 교체, 이전 빌드는 `~/.local/libexec/kc-rollback/`에 보존. 로컬 설치 pin `v0.8.0`, Cloud pin `v0.7.2` 유지. 첫 소비자 파일럿은 Cursor local(감사 로그상 최다 사용): 지갑 자격증명을 에이전트 deny에 추가, 거부/누락/허용 합성 확인 PASS. 다음: Cursor 실제 작업 1턴 영수증, 운영 효과 토큰 범위 축소(CF cutover 종료 후), 나머지 에이전트는 필요 시 연결.
+**v0.8.0 release: COMPLETE** (release gate scope only, [evidence](docs/planning/v080-release-evidence.md)) — tag `v0.8.0` → `ad30607`, Linux CI · published checksums · Mac `kc-darwin-arm64` synthetic smoke PASS. Only the Mac `~/.local/bin/kc` path was switched to v0.8.0, and the previous build is preserved in `~/.local/libexec/kc-rollback/`. Local install pin `v0.8.0`, Cloud pin `v0.7.2` kept. The first consumer pilot is Cursor local (highest usage in the audit log): wallet credentials added to the agent deny, deny/missing/allow synthetic confirmation PASS. Next: a receipt for one real Cursor work turn, scope reduction of the operational effect token (after the CF cutover ends), and connecting the remaining agents as needed.
 
-**v0.8.0 다중 에이전트 공통 인증 인수(소비자 도입): PARTIAL** (2026-11-07). 구현 정본과 운영 인수를 분리하고, [v08 로드맵](docs/planning/v08-multi-agent-auth-infrastructure.md)에 따라 MCP 안전 기본값·Mac TUI/DB 보호·Cursor/Claude/Codex 1턴·Cloudflare 실전 검증을 개별 Goal로 관리합니다. 기본 설치 pin은 **v0.7.2**이며, 릴리스의 Linux 바이너리 다운로드·SHA256·격리 재설치 MCP 인수는 **COMPLETE**([증거](docs/planning/v072-release-evidence.md))입니다. 실제 Mac GUI와 Codex/Claude 1턴 E2E, Cloudflare 운영 도입은 여전히 **NOT VERIFIED**입니다. v0.7.1 이하 바이너리의 MCP는 `get_secret`을 기본 노출하므로 공유 클라이언트에서 사용하지 않습니다.
+**v0.8.0 multi-agent common auth acceptance (consumer adoption): PARTIAL** (2026-11-07). Implementation canonical record and operational acceptance are separated, and per the [v08 roadmap](docs/planning/v08-multi-agent-auth-infrastructure.md) the MCP safe defaults · Mac TUI/DB protection · Cursor/Claude/Codex 1 turn · Cloudflare live verification are managed as individual Goals. The default install pin is **v0.7.2**, and the release Linux binary download · SHA256 · isolated-reinstall MCP acceptance is **COMPLETE** ([evidence](docs/planning/v072-release-evidence.md)). The real Mac GUI, Codex/Claude 1-turn E2E and Cloudflare operational adoption are still **NOT VERIFIED**. MCP in binaries v0.7.1 and below exposes `get_secret` by default, so do not use them in shared clients.
 
-### 이전 Goal — v0.7.0 운영 종결
+### Previous Goal — v0.7.0 operational close
 
-**v0.7.0 출시 + operational close: COMPLETE** (2026-10-29 기준, [release gate](docs/planning/v07-release-gate.md)에 정의된 범위만). tag [`v0.7.0`](https://github.com/camem2442/keycli/releases/tag/v0.7.0). 운영 근거: [v07-operational-evidence.md](docs/planning/v07-operational-evidence.md).
+**v0.7.0 release + operational close: COMPLETE** (as of 2026-10-29, only the scope defined in the [release gate](docs/planning/v07-release-gate.md)). Tag [`v0.7.0`](https://github.com/camem2442/keycli/releases/tag/v0.7.0). Operational evidence: [v07-operational-evidence.md](docs/planning/v07-operational-evidence.md).
 
-- Mac mac-smoke·`kc push cursor` 실 PUT·목록·DELETE — **COMPLETE** (KC-55)
-- Mac `kc push gh` (`camem2442/keycli`, `--app actions`) dry-run/set/delete — **COMPLETE** (KC-55); 다른 `--app`·`--user` 범위는 **NOT VERIFIED**
-- Cloud Agent build·Activate·fresh VM smoke — **COMPLETE** (KC-40)
-- `cursor_api_key` alias — 구현 **COMPLETE** (KC-57 `c14354d`); Mac alias 해석 + `--dry-run` **COMPLETE** (KC-59); alias 경유 실 PUT **NOT VERIFIED**
-- OpenCode 서비스 경로(KC-22) — PR #11 CLOSED, [ADR 0006](docs/decisions/0006-opencode-execution-modes.md)로 `--standalone` 기본
+- Mac mac-smoke · `kc push cursor` real PUT · list · DELETE — **COMPLETE** (KC-55)
+- Mac `kc push gh` (`camem2442/keycli`, `--app actions`) dry-run/set/delete — **COMPLETE** (KC-55); other `--app` · `--user` scopes are **NOT VERIFIED**
+- Cloud Agent build · Activate · fresh VM smoke — **COMPLETE** (KC-40)
+- `cursor_api_key` alias — implementation **COMPLETE** (KC-57 `c14354d`); Mac alias resolution + `--dry-run` **COMPLETE** (KC-59); real PUT via the alias **NOT VERIFIED**
+- OpenCode service path (KC-22) — PR #11 CLOSED, `--standalone` becomes the default via [ADR 0006](docs/decisions/0006-opencode-execution-modes.md)
 
-실사용 증거: Mac Cursor·git push·OpenCode standalone, Cloud Agent VM. Codex/Claude 1턴은 **NOT VERIFIED**.
+Real-use evidence: Mac Cursor · git push · OpenCode standalone, Cloud Agent VM. Codex/Claude 1 turn is **NOT VERIFIED**.
 
-열린 일: KC-25(gh 401, 재현 시에만). 선택: Mac `/Users/k/bin/kc` 재설치, Codex/Claude E2E, infra Goal.
+Open items: KC-25 (gh 401, only if reproduced). Optional: Mac `/Users/k/bin/kc` reinstall, Codex/Claude E2E, infra Goal.
 
-## 마일스톤 (M1–M6, 2026-10-29)
+## Milestones (M1–M6, 2026-10-29)
 
-구현 vs 운영. `git-credential` 실 push ≠ `kc push cursor/gh` Secret API 전송.
+Implementation vs operation. A real `git-credential` push ≠ `kc push cursor/gh` Secret API transmission.
 
-| 마일스톤 | 구현 | 운영 성숙도 |
+| Milestone | Implementation | Operational maturity |
 |----------|------|-------------|
-| M1 CLI 코어 | **COMPLETE** | 실사용 가능 |
-| M2 Keychain·Link | **COMPLETE** | Mac GUI 실사용 |
-| M3 Clip·CP | **COMPLETE** | `kc cp` 실측(KC-20); export dotenv clip 경로는 integration만 |
-| M4 Git·Rules·Doctor | **COMPLETE** | Git 실사용(B-1); 소비자별 인수 차이 |
-| M4.5 Push·Export·Import | **PARTIAL** | Mac 실 전송 **COMPLETE**(KC-55: `push cursor`, `push gh --app actions`); gh 다른 범위·Cursor 팀 엔드포인트·alias 경유 실 PUT **NOT VERIFIED** |
-| M5 External | **COMPLETE** | 프로토콜·Linux CI; 서드파티 플러그인 실연동 별개 |
-| M6 Audit·Policy | **COMPLETE** | 드릴·CI; 강한 OS 격리 아님 |
+| M1 CLI core | **COMPLETE** | Usable in real use |
+| M2 Keychain · Link | **COMPLETE** | Mac GUI real use |
+| M3 Clip · CP | **COMPLETE** | `kc cp` measured (KC-20); the export dotenv clip path is integration only |
+| M4 Git · Rules · Doctor | **COMPLETE** | Git real use (B-1); acceptance differs per consumer |
+| M4.5 Push · Export · Import | **PARTIAL** | Mac real transmission **COMPLETE** (KC-55: `push cursor`, `push gh --app actions`); other gh scopes · Cursor team endpoint · real PUT via alias **NOT VERIFIED** |
+| M5 External | **COMPLETE** | Protocol · Linux CI; third-party plugin real integration is separate |
+| M6 Audit · Policy | **COMPLETE** | Drill · CI; not strong OS isolation |
 
-## 상태 (2026-10-28)
+## Status (2026-10-28)
 
-| 영역 | 상태 | 근거 |
+| Area | Status | Evidence |
 |---|---|---|
-| P0 릴리스 차단 7건 | **COMPLETE** | 구현·Linux `./verify.sh --suite all`·실 Mac mac-smoke·`exec` 노출(B-2)·clip `cp` 자동삭제 실측(KC-20, SJ Mac 2026-10-25) ([roadmap P0](docs/planning/roadmap.md)) |
-| P1 계약·보안 정합성 9건 | **COMPLETE** | P1-1~P1-9 구현·Linux CI·mac-smoke ([roadmap P1](docs/planning/roadmap.md)) |
-| P2 운영·문서 6건 | **COMPLETE** | `main` merge·Actions green·tag `v0.6.0` ([roadmap P2](docs/planning/roadmap.md)) |
-| `kc wire opencode-vertex` | **COMPLETE** | PR #7 merge; `internal/opencode`, `internal/cli/wire.go`, CLI·agents 가이드; Mac `--dry-run`·Linux unit·CI |
-| M1–M6 (요약) | 위 표 | M4.5만 **PARTIAL** (push 범위 일부 미검증); 나머지 구현 **COMPLETE** |
-| M6 audit + policy middleware | **COMPLETE** | Linux `./verify.sh --suite all`; 호출부 보정은 P1-2·P1-7 |
-| git credential 호스트 매핑 (`[git."HOST"]`, `setup-git --host`) | **COMPLETE** | P1-1 반영, `c4b09ea` 커밋·mac-smoke·설치본 검증 통과 |
-| `kc audit` / `kc policy check` | **COMPLETE** | 단위·integration |
+| 7 P0 release blockers | **COMPLETE** | Implementation · Linux `./verify.sh --suite all` · real Mac mac-smoke · `exec` exposure (B-2) · clip `cp` auto-delete measured (KC-20, SJ Mac 2026-10-25) ([roadmap P0](docs/planning/roadmap.md)) |
+| 9 P1 contract · security conformance items | **COMPLETE** | P1-1 through P1-9 implementation · Linux CI · mac-smoke ([roadmap P1](docs/planning/roadmap.md)) |
+| 6 P2 operations · docs items | **COMPLETE** | `main` merge · Actions green · tag `v0.6.0` ([roadmap P2](docs/planning/roadmap.md)) |
+| `kc wire opencode-vertex` | **COMPLETE** | PR #7 merge; `internal/opencode`, `internal/cli/wire.go`, CLI · agents guide; Mac `--dry-run` · Linux unit · CI |
+| M1–M6 (summary) | table above | Only M4.5 is **PARTIAL** (part of the push scope unverified); the rest of the implementation is **COMPLETE** |
+| M6 audit + policy middleware | **COMPLETE** | Linux `./verify.sh --suite all`; call-site fixes are P1-2 · P1-7 |
+| git credential host mapping (`[git."HOST"]`, `setup-git --host`) | **COMPLETE** | P1-1 applied, `c4b09ea` commit · mac-smoke · installed-build verification passed |
+| `kc audit` / `kc policy check` | **COMPLETE** | unit · integration |
 | [0005-m6-audit-policy-middleware.md](docs/decisions/0005-m6-audit-policy-middleware.md) | **COMPLETE** | |
-| mac-smoke (Darwin) | **COMPLETE** | 2026-10-25 실 Mac(GUI 로그인·keychain unlocked)에서 `KC="$PWD/dist/kc" bash scripts/mac-smoke.sh` 통과 |
-| 샌드박스 종료 3 (실 Mac) | **COMPLETE** | `sandbox-exec` 안 `security` exit 44 + `... parameters ... not valid` → exit 3 매핑, 회귀 테스트 추가 |
-| Cursor Cloud 실 push | **COMPLETE** | B-1(SJ Mac 2026-10-25): `origin.cursor.com`·`kc git-credential`만으로 `context-platform` push |
-| gh 실 push | **COMPLETE** | B-1: `github.com`·`kc git-credential`만으로 `keycli` push (`setup-git`·`github` 시크릿) |
-| 에이전트 실사용 + 정책 운영 | **NOT VERIFIED** | |
-| OpenCode CLI turn (`kc wire` 후 실 `opencode`) | **PARTIAL** | KC-15/KC-18: `kc exec --only vertex-byok-proxy,PROXY_API_KEY -- opencode run --standalone` 1턴 OK; 백그라운드 `opencode run`(non-standalone)은 NOT VERIFIED |
-| `exec` 환경 키체인 항목 노출 | **COMPLETE** | B-2(SJ Mac 2026-10-25): throwaway `kc.secret.*`, `kc exec -- env`에서 시크릿·`KC_*` 누출 없음 |
-| clip 자동삭제 실측 | **COMPLETE** | KC-20: `KC_CP_CLEAR_SECONDS=4`·throwaway `kc cp` 후 delay 경과 시 클립보드에 시크릿 미유지 |
-| 설치본 `~/.local/bin/kc` | **COMPLETE** | Mac: `KC_INSTALL_REF=v0.7.0 bash scripts/install.sh` (sha256 verified, KC-55 2026-10-28). `/Users/k/bin/kc`는 KC-57 이전 빌드일 수 있음 — 재설치는 선택 작업 |
-| v0.7.0 operational close | **COMPLETE** | KC-55(Mac)·KC-40(Cloud)·KC-57/59(alias, dry-run) — [v07-operational-evidence.md](docs/planning/v07-operational-evidence.md) |
-| TTL 캐시 / rate limit / masking / 1Password | **DEFERRED** | roadmap |
+| mac-smoke (Darwin) | **COMPLETE** | `KC="$PWD/dist/kc" bash scripts/mac-smoke.sh` passed on a real Mac (GUI login · keychain unlocked) on 2026-10-25 |
+| Sandbox exit 3 (real Mac) | **COMPLETE** | `security` inside `sandbox-exec` exits 44 + `... parameters ... not valid` → mapped to exit 3, regression test added |
+| Cursor Cloud real push | **COMPLETE** | B-1 (SJ Mac 2026-10-25): pushed `context-platform` with only `origin.cursor.com` · `kc git-credential` |
+| gh real push | **COMPLETE** | B-1: pushed `keycli` with only `github.com` · `kc git-credential` (`setup-git` · `github` secret) |
+| Agent real use + policy operation | **NOT VERIFIED** | |
+| OpenCode CLI turn (real `opencode` after `kc wire`) | **PARTIAL** | KC-15/KC-18: `kc exec --only vertex-byok-proxy,PROXY_API_KEY -- opencode run --standalone` 1 turn OK; background `opencode run` (non-standalone) is NOT VERIFIED |
+| `exec` environment keychain item exposure | **COMPLETE** | B-2 (SJ Mac 2026-10-25): throwaway `kc.secret.*`, no secret · `KC_*` leakage in `kc exec -- env` |
+| clip auto-delete measured | **COMPLETE** | KC-20: after `KC_CP_CLEAR_SECONDS=4` · throwaway `kc cp`, the secret is not retained on the clipboard once the delay elapses |
+| Installed `~/.local/bin/kc` | **COMPLETE** | Mac: `KC_INSTALL_REF=v0.7.0 bash scripts/install.sh` (sha256 verified, KC-55 2026-10-28). `/Users/k/bin/kc` may be a pre-KC-57 build — reinstalling is an optional task |
+| v0.7.0 operational close | **COMPLETE** | KC-55 (Mac) · KC-40 (Cloud) · KC-57/59 (alias, dry-run) — [v07-operational-evidence.md](docs/planning/v07-operational-evidence.md) |
+| TTL cache / rate limit / masking / 1Password | **DEFERRED** | roadmap |
 
-## 검증
+## Verification
 
 ```bash
 # Linux
 ./verify.sh --suite all
 
-# macOS 단위/integration (태그 필수)
+# macOS unit/integration (tag required)
 go test -tags=kc_testhooks ./...
-./verify.sh --suite mac-smoke   # P0-2 이후, 실 Mac
+./verify.sh --suite mac-smoke   # after P0-2, real Mac
 ```
 
-태그 없는 `go test ./...`는 클립보드 테스트를 컴파일하지 않으므로 안전하다. 실제 클립보드 경로를 검증하려면 `-tags=kc_testhooks`로 실행한다(가짜 clipboard 사용).
+Untagged `go test ./...` does not compile the clipboard tests, so it is safe. To verify the real clipboard path, run with `-tags=kc_testhooks` (uses a fake clipboard).
 
 ## NEXT CONTEXT
 
-v0.7.0 [GitHub Release](https://github.com/camem2442/keycli/releases/tag/v0.7.0)과 operational close(KC-55·KC-40·KC-57/59)까지 완료.
+Completed through the v0.7.0 [GitHub Release](https://github.com/camem2442/keycli/releases/tag/v0.7.0) and the operational close (KC-55 · KC-40 · KC-57/59).
 
-1. v0.7 이후 남은 일: KC-25(gh 401, 재현 시), Codex/Claude 1턴 E2E(**NOT VERIFIED**), 에이전트+정책 1회, alias 경유 실 PUT·gh 다른 `--app` 범위(**NOT VERIFIED**). 선택: Mac `/Users/k/bin/kc` 재설치, infra Goal. OpenCode 백그라운드 서비스는 ADR 0006으로 기본 경로에서 제외.
-2. 실 Mac mac-smoke는 2026-10-25 통과했다(keychain 쓰기/읽기·rebuild 읽기·`ls --json`의 `kc.secret.*`·ai-core keychain 읽기·`kc.age` 왕복·link·setup-git·샌드박스 종료 3). 재실행 시에도 **SSH 세션에서는 불가**: `launchctl managername=Background` + 잠긴 login keychain 때문에 `security -i`가 `-25308 User interaction is not allowed`로 실패한다. Mac의 GUI 로그인 세션에서 keychain을 해제한 뒤 `KC="$PWD/dist/kc" bash scripts/mac-smoke.sh`로 실행한다.
-3. P2-6: **COMPLETE** — `c4b09ea`(코드)·`39a19c3`(문서), 설치본 `~/.local/bin/kc` 재빌드·mac-smoke 통과. `main` @ `v0.6.0` 설치본은 `bash scripts/lifecycle.sh build-dev --install` 또는 release 바이너리로 맞춘다.
-P1/P2에서 바뀐 동작(스크립트 주의):
+1. Remaining after v0.7: KC-25 (gh 401, if reproduced), Codex/Claude 1-turn E2E (**NOT VERIFIED**), agent+policy once, real PUT via alias · other gh `--app` scopes (**NOT VERIFIED**). Optional: Mac `/Users/k/bin/kc` reinstall, infra Goal. The OpenCode background service is excluded from the default path by ADR 0006.
+2. The real Mac mac-smoke passed on 2026-10-25 (keychain write/read · rebuild read · `kc.secret.*` in `ls --json` · ai-core keychain read · `kc.age` round trip · link · setup-git · sandbox exit 3). Re-running is also **impossible over an SSH session**: `launchctl managername=Background` plus a locked login keychain makes `security -i` fail with `-25308 User interaction is not allowed`. Run `KC="$PWD/dist/kc" bash scripts/mac-smoke.sh` from the Mac's GUI login session after unlocking the keychain.
+3. P2-6: **COMPLETE** — `c4b09ea` (code) · `39a19c3` (docs), installed `~/.local/bin/kc` rebuilt · mac-smoke passed. Align the `main` @ `v0.6.0` installed build with `bash scripts/lifecycle.sh build-dev --install` or the release binary.
+Behavior changed in P1/P2 (script caveats):
 
-- `ls`는 기본으로 값을 읽지 않는다. stale 표시는 `kc ls --stale`(원장에 있는 이름만 읽음).
-- `exec` 자식 환경에서 `KC_KEY`·`KC_AGENT`를 제거한다.
-- `set --clip`은 저장 성공 후에만 클립보드를 비운다. 파이프 입력의 끝 개행 1개는 제거된다.
-- `github.com`은 config에 없어도 암묵 기본으로 동작하되 시크릿이 없으면 무응답. `setup-git`은 매핑을 명시적으로 기록한다.
-- keychain 쓰기는 항상 `kc.secret.<name>`, `kc.age`는 예약.
-- 정책은 `middleware = [..., "policy"]`가 있을 때만 `ls` 표시와 `get` 거부에 함께 적용된다.
-- `doctor --json`의 `kc_age`는 identity 출처(`env`/`file`/`keychain`/`missing`/`locked`/`blocked`), `identity_path`는 file일 때만.
-- `scripts/install.sh`는 release 바이너리를 `SHA256SUMS`와 대조한 뒤에만 설치한다.
-- `push`는 원장을 한 번에 기록한다(`ledger.RecordAll`).
+- `ls` does not read values by default. Stale marking is `kc ls --stale` (reads only the names present in the ledger).
+- Removes `KC_KEY` · `KC_AGENT` from the `exec` child environment.
+- `set --clip` clears the clipboard only after a successful save. One trailing newline is stripped from piped input.
+- `github.com` works as an implicit default even without config, but is silent when there is no secret. `setup-git` records the mapping explicitly.
+- Keychain writes are always `kc.secret.<name>`, and `kc.age` is reserved.
+- Policy applies to both `ls` display and `get` denial only when `middleware = [..., "policy"]` is present.
+- `kc_age` in `doctor --json` is the identity source (`env`/`file`/`keychain`/`missing`/`locked`/`blocked`); `identity_path` only when it is a file.
+- `scripts/install.sh` installs the release binary only after comparing it against `SHA256SUMS`.
+- `push` records the ledger in one go (`ledger.RecordAll`).
 
-주의: `kc init`은 이제 기존 identity(`KC_KEY` → `~/.kc/receiver.key` → `kc.age`)의 recipient만 출력한다. 스크립트에서 identity 자체가 필요하면 `kc init --print-identity`를 쓰고 출력을 로그에 남기지 않는다.
+Note: `kc init` now prints only the recipient of the existing identity (`KC_KEY` → `~/.kc/receiver.key` → `kc.age`). If a script needs the identity itself, use `kc init --print-identity` and do not log its output.
 
 ## Cursor wire safety repair candidate — 2026-10-31
 

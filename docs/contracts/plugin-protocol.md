@@ -1,33 +1,33 @@
 ---
 status: accepted
 ---
-# 외부 백엔드 플러그인 프로토콜 (v1)
+# External backend plugin protocol (v1)
 
-`kc`는 config에 **명시적으로 등록된** `kc-backend-<name>` 실행 파일만 호출한다. PATH에서 발견만 된 플러그인은 `kc plugin list`에 표시되지만 **자동 실행되지 않는다**.
+`kc` invokes only a `kc-backend-<name>` executable that is **explicitly registered** in the config. A plugin that is merely discovered on PATH appears in `kc plugin list` but **is not executed automatically**.
 
-## 실행 모델
+## Execution model
 
-- 호출당 **한 번** subprocess를 띄운다.
-- **stdin**: 한 줄 JSON 요청 + `\n`
-- **stdout**: 한 줄 JSON 응답 + `\n` (비밀 값은 여기만)
-- **stderr**: 사람용 로그 (비밀 금지)
-- **argv·환경변수**: 비밀 금지. `kc`는 `PATH`만 넘긴다.
+- It spawns **one** subprocess per invocation.
+- **stdin**: one line of JSON request + `\n`
+- **stdout**: one line of JSON response + `\n` (secret values only here)
+- **stderr**: human-readable logs (no secrets)
+- **argv and environment variables**: no secrets. `kc` passes only `PATH`.
 
-기본 타임아웃 30초. `[backend.NAME]`의 `timeout = "5s"`로 조정.
+Default timeout 30 seconds. Adjust with `timeout = "5s"` in `[backend.NAME]`.
 
-## 요청 (`v` = 1)
+## Request (`v` = 1)
 
-| `op` | 필드 | 설명 |
+| `op` | fields | description |
 |---|---|---|
-| `handshake` | `backend` | config 인스턴스 이름 |
+| `handshake` | `backend` | config instance name |
 | `list` | `backend` | |
 | `get` | `backend`, `name` | |
-| `set` | `backend`, `name`, `value_base64`, `note`, `expires` | `expires`는 `YYYY-MM-DD` 또는 null |
+| `set` | `backend`, `name`, `value_base64`, `note`, `expires` | `expires` is `YYYY-MM-DD` or null |
 | `delete` | `backend`, `name` | |
 
-## 응답
+## Response
 
-성공:
+Success:
 
 ```json
 {"v":1,"ok":true,"protocol":1,"capabilities":{"can_write":true,"can_list":true,"needs_network":false,"interactive":false}}
@@ -35,25 +35,25 @@ status: accepted
 {"v":1,"ok":true,"value_base64":"..."}
 ```
 
-실패 (`ok: false`):
+Failure (`ok: false`):
 
-| `errno` | kc 종료 코드 |
+| `errno` | kc exit code |
 |---|---|
 | `not_found` | 2 |
 | `blocked` | 3 |
 | `locked` | 4 |
 | `denied` | 5 |
-| 기타 | 1 |
+| other | 1 |
 
-플러그인 프로세스는 프로토콜 오류 시에도 **0**으로 종료하고 `ok:false`를 반환하는 것을 권장한다. 크래시·타임아웃·잘못된 JSON은 kc가 1로 처리한다.
+A plugin process is recommended to exit with **0** even on a protocol error and return `ok:false`. kc treats a crash, timeout or invalid JSON as 1.
 
-## 바이너리 위치
+## Binary location
 
-1. `command`가 절대/상대 경로면 해당 파일
-2. `command`가 이름만이면 `~/.kc/plugins/<name>` → PATH
-3. `plugin = "demo"`면 `kc-backend-demo`를 같은 순서로 탐색
+1. If `command` is an absolute/relative path, that file
+2. If `command` is only a name, `~/.kc/plugins/<name>` → PATH
+3. If `plugin = "demo"`, search for `kc-backend-demo` in the same order
 
-## config 예시
+## config example
 
 ```toml
 order = ["link", "env", "store", "vault"]
@@ -65,4 +65,4 @@ timeout = "15s"
 enabled = true
 ```
 
-예제 구현: [examples/kc-backend-demo](../../examples/kc-backend-demo/main.go)
+Example implementation: [examples/kc-backend-demo](../../examples/kc-backend-demo/main.go)

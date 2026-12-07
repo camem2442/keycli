@@ -1,6 +1,10 @@
 # Delivery Plan
 
-`kc delivery plan --profile NAME [--config PATH] [--json]`은 자격증명 전달 요청의 대상과 범위를 로컬에서 확인한다. 프로필 이름은 정확히 일치해야 한다. 기본 파일은 `~/.config/kc/delivery.toml`이다. 일반 파일에 쓰고 `chmod 600`을 적용한다. 파일 크기 상한은 1 MiB다. `--config`는 Delivery 파일 경로를 지정한다. 기존 `KC_CONFIG`는 KeyCLI alias와 정책 메타데이터에만 사용한다.
+`kc delivery plan --profile NAME [--config PATH] [--json]` checks the target and scope of a
+credential delivery request locally. Profile names must match exactly. The default file is
+`~/.config/kc/delivery.toml`. Write it as a regular file and apply `chmod 600`. The file size
+limit is 1 MiB. `--config` specifies the Delivery file path. The existing `KC_CONFIG` is used
+only for KeyCLI aliases and policy metadata.
 
 ```toml
 schema_version = 1
@@ -33,13 +37,22 @@ wif_provider_alias = "oci-fixture"
 service_account_alias = "oci-service"
 ```
 
-파일에는 대상과 alias만 기록한다. Plan은 App이나 Resolver를 초기화하지 않고 설정을 읽는다. 프로필의 모든 필드와 공급자별 범위를 검사하고, Cloudflare 소스는 기존 KeyCLI alias 규칙으로 해석한다. 강제 정책에서 소스가 거부되거나 alias가 모호하면 오류로 종료한다.
+The file records only the target and aliases. Plan reads the configuration without
+initializing an App or Resolver. It checks every field of the profile and the per-provider
+scope, and resolves the Cloudflare source with the existing KeyCLI alias rules. If a source is
+rejected by a mandatory policy or an alias is ambiguous, it exits with an error.
 
-JSON의 `v`는 1이다. `plan_id`는 대상, 효과, 정책 메타데이터를 포함한 정규화 출력의 digest다. `static_validation`은 설정 검사 결과이고 `remote_verification`은 `NOT VERIFIED`다. `unverified`에 실제 신원, 공급자 기능, 권한 등 후속 관측이 필요한 항목을 표시한다. `authoritative`, `acceptance_claim`, `authorizes_execution`은 항상 false다.
+`v` in the JSON is 1. `plan_id` is the digest of the normalized output including the target,
+effect and policy metadata. `static_validation` is the configuration check result and
+`remote_verification` is `NOT VERIFIED`. `unverified` marks the items that need follow-up
+observation, such as the real identity, provider capabilities and permissions.
+`authoritative`, `acceptance_claim` and `authorizes_execution` are always false.
 
-계획 생성은 exit 0, 사용법 또는 프로필 선택 오류는 exit 64, 설정 읽기·검증 또는 정책 사전 검사 오류는 exit 1이다.
+Creating a plan exits 0, usage or profile selection errors exit 64, and configuration read,
+validation or policy pre-check errors exit 1.
 
-GitHub Actions Secret 전달은 WIF와 별도의 `github-actions-secret` 프로필로 계획한다. 이 경우 예상 효과는 `immediate-secret-update`다.
+GitHub Actions Secret delivery is planned with a `github-actions-secret` profile, separate from
+WIF. In that case the expected effect is `immediate-secret-update`.
 
 ```toml
 [profiles.github_org_secret]
@@ -52,11 +65,15 @@ destination = "FIXTURE_DESTINATION"
 effect = "immediate-secret-update"
 ```
 
-`scope = "repository"`는 `repository = "example/fixture"`를 요구한다. `scope = "environment"`는 같은 저장소에 `environment`를 추가한다. `scope = "organization"`은 조직과 하나 이상의 서로 다른 양의 저장소 ID를 요구한다. 범위를 섞거나 조직 전체를 선택할 수 없다. 계정·저장소·환경의 실제 결속과 Secret 쓰기는 후속 인증·실행 단계에서 검증한다.
+`scope = "repository"` requires `repository = "example/fixture"`. `scope = "environment"` adds
+`environment` in the same repository. `scope = "organization"` requires an organization and one
+or more distinct positive repository IDs. You cannot mix scopes or select the whole
+organization. The actual binding of account, repository and environment, and the Secret write,
+are verified in the later authentication and execution stages.
 
-## GitHub Actions WIF 합성 claim 검사
+## GitHub Actions WIF synthetic claim check
 
-`kc auth probe --profile github_openai --offline --claims fixture.json [--config PATH] [--json]`으로 GitHub Actions WIF 프로필의 claim 조건을 확인한다. `fixture.json`은 아래처럼 직접 만든 합성 JSON이며 일반 파일에 저장하고 `chmod 600`을 적용한다.
+Check the claim conditions of a GitHub Actions WIF profile with `kc auth probe --profile github_openai --offline --claims fixture.json [--config PATH] [--json]`. `fixture.json` is a hand-made synthetic JSON as below; store it as a regular file and apply `chmod 600`.
 
 ```json
 {
@@ -70,14 +87,33 @@ effect = "immediate-secret-update"
 }
 ```
 
-7개 문자열 claim이 모두 일치하면 exit 0이다. JSON 출력의 `claims_matched`는 true이고 `authentication`은 `NOT VERIFIED`다. fixture가 잘못됐거나 값이 불일치하면 exit 1이며 입력값은 오류에 출력하지 않는다. 이 경로는 합성 claim 비교만 수행하며 서명 검증, 토큰 교환과 사용은 별도 실제 인수 항목이다.
+If all 7 string claims match, it exits 0. `claims_matched` in the JSON output is true and
+`authentication` is `NOT VERIFIED`. If the fixture is malformed or a value does not match, it
+exits 1 and does not print the input values in the error. This path only compares synthetic
+claims; signature verification, token exchange and use are separate real acceptance items.
 
-## 승인 호스트의 실행 경계
+## Execution boundary of an approved host
 
-GitHub WIF 등록 호스트는 프로필 alias와 audience, OpenAI mapping ID, GitHub repository/owner ID, workflow SHA, 정확한 subject를 결속한다. 승인된 GitHub Actions job의 OIDC 환경에서 토큰을 요청하고, 반환된 claim을 확인한 뒤 공식 OpenAI HTTP 교환을 사용한다. 교환 실패는 장기 API 키로 전환하지 않는다. 토큰과 절대 만료 시각은 프로세스 메모리에서만 유지한다. [호스트 등록 및 실행 계약](../contracts/github-openai-wif-v1.md)을 참조한다.
+A GitHub WIF registered host binds the profile alias and audience, the OpenAI mapping ID, the
+GitHub repository/owner ID, the workflow SHA and the exact subject. It requests a token in the
+OIDC environment of the approved GitHub Actions job, confirms the returned claims, and then
+uses the official OpenAI HTTP exchange. A failed exchange does not fall back to a long-lived API
+key. Tokens and absolute expiry instants are kept only in process memory. See the
+[host registration and execution contract](../contracts/github-openai-wif-v1.md).
 
-GitHub Secret 쓰기는 범위에 맞는 immutable ID를 다시 확인하고 해당 범위의 공개키로 sealed-box 암호화한 뒤 한 번의 PUT을 시도한다. 조직 쓰기는 선택한 저장소 ID가 승인된 조직 소속임을 조회한 경우에만 진행한다. GitHub의 이름 기반 쓰기 경로에는 CAS 보장이 없으므로 호스트에서 동시 변경을 제어한다.
+A GitHub Secret write re-confirms the immutable ID matching the scope, encrypts with the scope's
+public key using sealed-box, and attempts a single PUT. An organization write proceeds only when
+it has looked up that the selected repository IDs belong to the approved organization. GitHub's
+name-based write paths offer no CAS guarantee, so the host controls concurrent changes.
 
-호스트 실행기는 같은 대상의 모든 작성자를 같은 원장에 연결한다. `INTENT_WRITTEN`과 `DISPATCHED`를 동기화한 뒤에만 효과를 시도한다. 응답 유실 또는 중단은 `UNKNOWN_EFFECT`로 유지하고 동일 대상의 새 작업을 막는다. `ACKNOWLEDGED`는 공급자 응답 상태다. 비밀값 전달의 독립 인수는 별도 증거로 확인한다. 원장 reconciliation에는 같은 작업과 대상에 결속된 읽기 전용 관측이 필요하다.
+The host executor links every writer of the same target to the same journal. It attempts the
+effect only after `INTENT_WRITTEN` and `DISPATCHED` are synchronized. A lost response or an
+interruption stays `UNKNOWN_EFFECT` and blocks new operations on the same target.
+`ACKNOWLEDGED` is the provider response status. Independent acceptance of the secret value
+delivery is confirmed with separate evidence. Journal reconciliation requires a read-only
+observation bound to the same operation and target.
 
-`kc delivery status --operation-id ID [--json]`은 `~/.kc/delivery-journal`에서 로컬 상태를 읽는다. CLI의 Plan, probe, status는 로컬 조회 경로다. 신뢰 호스트의 권한 검증과 provider 검증을 연결하는 실제 운영 인수는 별도다.
+`kc delivery status --operation-id ID [--json]` reads the local state from
+`~/.kc/delivery-journal`. The CLI's plan, probe and status are local query paths. Real
+operational acceptance that links the trusted host's authority verification with provider
+verification is separate.

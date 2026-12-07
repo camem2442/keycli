@@ -1,109 +1,109 @@
 # keycli (`kc`)
 
-**Product Goal:** AI 코딩 에이전트와 사람이 토큰·API 키·키체인 암호를 승인 창이나 복사·붙여넣기 없이 필요할 때 바로 꺼내 쓰게 하는, macOS와 헤드리스 Linux 공용 터미널 도구.
+**Product Goal:** A terminal tool shared by macOS and headless Linux that lets AI coding agents and humans pull tokens, API keys and keychain passwords right when they need them, with no approval window and no copy-paste.
 
-> **개발 소스(2026-11-16):** [main 2897465f](https://github.com/camem2442/keycli/commit/2897465f7abd9ca205d774c42c26cd95d5b9899a)에 v0.9/v0.10 소스를 #69로 통합하고 Linux post-merge CI를 통과했다. 정식 v0.10 릴리스나 공급자 운영 인수는 아님. [현행 로드맵·PR 13건·G1~G6](docs/planning/keycli-current-roadmap-2026-11-16.md) 참고.
+> **Development source (2026-11-16):** v0.9/v0.10 sources were integrated into [main 2897465f](https://github.com/camem2442/keycli/commit/2897465f7abd9ca205d774c42c26cd95d5b9899a) as #69 and passed Linux post-merge CI. This is not a formal v0.10 release or provider operational acceptance. See the [current roadmap, 13 PRs, G1–G6](docs/planning/keycli-current-roadmap-2026-11-16.md).
 
-> 상태: **v0.8.0** [출시](https://github.com/camem2442/keycli/releases/tag/v0.8.0) — 공통 인증 CLI 안정화(정책 deny·alias 충돌 거부·`policy_digest`·`exec --require`·import 덮어쓰기 거부), 로컬 기본 설치 pin([증거](docs/planning/v080-release-evidence.md)). Cloud Agent 기본 pin은 v0.7.2 유지. v0.7.0 운영 종결: [release gate](docs/planning/v07-release-gate.md). v0.8.0은 공통 인증 CLI 안정화 릴리스이며 출시 조건은 [release gate](docs/planning/v080-release-gate.md)에 있습니다. 에이전트별 운영 도입은 [로드맵](docs/planning/v08-multi-agent-auth-infrastructure.md)의 별도 소비자 조건이며 아직 끝나지 않았습니다.
+> Status: **v0.8.0** [released](https://github.com/camem2442/keycli/releases/tag/v0.8.0) — common auth CLI stabilization (policy deny, alias conflict rejection, `policy_digest`, `exec --require`, import overwrite rejection), local default install pin ([evidence](docs/planning/v080-release-evidence.md)). The Cloud Agent default pin stays at v0.7.2. v0.7.0 operations are closed: [release gate](docs/planning/v07-release-gate.md). v0.8.0 is the common auth CLI stabilization release, and its release conditions are in the [release gate](docs/planning/v080-release-gate.md). Per-agent operational adoption is a separate consumer condition in the [roadmap](docs/planning/v08-multi-agent-auth-infrastructure.md) and is not finished yet.
 
-> **MCP 보안 버전 구분:** 게시된 **v0.7.2**는 `kc mcp` 기본 도구를 메타데이터·진단으로 한정하고 비밀 값은 `--allow-secret-values`를 명시해야 합니다. **v0.7.1 이하의 MCP는 `get_secret`을 기본 노출**하므로 공유 에이전트에 연결하기 전 실제 설치 버전 확인이 필요합니다. 릴리스 바이너리의 Linux 다운로드·SHA256·격리 재설치 인수 근거는 [v072-release-evidence.md](docs/planning/v072-release-evidence.md)를 참조하세요.
+> **MCP security version note:** the published **v0.7.2** limits the default `kc mcp` tools to metadata and diagnostics, and secret values require an explicit `--allow-secret-values`. **MCP in v0.7.1 and earlier exposes `get_secret` by default**, so check the actually installed version before connecting a shared agent. For Linux download, SHA256 and isolated reinstall acceptance evidence for release binaries, see [v072-release-evidence.md](docs/planning/v072-release-evidence.md).
 
-## 사용 흐름 (설계)
+## Usage flow (design)
 
 ```bash
-# 사람: 한 번 저장
-kc set openai --clip          # 클립보드 값을 저장하고 클립보드 비움
-kc set github --kind token    # 종류 표시(login|token|key|otp|note), ls --json에 실림
+# Human: store once
+kc set openai --clip          # store the clipboard value and clear the clipboard
+kc set github --kind token    # label the kind (login|token|key|otp|note), shown in ls --json
 kc set mybank --kind login --url https://bank.example --username me
 kc link groq keychain:local.study.ai.groq
 
-# 에이전트: 필요할 때 꺼냄
-kc ls --json                  # 이름·출처 메타만 (정책 거부 이름은 기본 숨김)
-kc audit --since 1h           # 읽기 감사 로그 (값 없음)
+# Agent: pull it out when needed
+kc ls --json                  # names and source metadata only (policy-denied names hidden by default)
+kc audit --since 1h           # read audit log (no values)
 kc exec --only github -- gh pr list
-kc rules --write AGENTS.md     # 에이전트 규칙 블록 삽입
+kc rules --write AGENTS.md     # insert the agent rules block
 kc doctor --json
-kc mcp                      # v0.7.2 기본 메타데이터 전용, get_secret은 명시적 opt-in
-kc interactive              # TTY에서 대화형 관리
+kc mcp                      # v0.7.2 metadata only by default; get_secret is explicit opt-in
+kc interactive              # interactive management in a TTY
 
-# 사람: 복사
-kc cp                         # 목록에서 골라 복사, 30초 뒤 자동 삭제
-kc cp mybank_otp --otp        # 2FA 코드를 복사(30초 뒤 삭제)
-kc otp mybank_otp             # 터미널에서만 코드 확인, 파이프는 --stdout 필요
+# Human: copy
+kc cp                         # pick from the list and copy; auto-cleared after 30 seconds
+kc cp mybank_otp --otp        # copy the 2FA code (cleared after 30 seconds)
+kc otp mybank_otp             # show the code in the terminal only; piping needs --stdout
 
-# 에이전트 브라우저 로그인 (사이트별 1회 승인)
+# Agent browser login (one approval per site)
 kc login approve github.com --credential gh-login
 kc login --site github.com --cdp ws://127.0.0.1:9222/devtools/page/ID --json
 
-# 맥 → 클라우드
-kc push cursor --env-id … TOKEN   # Cursor 환경 시크릿
+# Mac → cloud
+kc push cursor --env-id … TOKEN   # Cursor environment secret
 kc push gh --user MY_TOKEN        # gh secret (stdin)
 kc push cloudflare --worker NAME TOKEN  # Worker secret (wrangler, stdin)
-kc export --format dotenv A B       # 클립보드 dotenv
+kc export --format dotenv A B       # dotenv to clipboard
 kc export A --to age1… | ssh vm kc import
-kc export A --format csv --output-file /tmp/kc.csv --allow-plaintext  # Apple Passwords 가져오기용
-kc import --format 1password-csv --input-file 1password.csv --allow-plaintext --dry-run  # 1Password 대체 이전
+kc export A --format csv --output-file /tmp/kc.csv --allow-plaintext  # for importing into Apple Passwords
+kc import --format 1password-csv --input-file 1password.csv --allow-plaintext --dry-run  # 1Password replacement migration
 ```
 
-## 시작
+## Start here
 
-| 질문 | 문서 |
+| Question | Document |
 |---|---|
-| 에이전트 작업 규칙 | [AGENTS.md](AGENTS.md) |
-| 현재 작업·인계 | [HANDOFF.md](HANDOFF.md) |
-| 문서 목차 | [docs/README.md](docs/README.md) |
-| CLI·출력·종료 코드 계약 | [docs/contracts/cli.md](docs/contracts/cli.md) |
-| 아키텍처·확장 지점 | [docs/contracts/architecture.md](docs/contracts/architecture.md) |
-| 외부 백엔드 플러그인 | [docs/contracts/plugin-protocol.md](docs/contracts/plugin-protocol.md) |
-| 보안 모델과 한계 | [docs/contracts/security-model.md](docs/contracts/security-model.md) |
-| 에이전트별 설정 | [docs/guides/agents.md](docs/guides/agents.md) |
-| v0.8 공통 인증 인수 계획 | [v08-multi-agent-auth-infrastructure.md](docs/planning/v08-multi-agent-auth-infrastructure.md) |
+| Agent working rules | [AGENTS.md](AGENTS.md) |
+| Current work and handoff | [HANDOFF.md](HANDOFF.md) |
+| Documentation index | [docs/README.md](docs/README.md) |
+| CLI, output and exit code contract | [docs/contracts/cli.md](docs/contracts/cli.md) |
+| Architecture and extension points | [docs/contracts/architecture.md](docs/contracts/architecture.md) |
+| External backend plugins | [docs/contracts/plugin-protocol.md](docs/contracts/plugin-protocol.md) |
+| Security model and limits | [docs/contracts/security-model.md](docs/contracts/security-model.md) |
+| Per-agent setup | [docs/guides/agents.md](docs/guides/agents.md) |
+| v0.8 common auth acceptance plan | [v08-multi-agent-auth-infrastructure.md](docs/planning/v08-multi-agent-auth-infrastructure.md) |
 
-## 이름
+## Name
 
-저장소·패키지 이름은 `keycli`, 명령은 `kc`. 설치 시 `kc`와 `keycli` 두 이름을 모두 제공한다. 근거는 [결정 0001](docs/decisions/0001-design-choices.md).
+The repository and package name is `keycli`; the command is `kc`. Installation provides both names. Rationale: [Decision 0001](docs/decisions/0001-design-choices.md).
 
-## 언어·의존성
+## Language and dependencies
 
-순수 Go(`CGO_ENABLED=0`). 값 조회 경로(`get`/`exec`/`cp`/`export`)는 네트워크를 쓰지 않는다. 네트워크는 `target` push, `set` 시점 provider 검증, `auth`·`rotation`·`effectgateway`처럼 별도 계약을 가진 명령에만 있다. cobra, filippo.io/age, BurntSushi/toml, atotto/clipboard. macOS 키체인은 `/usr/bin/security` 직접 호출.
+Pure Go (`CGO_ENABLED=0`). The value read paths (`get`/`exec`/`cp`/`export`) do not use the network. The network appears only in `target` push, provider verification at `set` time, and commands with separate contracts such as `auth`, `rotation` and `effectgateway`. cobra, filippo.io/age, BurntSushi/toml, atotto/clipboard. The macOS keychain is called directly through `/usr/bin/security`.
 
-## 설치
+## Installation
 
-**Cloud / Linux (권장, 인증 불필요):** GitHub Release 바이너리 또는 `go install`:
+**Cloud / Linux (recommended, no authentication needed):** a GitHub Release binary or `go install`:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/camem2442/keycli/main/scripts/install.sh | bash
-# 또는
+# or
 go install github.com/camem2442/keycli/cmd/kc@latest
 ```
 
-`scripts/install.sh` 기본은 `v0.8.0`이며 `KC_INSTALL_REF=v0.7.2`로 이전 태그에 롤백할 수 있다. release 바이너리 경로(curl·`gh release download`)는 릴리스 `SHA256SUMS`와 대조한 뒤에만 설치하며, 합계 파일이 없거나 불일치하면 중단한다. `gh release download`는 `gh` 로그인 시 선택 경로.
+`scripts/install.sh` defaults to `v0.8.0`, and `KC_INSTALL_REF=v0.7.2` rolls back to an earlier tag. The release binary paths (curl, `gh release download`) install only after comparing against the release `SHA256SUMS`, and abort when the sums file is missing or mismatched. `gh release download` is the optional path when `gh` is logged in.
 
-**Mac (로컬 개발):** `bash scripts/lifecycle.sh build-dev --install` → `~/.local/bin/kc` (+ `keycli` symlink). 검증: `./verify.sh --suite release`.
+**Mac (local development):** `bash scripts/lifecycle.sh build-dev --install` → `~/.local/bin/kc` (+ `keycli` symlink). Verification: `./verify.sh --suite release`.
 
-**Cursor Cloud Agent:** `bash scripts/cloud-install.sh` (기본 릴리스 `v0.7.2` + SHA256, `kc doctor --json`). 상세: [docs/guides/cloud-agent.md](docs/guides/cloud-agent.md).
+**Cursor Cloud Agent:** `bash scripts/cloud-install.sh` (default release `v0.7.2` + SHA256, `kc doctor --json`). Details: [docs/guides/cloud-agent.md](docs/guides/cloud-agent.md).
 
-**제거:** `bash scripts/lifecycle.sh uninstall`
+**Uninstall:** `bash scripts/lifecycle.sh uninstall`
 
-## Linux 빠른 시작
+## Linux quick start
 
 ```bash
-# age identity: 없으면 ~/.kc/receiver.key(0600)에 만들고, 있으면 그대로 사용한다.
-# --print-identity는 identity(비밀값)를 stdout으로 낸다 — 로그에 남기지 말 것.
+# age identity: if absent, create ~/.kc/receiver.key (0600); if present, use it as is.
+# --print-identity writes the identity (a secret) to stdout — do not leave it in logs.
 export KC_KEY="$(go run ./cmd/kc init --print-identity 2>/dev/null)"
 
-# 또는 age-keygen(1)으로 생성한 identity 한 줄을 KC_KEY에 넣기
+# or put a single identity line generated by age-keygen(1) into KC_KEY
 
 printf 'my-token' | kc set demo
 kc get demo
 kc ls --json
 ```
 
-`kc init`(별칭 `keygen`)은 `KC_KEY` → `~/.kc/receiver.key` → 키체인 `kc.age` 순으로 **기존 identity**를 찾아 그 공개 recipient(`age1…`)를 stdout에 출력한다. identity가 없을 때만 새로 만든다. 따라서 스크립트에서 recipient가 필요하면 `kc init`을 반복해도 같은 값이 나온다.
+`kc init` (alias `keygen`) looks for an **existing identity** in the order `KC_KEY` → `~/.kc/receiver.key` → keychain `kc.age` and prints that public recipient (`age1…`) to stdout. It creates a new one only when no identity exists. So if a script needs the recipient, repeated `kc init` calls return the same value.
 
-macOS에서는 `KC_KEY` 대신 키체인 항목 `kc.age` / 계정 `kc`에 age identity를 저장할 수 있다(**NOT VERIFIED**: 실 Mac).
+On macOS you can store the age identity in the keychain item `kc.age` / account `kc` instead of `KC_KEY` (**NOT VERIFIED**: real Mac).
 
-테스트 전용: `config.toml`에 `allow_test_hooks = true` 또는 `-tags=kc_testhooks` 빌드일 때만 `KC_SECURITY`, `KC_TEST_KEYCHAIN`, `KC_CLIP_*` 오버라이드가 동작한다. 실제 클립보드를 쓰는 clip 테스트는 `kc_testhooks` 태그에서만 컴파일되므로 태그 없는 `go test ./...`는 클립보드를 건드리지 않는다. Linux CI는 [cmd/fakesecurity](cmd/fakesecurity)를 `KC_SECURITY`로 가리킨다.
+Test-only: the `KC_SECURITY`, `KC_TEST_KEYCHAIN` and `KC_CLIP_*` overrides work only when `config.toml` sets `allow_test_hooks = true` or the build uses `-tags=kc_testhooks`. Clip tests that use the real clipboard compile only under the `kc_testhooks` tag, so a tagless `go test ./...` does not touch the clipboard. Linux CI points `KC_SECURITY` at [cmd/fakesecurity](cmd/fakesecurity).
 
 ## License
 

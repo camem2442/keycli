@@ -4,14 +4,14 @@ owner: keycli-delivery
 last_verified_commit: 7bbc01d533a0c7ca9eb8ff43cf51878f42289ace
 ---
 
-# PR 의존성 행렬 (#47–#63)
+# PR dependency matrix (#47–#63)
 
-기준: 2026-11-10 KST, `origin/main = 4c972d9815cf0f89f52dbcd91a772376c8c297dd`
-(고정 기준값과 동일 확인). 모든 값은 `git cat-file` / `git ls-tree` /
-`git diff-tree`로 직접 조회했고 GitHub API(`refs/pull/*/head`, `refs/pull/*/merge`)와
-교차 확인했다.
+Baseline: 2026-11-10 KST, `origin/main = 4c972d9815cf0f89f52dbcd91a772376c8c297dd`
+(confirmed identical to the pinned baseline). All values were read directly with `git cat-file` /
+`git ls-tree` / `git diff-tree` and cross-checked against the GitHub API (`refs/pull/*/head`,
+`refs/pull/*/merge`).
 
-## 방향성 DAG (관측값으로 확인)
+## Directional DAG (confirmed from observations)
 
 ```
 main 4c972d98
@@ -31,109 +31,113 @@ main 4c972d98
                                  └─ #63 18ff271c (K10-06 fix)
 ```
 
-검증 전용(구현 소유 아님, **DO NOT MERGE**):
+Verification-only (not implementation ownership, **DO NOT MERGE**):
 
 ```
-#54 76fb6afd  (base #47, tree 2077e2b7) — K09-04B + K10-04 join + Cloudflare REST 수리
+#54 76fb6afd  (base #47, tree 2077e2b7) — K09-04B + K10-04 join + Cloudflare REST repair
 #57 60dca535  (base #54, tree 56bd06c9) — #54 + #55 + #56 blob overlay
-#61 2ce3ccb0  (base #57, tree ac5c3d4a) — #57 + #59 + #60 blob overlay + #62/#63 반영
+#61 2ce3ccb0  (base #57, tree ac5c3d4a) — #57 + #59 + #60 blob overlay + #62/#63 reflected
 ```
 
-## 소유 PR 표
+## Owning PR table
 
-`Tree`는 각 PR head commit의 Tree SHA다. `변경`은 base..head 고유 변경 경로 수다.
-`검증`은 해당 소스가 실제로 어떤 실행에 포함됐는지다.
+`Tree` is the Tree SHA of each PR head commit. `Changed` is the number of unique changed paths in
+base..head. `Verification run` is the actual run that included that source.
 
-| PR | Goal | base SHA | head SHA | Tree | 변경 | 검증 실행 |
+| PR | Goal | base SHA | head SHA | Tree | Changed | Verification run |
 |---|---|---|---|---|---|---|
-| #47 | K09-01~03 scoped plan / GitHub WIF / durable journal | `4c972d98` | `e61beed4` | `a8206468` | 30 | 로컬+상위 스택 경유 |
-| #48 | K09-04A Cloudflare inactive version adapter | `e61beed4` | `1edf3cc5` | `0032a5ea` | 2 | #54 CI 경유 |
-| #50 | K09-04B journaled observe/reconcile | `1edf3cc5` | `378b59e6` | `302d58bf` | 7 | #54 CI 경유 |
-| #55 | Worker Version tag 이중 검증 | `378b59e6` | `87bc3a34` | `e6ac3752` | 2 | #57 CI 경유 |
-| #59 | Free-only 서명 게이트 | `87bc3a34` | `e6c9d0fb` | `ae9bbf7b` | 3 | #61 CI (직접) |
-| #49 | K10-01 정적 키 폐기 계획 | `e61beed4` | `ffc83ea0` | `2d763a04` | 2 | #53/#54 경유 |
-| #51 | K10-02 준비된 세대 | `ffc83ea0` | `8dce0c6d` | `72a10523` | 2 | #53/#54 경유 |
-| #52 | K10-03 소비자 증명 | `8dce0c6d` | `82269ad4` | `83561007` | 2 | #53/#54 경유 |
-| #53 | K10-04 1세대 폐기 시도 | `82269ad4` | `7e6da52f` | `c3d89f34` | 3 | #53/#54 경유 |
-| #56 | provider 결속 old identity | `7e6da52f` | `54b087e3` | `a61491e3` | 6 | #57/#61 경유 |
-| #58 | K10-05 read-only identity GET | `54b087e3` | `d9255689` | `8369a38e` | 6 | #61 CI (직접) |
-| #62 | Journal 경로 계약 테스트 수정 | `d9255689` | `dd77ef65` | `adcc31e8` | 1 | #61 CI 포함 |
-| #60 | K10-06 issuer/revoker 분리 | `d9255689` | `010d4d37` | `247484b3` | 6 | #61 CI (직접) |
-| #63 | Cloudflare 토큰 만료 상한 | `010d4d37` | `18ff271c` | `45aa6b01` | 3 | #61 CI 포함 |
+| #47 | K09-01~03 scoped plan / GitHub WIF / durable journal | `4c972d98` | `e61beed4` | `a8206468` | 30 | local + via upper stack |
+| #48 | K09-04A Cloudflare inactive version adapter | `e61beed4` | `1edf3cc5` | `0032a5ea` | 2 | via #54 CI |
+| #50 | K09-04B journaled observe/reconcile | `1edf3cc5` | `378b59e6` | `302d58bf` | 7 | via #54 CI |
+| #55 | Worker Version tag double verification | `378b59e6` | `87bc3a34` | `e6ac3752` | 2 | via #57 CI |
+| #59 | Free-only signed gate | `87bc3a34` | `e6c9d0fb` | `ae9bbf7b` | 3 | #61 CI (direct) |
+| #49 | K10-01 static key retirement plan | `e61beed4` | `ffc83ea0` | `2d763a04` | 2 | via #53/#54 |
+| #51 | K10-02 prepared generation | `ffc83ea0` | `8dce0c6d` | `72a10523` | 2 | via #53/#54 |
+| #52 | K10-03 consumer proof | `8dce0c6d` | `82269ad4` | `83561007` | 2 | via #53/#54 |
+| #53 | K10-04 first-generation retirement attempt | `82269ad4` | `7e6da52f` | `c3d89f34` | 3 | via #53/#54 |
+| #56 | provider-bound old identity | `7e6da52f` | `54b087e3` | `a61491e3` | 6 | via #57/#61 |
+| #58 | K10-05 read-only identity GET | `54b087e3` | `d9255689` | `8369a38e` | 6 | #61 CI (direct) |
+| #62 | Journal path contract test fix | `d9255689` | `dd77ef65` | `adcc31e8` | 1 | included in #61 CI |
+| #60 | K10-06 issuer/revoker separation | `d9255689` | `010d4d37` | `247484b3` | 6 | #61 CI (direct) |
+| #63 | Cloudflare token expiry bounds | `010d4d37` | `18ff271c` | `45aa6b01` | 3 | included in #61 CI |
 
-14개 PR의 고유 변경 경로는 총 **75개**(중복 제거 전 합계)다. 파일별 blob SHA는
-[exact-source-manifest.json](exact-source-manifest.json)의 `owning_prs[].files`가 소유한다.
+The 14 PRs have **75** unique changed paths in total (sum before deduplication). Per-file blob SHAs
+are owned by `owning_prs[].files` in [exact-source-manifest.json](exact-source-manifest.json).
 
-## 반드시 포함돼야 하는 5개 수정 — 실제 포함 확인
+## The 5 fixes that must be included — actual inclusion confirmed
 
-| 요구 | 소유 PR | 확인 방법 | 결과 |
+| Requirement | Owning PR | How confirmed | Result |
 |---|---|---|---|
-| Worker Versions REST 응답 형태 수정 | #50 (`internal/target/cloudflare/version_observe.go`) | 후보 blob == `#50` head blob (`git diff-tree` 결과 `M` 없음) | 포함 |
-| Version Tag 이중 검증 보강 | #55 (`version_observe.go`, `version_observe_test.go`) | 후보 blob == `#55` head blob, `TestVersionTagNeedsIndependentWorkerVersionAPIProof` 존재 | 포함 |
-| 기존 자격증명 신원 보호 | #56 (`revocation_identity.go`, `finalize.go`, 가이드) | 후보 blob == `#56` head blob | 포함 (#61 Tree에서는 **문서 1건 누락**) |
-| Journal 테스트 계약 수정 | #62 (`provideridentity_test.go`) | 후보 blob == `#62` head blob (`9bf1a525`) | 포함 |
-| 토큰 만료 제한 | #63 (`providerlifecycle/cloudflare.go`) | 후보 blob == `#63` head blob, 5분 하한·24시간 상한 검사 | 포함 |
+| Fix Worker Versions REST response shape | #50 (`internal/target/cloudflare/version_observe.go`) | candidate blob == `#50` head blob (`git diff-tree` shows no `M`) | included |
+| Strengthen Version Tag double verification | #55 (`version_observe.go`, `version_observe_test.go`) | candidate blob == `#55` head blob, `TestVersionTagNeedsIndependentWorkerVersionAPIProof` present | included |
+| Protect identity of existing credentials | #56 (`revocation_identity.go`, `finalize.go`, guide) | candidate blob == `#56` head blob | included (**1 documentation file missing in the #61 Tree**) |
+| Fix journal test contract | #62 (`provideridentity_test.go`) | candidate blob == `#62` head blob (`9bf1a525`) | included |
+| Bound token expiry | #63 (`providerlifecycle/cloudflare.go`) | candidate blob == `#63` head blob, 5-minute lower and 24-hour upper bound checks | included |
 
-## 스택별 상세
+## Per-stack detail
 
-### #47 — K09-01~03 (기반)
+### #47 — K09-01~03 (foundation)
 
-30개 경로: `internal/delivery/*`, `internal/delivery/journal/*`, `internal/identity/githubwif/*`,
+30 paths: `internal/delivery/*`, `internal/delivery/journal/*`, `internal/identity/githubwif/*`,
 `internal/target/gh/rest*.go`, `internal/cli/{auth,delivery,delivery_status}.go`, `go.mod`,
 `docs/contracts/cli.md`, `docs/guides/delivery-plan.md`.
-`go.mod` 변경은 `golang.org/x/sys` 승격 수준이며 `go.sum`은 변경 대상이 아니다(모듈 재해석 없음).
+The `go.mod` change is only a `golang.org/x/sys` bump, and `go.sum` is not a change target (no module
+re-resolution).
 
-### #48 → #50 → #55 → #59 — Cloudflare/K09 계열
+### #48 → #50 → #55 → #59 — Cloudflare/K09 line
 
-- #48: `version_stage.go` + 테스트만 추가. provider mutation 없음(합성 transport).
-- #50: `version_stage.go`를 수정하고 `version_observe.go`, `cloudflaredelivery/{run,reconcile}.go`,
-  `docs/guides/cloudflare-inactive-stage.md` 추가. reconcile는 **원본 journal write intent**에
-  결속된다(`TestReconcileRequiresDistinctCurrentReadGrantAndExactOriginalWrite`).
-- #55: `version_observe.go`의 tag 판정을 Wrangler 출력이 아니라 **독립 Worker Version API**로
-  검증하도록 수정. #50이 만든 파일을 덮어쓰는 유일한 지점이므로 순서를 고정해야 한다.
+- #48: adds only `version_stage.go` plus tests. No provider mutation (synthetic transport).
+- #50: modifies `version_stage.go` and adds `version_observe.go`, `cloudflaredelivery/{run,reconcile}.go`
+  and `docs/guides/cloudflare-inactive-stage.md`. Reconcile is **bound to the original journal write
+  intent** (`TestReconcileRequiresDistinctCurrentReadGrantAndExactOriginalWrite`).
+- #55: modifies the tag judgement in `version_observe.go` so it is verified by the **independent
+  Worker Version API** rather than Wrangler output. This is the only point that overwrites a file
+  created by #50, so the order must be fixed.
 - #59: `internal/delivery/freegate/gate.go` + `docs/guides/cloudflare-freegate-signed-pilot.md`.
-  ed25519 Owner 서명, 계정 ID 고정, 실 재고(inventory) 일치, Free 플랜 근거를 요구하고
-  불일치 시 provider read 없이 차단한다.
+  It requires an ed25519 Owner signature, a pinned account ID, a match against real inventory and
+  Free plan evidence, and blocks without a provider read on any mismatch.
 
-### #49 → #51 → #52 → #53 → #56 — K10 계열
+### #49 → #51 → #52 → #53 → #56 — K10 line
 
 - #49 `rotation/plan.go`, #51 `rotation/prepare.go`, #52 `rotation/attest.go`,
   #53 `rotation/finalize.go` + `docs/guides/credential-rotation-lifecycle.md`.
-- #56이 `finalize.go`를 수정하고 `revocation_identity.go`를 추가한다. 즉 #53이 만든 파일을
-  #56이 덮어쓰므로 #53 → #56 순서가 강제된다.
-- #56은 `RevocationGrant.OldIdentityDigest` + 별도 `VerifyOldCredential` 콜백을 요구한다.
-  "임의 JSON 해시"나 콜백 등록만으로는 승인되지 않는다.
+- #56 modifies `finalize.go` and adds `revocation_identity.go`. That is, #56 overwrites a file
+  created by #53, so the order #53 → #56 is forced.
+- #56 requires `RevocationGrant.OldIdentityDigest` plus a separate `VerifyOldCredential` callback.
+  An "arbitrary JSON hash" or merely registering a callback is not accepted.
 
-### #58 → #62 → #60 → #63 — read-only 조회와 lifecycle 효과
+### #58 → #62 → #60 → #63 — read-only lookups and lifecycle effects
 
-- #58 `rotation/provideridentity/*` (GitHub/Cloudflare/OCI read-only GET) + 가이드.
-- #62는 #58의 테스트가 임시 경로를 쓰던 것을 **실제 KeyCLI Journal 경로 계약**
-  (절대·비심볼릭·0700)으로 고친다. 코드 변경 없음.
-- #60 `rotation/providerlifecycle/*` — issuer(Create)와 revoker(Delete)를 분리하고
-  host-scoped `HostAuthorize` 콜백을 요구한다.
-- #63은 `CreateCloudflareAccountToken`에 `now+5m ~ now+24h` 만료 창을 강제한다.
-  범위를 벗어나면 provider 호출 전에 거부한다.
+- #58 `rotation/provideridentity/*` (GitHub/Cloudflare/OCI read-only GET) + guide.
+- #62 changes #58's tests from using a temporary path to the **actual KeyCLI journal path contract**
+  (absolute, non-symlink, 0700). No code change.
+- #60 `rotation/providerlifecycle/*` — separates issuer (Create) from revoker (Delete) and requires a
+  host-scoped `HostAuthorize` callback.
+- #63 forces an `now+5m ~ now+24h` expiry window on `CreateCloudflareAccountToken`.
+  Anything outside the range is rejected before the provider call.
 
-## 누락·중복·충돌
+## Gaps, overlaps and conflicts
 
-- **중복 경로**: `docs/guides/credential-rotation-lifecycle.md`(#53 추가 → #56 수정),
-  `internal/target/cloudflare/version_observe.go`(#50 추가 → #55 수정),
-  `internal/rotation/finalize.go`(#53 추가 → #56 수정),
-  `internal/rotation/provideridentity/provideridentity_test.go`(#58 추가 → #62 수정),
-  `internal/rotation/providerlifecycle/{cloudflare.go,client_test.go}`와
-  `docs/guides/provider-lifecycle-effects-v010.md`(#60 추가 → #63 수정).
-  모두 **선형 후속 수정**이며 서로 다른 PR이 같은 blob을 두고 경쟁하지 않는다.
-- **소스 충돌**: 0건. `git apply --check`가 14개 patch 전부 통과했고, blob overlay 방식도
-  같은 Tree를 만들었다.
-- **원본 PR에서 빠진 수정·문서·테스트**: 없다. 후보는 14개 PR head blob의 합집합과
-  정확히 일치한다(교차 검증 결과는 [git-blob-parity-report.md](git-blob-parity-report.md)).
-- **검증 전용 PR의 결함**: #61 Tree(`ac5c3d4a`)는 `#56`이 추가한 K10-04R 절을 담고 있지 않다.
-  해당 경로 blob이 `#53` 시점(`13993e9e`)으로 되돌아가 있다. 후보는 `#56` head blob
-  (`449296d2`)을 유지한다.
+- **Overlapping paths**: `docs/guides/credential-rotation-lifecycle.md` (added by #53 → modified by
+  #56), `internal/target/cloudflare/version_observe.go` (added by #50 → modified by #55),
+  `internal/rotation/finalize.go` (added by #53 → modified by #56),
+  `internal/rotation/provideridentity/provideridentity_test.go` (added by #58 → modified by #62),
+  `internal/rotation/providerlifecycle/{cloudflare.go,client_test.go}` and
+  `docs/guides/provider-lifecycle-effects-v010.md` (added by #60 → modified by #63).
+  All are **linear follow-up modifications**, and no two different PRs compete over the same blob.
+- **Source conflicts**: 0. `git apply --check` passed for all 14 patches, and the blob overlay method
+  produced the same Tree.
+- **Fixes, documents or tests missing from the original PRs**: none. The candidate exactly matches
+  the union of the 14 PR head blobs (cross-validation result in
+  [git-blob-parity-report.md](git-blob-parity-report.md)).
+- **Defect in the verification-only PR**: the #61 Tree (`ac5c3d4a`) does not contain the K10-04R
+  section added by `#56`. That path's blob has reverted to the `#53` state (`13993e9e`). The candidate
+  keeps the `#56` head blob (`449296d2`).
 
-## 범위 밖 (섞지 않음)
+## Out of scope (not mixed in)
 
-- #46 설계 문서(=`docs/keycli-v09-multicloud-implementation-20261110`), #45 CI Guard,
-  #29 Recipient, #42 Policy, #40 정책 마감은 독립 작업이다. 후보에 포함하지 않았다.
-- #40은 현재 공유 checkout의 활성 브랜치(`docs/policy-lifecycle-closeout`)이므로
-  해당 worktree는 건드리지 않았다.
+- The #46 design document (= `docs/keycli-v09-multicloud-implementation-20261110`), #45 CI Guard,
+  #29 Recipient, #42 Policy and #40 policy closeout are independent work. They were not included in
+  the candidate.
+- #40 is the active branch of the current shared checkout (`docs/policy-lifecycle-closeout`), so that
+  worktree was not touched.

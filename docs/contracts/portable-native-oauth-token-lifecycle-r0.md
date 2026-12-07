@@ -22,69 +22,76 @@ decision ambiguity those pieces would otherwise each invent.
 
 `Plan(tokens, now, policy) (Action, error)`
 
-| 조건 | 결과 |
+| condition | result |
 | --- | --- |
-| access token이 `now + Skew` 이후까지 유효 | `UseAccessToken` |
-| 만료됐거나 `Skew` 안쪽 | refresh token 있으면 `Refresh`, 없으면 `Reauthorize` |
-| access token 없음 + refresh token 있음 | `Refresh` |
-| access token 없음 + refresh token 없음 | `Reauthorize` |
-| `TokenType`이 비어있지 않은데 Bearer가 아님 | `Reauthorize` + `ErrTokenSet` |
-| `ExpiresAt`이 zero | refresh token 있으면 `Refresh`, 없으면 `Reauthorize` + `ErrTokenSet` (무기한으로 해석하지 않는다) |
-| access/refresh token에 공백·비인쇄 문자 포함 | `Reauthorize` + `ErrTokenSet` |
+| access token valid until after `now + Skew` | `UseAccessToken` |
+| expired or within `Skew` | `Refresh` if a refresh token exists, otherwise `Reauthorize` |
+| no access token + refresh token exists | `Refresh` |
+| no access token + no refresh token | `Reauthorize` |
+| `TokenType` is non-empty but not Bearer | `Reauthorize` + `ErrTokenSet` |
+| `ExpiresAt` is zero | `Refresh` if a refresh token exists, otherwise `Reauthorize` + `ErrTokenSet` (it is not read as indefinite) |
+| access/refresh token contains whitespace or non-printable characters | `Reauthorize` + `ErrTokenSet` |
 
-`Skew`는 "만료 직전에 요청을 보내는" 실패를 막기 위한 것이다. **음수 `Skew`는 0으로
-클램프**한다 — 이미 만료된 토큰을 "사용 가능"으로 뒤집는 설정은 의도될 수 없기 때문이다.
-`ExpiresAt == now + Skew` 경계는 `Refresh`로 떨어진다(비교는 strict).
+`Skew` exists to prevent the failure of "sending a request just before expiry". A
+**negative `Skew` is clamped to 0** — a setting that flips an already-expired token to
+"usable" cannot be intentional. The `ExpiresAt == now + Skew` boundary falls to
+`Refresh` (the comparison is strict).
 
 `ApplyRefresh(previous, next, now, policy) (Tokens, Rotation, error)`
 
-- refresh 응답에 **access token이 없으면 채택하지 않는다**.
-- 새 access token이 `now + Skew` **이후**까지 살지 않으면 채택하지 않는다(저장하자마자
-  다시 refresh해야 하는 값을 저장하지 않는다).
-- refresh token을 **생략**하면 "변경 없음"(RFC 6749 §6)으로 보고 이전 값을 유지한다.
-- 돌려받은 refresh token이 이전과 **같으면 회전이 아니다**(`RotationNone`). 회전으로
-  기록하면 재사용 탐지가 무의미해진다.
-- **scope는 좁아질 수만 있다.** 새 scope token이 이전 grant에 없으면 거부한다. 단 저장된
-  scope가 **비어 있으면 "알 수 없음"** 이지 "아무 권한도 없음"이 아니므로, scope를 돌려주지
-  않는 제공자의 정상 갱신을 막지 않도록 확장 검사를 건너뛴다.
-- scope token 자체도 RFC 6749 §3.3 형식으로 검증한다(기존 `validScopeToken` 재사용).
-- 채택 전에 `Plan`을 다시 통과시켜, 저장하면 즉시 사용 불가가 될 조합을 막는다.
-- 거부된 갱신은 저장된 토큰 집합을 **바꾸지 않는다**.
+- A refresh response **without an access token is not adopted**.
+- A new access token is not adopted unless it lives until **after** `now + Skew` (a
+  value that must be refreshed again as soon as it is stored is not stored).
+- **Omitting** the refresh token is treated as "no change" (RFC 6749 §6) and the previous value is kept.
+- A returned refresh token that is **the same** as before is **not a rotation** (`RotationNone`).
+  Recording it as a rotation would make reuse detection meaningless.
+- **scope can only narrow.** A new scope token that was not in the previous grant is
+  refused. However, an empty stored scope means **"unknown"**, not "no permissions", so
+  the broadening check is skipped to avoid blocking normal refresh from providers that do
+  not return scope.
+- The scope token itself is validated against the RFC 6749 §3.3 format (reusing the existing `validScopeToken`).
+- Before adoption it is run through `Plan` again, blocking combinations that would become unusable immediately after storing.
+- A refused refresh **does not change** the stored token set.
 
 `PlanLogout(tokens) Logout`
 
-- refresh token이 있으면 `RevokeRefresh=true`, 항상 `ClearStored=true`.
-- access token만 있는 경우엔 revoke를 요청하지 않는다(제공자별로 무시되고 수명이 짧다).
+- If a refresh token exists, `RevokeRefresh=true`, and `ClearStored=true` always.
+- With only an access token, no revoke is requested (providers ignore it and it has a short lifetime).
 
-## 비밀값 취급
+## Handling of secret values
 
-`Tokens`의 토큰 값은 **출력 가능한 ASCII(0x21~0x7E)만** 허용한다. 공백 금지보다 엄격한데,
-이 값들은 헤더·폼 본문에 그대로 실리므로 비-ASCII는 제공자마다 다르게 인코딩되기 때문이다.
+Token values in `Tokens` **allow only printable ASCII (0x21–0x7E)**. This is stricter
+than forbidding whitespace, because these values travel verbatim in headers and form
+bodies, and non-ASCII is encoded differently by each provider.
 
-`Tokens`는 `String()`/`GoString()`이 값을 노출하지 않고, **`MarshalJSON`은 오류를 반환**한다
-(redacted 성공 응답을 만들면 "저장됐다"고 오해하게 된다). `fmt`의 `%v`/`%+v`와 중첩 구조체
-포맷, `json.Marshal` 직접·중첩 호출이 모두 비밀값을 내보내지 않는지 테스트로 고정한다. 실제 저장은 여전히 호출자(향후 per-app 보호
-백엔드)의 책임이며, 이 파일은 저장을 대신하지 않는다.
+`Tokens` does not expose values through `String()`/`GoString()`, and
+**`MarshalJSON` returns an error** (a redacted successful response would invite the
+misunderstanding that "it was stored"). Tests pin that `fmt`'s `%v`/`%+v`, nested
+struct formatting, and direct and nested `json.Marshal` calls all avoid emitting secret
+values. Actual storage is still the caller's responsibility (a future per-app protected
+backend), and this file does not stand in for storage.
 
-## 남은 G4 경계 (이 문서가 주장하지 않는 것)
+## Remaining G4 boundary (what this document does not claim)
 
-1. RFC 8414 discovery 어댑터(issuer 핀 고정) — **미구현**
-2. 실제 token endpoint 교환·refresh 호출 — **미구현**
-3. per-app 암호화 저장(Mac Keychain / Linux age) — **미구현**
-4. revoke 요청 실제 전송과 실패 처리 — **미구현**
-5. Pending 1회 소비·로그인 시간창 강제 — 호출자 책임, 게이트 **NOT VERIFIED**
-6. `expires_in`을 돌려주지 않는 제공자는 이 클라이언트에서 **종결 상태**다. `Plan`은 `Refresh`를
-   요청할 수 있지만 `ApplyRefresh`는 만료 없는 응답을 채택하지 않는다. 호출자는 이를
-   `Reauthorize`로 표면화해야 하며, 갱신 루프로 만들면 안 된다.
+1. RFC 8414 discovery adapter (issuer pinning) — **not implemented**
+2. Real token endpoint exchange and refresh calls — **not implemented**
+3. Per-app encrypted storage (Mac Keychain / Linux age) — **not implemented**
+4. Actual revoke request transmission and failure handling — **not implemented**
+5. Pending single-use consumption and login time-window enforcement — caller's
+   responsibility, gate **NOT VERIFIED**
+6. A provider that does not return `expires_in` is a **terminal state** for this
+   client. `Plan` can request `Refresh`, but `ApplyRefresh` does not adopt a response
+   without an expiry. The caller must surface this as `Reauthorize` and must not turn it
+   into a refresh loop.
 
-## 검증
+## Verification
 
 ```text
-gofmt -l (이 두 파일) 결과 없음
+gofmt -l (these two files) no output
 go vet ./internal/auth/oauth/...            PASS
-go test -count=1 ./internal/auth/oauth/...  PASS (lifecycle 20 tests 포함)
+go test -count=1 ./internal/auth/oauth/...  PASS (including 20 lifecycle tests)
 go test -race -count=1 ...                  PASS
 go build ./...                              PASS
 ```
 
-로컬 macOS(arm64) 결과이며, Linux/Flip3 exact-head 게이트는 이 PR에서 실행하지 않았다.
+These are local macOS (arm64) results; the Linux/Flip3 exact-head gate was not run in this PR.

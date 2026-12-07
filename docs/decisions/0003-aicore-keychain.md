@@ -2,36 +2,36 @@
 status: accepted
 date: 2026-10-24
 ---
-# 0003 ai-core 키체인 읽기 어댑터
+# 0003 ai-core keychain read adapter
 
-ai-core `keychain.py`와 동일한 규칙으로 **읽기 전용** 조회한다. 레거시 항목 자동 이전은 하지 않는다.
+Reads are **read-only** and follow the same rules as ai-core `keychain.py`. Legacy items are not migrated automatically.
 
-## kc 이름 → 조회
+## kc name → lookup
 
-| kc 이름 | 의미 |
+| kc name | Meaning |
 |---|---|
-| `openai` | provider `openai`, 슬롯 1 (primary) |
-| `groq#3` | provider `groq`, 슬롯 3 (`groq_api_key_3`) |
+| `openai` | provider `openai`, slot 1 (primary) |
+| `groq#3` | provider `groq`, slot 3 (`groq_api_key_3`) |
 
-provider는 `gemini`, `groq`, `cerebras`, `openai`, `anthropic`만 ai-core로 해석한다.
+Only the providers `gemini`, `groq`, `cerebras`, `openai` and `anthropic` are resolved through ai-core.
 
-## 키체인 (읽기)
+## Keychain (read)
 
-- 서비스: `local.study.ai.<provider>` (provider 소문자)
-- 계정: 슬롯 1 → `<provider>_api_key`, `<provider>_api_key_1` 순; 슬롯 n(2–10) → `<provider>_api_key_<n>`
-- 레거시(gemini·groq): `local.study.lecturetranscriber.<provider>`, 계정 `<provider>_api_key` 또는 `<PROVIDER>_API_KEY`
-- 호출: `security find-generic-password -s SVC -a ACCT -w` (비밀은 argv에 넣지 않음; kc는 `-w` 값 없이 stdin/`RunWithStdin` 사용)
-- exit 44 → 없음(종료 2). 그 외 실패 → read error(종료 1 또는 3). `AI_CORE_NO_KEYCHAIN=1`이면 키체인 조회 생략.
+- Service: `local.study.ai.<provider>` (lowercase provider)
+- Account: slot 1 → `<provider>_api_key`, then `<provider>_api_key_1`; slot n (2–10) → `<provider>_api_key_<n>`
+- Legacy (gemini, groq): `local.study.lecturetranscriber.<provider>`, account `<provider>_api_key` or `<PROVIDER>_API_KEY`
+- Call: `security find-generic-password -s SVC -a ACCT -w` (secrets never go into argv; kc uses stdin/`RunWithStdin` with no `-w` value)
+- exit 44 → not found (exit 2). Other failures → read error (exit 1 or 3). With `AI_CORE_NO_KEYCHAIN=1`, keychain lookup is skipped.
 
-## 환경변수 (ai-core와 동일 우선순위)
+## Environment variables (same priority as ai-core)
 
-1. `<PROVIDER>_API_KEYS` (쉼표 구분, 첫 값)
+1. `<PROVIDER>_API_KEYS` (comma-separated, first value)
 2. `<PROVIDER>_API_KEY`
 
-## kc 전용 쓰기 네임스페이스
+## kc-only write namespace
 
-사람용 `set`/`rm`은 `kc.secret.<name>` 서비스만 사용한다 (ai-core `local.study.ai.*`는 거부).
+Human-facing `set`/`rm` use only the `kc.secret.<name>` service (ai-core `local.study.ai.*` is rejected).
 
-## 조정
+## Tuning
 
-provider 목록·접두사는 `[backend.work]`의 `service_prefix`와 config 확장으로 바꿀 수 있다(M2).
+The provider list and prefix can be changed via `service_prefix` under `[backend.work]` and a config extension (M2).

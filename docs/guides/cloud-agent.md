@@ -1,38 +1,44 @@
 ---
 status: implemented
 ---
-# Cursor Cloud Agent 환경 (KC-40 / V07-A3)
+# Cursor Cloud Agent environment (KC-40 / V07-A3)
 
-keycli Cloud Agent **빌드**는 릴리스 바이너리만 설치한다. 소스 컴파일(`build-dev`)은 로컬 개발용이다. private **ai-core**는 선택 사항이며, clone 실패로 **install이 실패하지 않는다**.
+The keycli Cloud Agent **build** installs release binaries only. Compiling from source
+(`build-dev`) is for local development. The private **ai-core** is optional, and a clone
+failure **does not fail the install**.
 
-## 빌드 시 (`install`)
+## At build time (`install`)
 
-저장소 루트의 [`.cursor/environment.json`](../../.cursor/environment.json) 또는 대시보드 install 명령:
+[`.cursor/environment.json`](../../.cursor/environment.json) in the repository root, or the
+dashboard install command:
 
 ```bash
 bash scripts/cloud-install.sh
 ```
 
-동작:
+What it does:
 
-1. `KC_INSTALL_REF`(기본 `v0.7.2`)로 [`scripts/install.sh`](../scripts/install.sh) 실행 — GitHub release + `SHA256SUMS` 검증.
-2. `kc`를 `~/.local/bin`에 두고 `/usr/local/bin`에 symlink (login PATH).
+1. Runs [`scripts/install.sh`](../scripts/install.sh) at `KC_INSTALL_REF` (default `v0.7.2`) — GitHub release + `SHA256SUMS` verification.
+2. Puts `kc` in `~/.local/bin` and symlinks it into `/usr/local/bin` (login PATH).
 3. `kc doctor --json` smoke (exit 0).
 
-### 환경 변수 (대시보드 Secrets / Variables)
+### Environment variables (dashboard Secrets / Variables)
 
-| 변수 | 필수 | 설명 |
+| Variable | Required | Description |
 |------|------|------|
-| `KC_INSTALL_REF` | 아니오 | 설치할 release tag (기본 `v0.7.2`). |
-| `KC_CLOUD_CLONE_AI_CORE` | 아니오 | `1`이면 install 중 ai-core clone 시도. 기본 `0` (keycli만). |
-| `KC_CLOUD_AI_CORE_DIR` | 아니오 | clone 경로 (기본 `~/ai-core`). |
-| `GITHUB_TOKEN` | ai-core 시 | `repo` 권한으로 `camem2442/ai-core` 읽기. 값을 커밋·로그에 넣지 않는다. |
+| `KC_INSTALL_REF` | no | release tag to install (default `v0.7.2`). |
+| `KC_CLOUD_CLONE_AI_CORE` | no | if `1`, attempt an ai-core clone during install. Default `0` (keycli only). |
+| `KC_CLOUD_AI_CORE_DIR` | no | clone path (default `~/ai-core`). |
+| `GITHUB_TOKEN` | with ai-core | read `camem2442/ai-core` with the `repo` scope. Never put the value in commits or logs. |
 
-`GITHUB_TOKEN`은 [x-access-token URL](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) 패턴으로만 사용한다 (`scripts/cloud-clone-ai-core.sh`). bare `https://github.com/...` clone은 private repo에서 실패할 수 있다.
+Use `GITHUB_TOKEN` only in the [x-access-token URL](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)
+pattern (`scripts/cloud-clone-ai-core.sh`). A bare `https://github.com/...` clone may fail on a
+private repo.
 
-대시보드에서 ai-core를 쓰려면 **Repository dependencies**에 `camem2442/ai-core`를 추가해 빌드/런타임 토큰 scope를 맞춘다.
+To use ai-core from the dashboard, add `camem2442/ai-core` to **Repository dependencies** so
+the build and runtime token scopes match.
 
-## 로컬 개발용 (빌드 아님)
+## For local development (not a build)
 
 ```bash
 cd /path/to/keycli
@@ -41,34 +47,35 @@ export PATH="$HOME/.local/bin:$PATH"
 kc doctor --json
 ```
 
-`build-dev`는 워킹 트리 버전 문자열을 쓰며, Cloud snapshot **install** 경로와 분리한다.
+`build-dev` uses the working tree version string and is separate from the Cloud snapshot
+**install** path.
 
-## 런타임 (에이전트 세션)
+## Runtime (agent session)
 
-install에 ai-core를 넣지 않았으면:
+If ai-core was not included in the install:
 
 ```bash
-export KC_CLOUD_CLONE_AI_CORE=1   # GITHUB_TOKEN은 대시보드 Secret
+export KC_CLOUD_CLONE_AI_CORE=1   # GITHUB_TOKEN is a dashboard Secret
 bash scripts/cloud-clone-ai-core.sh
 ```
 
-또는 `kc`에 GitHub 시크릿이 있으면:
+Or, if `kc` has a GitHub secret:
 
 ```bash
 kc exec --only github -- git clone --origin github \
   https://github.com/camem2442/ai-core.git ~/ai-core
 ```
 
-검증:
+Verify:
 
 ```bash
 test -f ~/ai-core/.cursor/rules/keycli.mdc
-cd ~/ai-core && git remote -v   # remote 이름은 github
+cd ~/ai-core && git remote -v   # the remote name is github
 ```
 
-## 드래프트 빌드 검증
+## Draft build verification
 
-PR 브랜치를 검증할 때 (DB-managed 환경):
+When verifying a PR branch (DB-managed environment):
 
 ```text
 cursor-cloud-trigger-environment-build
@@ -76,9 +83,10 @@ cursor-cloud-trigger-environment-build
   refs = [{ repoUrl: github.com/camem2442/keycli, ref: <branch> }]
 ```
 
-성공 후 `propose-environment-json` + 대시보드 **Save**. Mac install smoke는 이 문서 범위 밖 (**NOT VERIFIED**).
+After success, `propose-environment-json` plus dashboard **Save**. Mac install smoke is outside
+the scope of this document (**NOT VERIFIED**).
 
-## 관련
+## Related
 
 - [agents.md](./agents.md) — `kc push cursor`, transfer
 - Project store: `docs/cloud-ai-core-checkout.md`

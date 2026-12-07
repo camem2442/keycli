@@ -29,16 +29,16 @@ This guide describes source candidates stacked after K10-01 [PR #49](https://git
 
 Local isolated Linux amd64 Go 1.23.2 `go test -race -count=1 ./internal/rotation` passed with compile-time journal package stand-in. Each stack step K10-02 / K10-03 / K10-04 was independently compiled/tested on a cumulative source snapshot. Real KeyCLI Go 1.22.12 module and exact-head GitHub CI **NOT VERIFIED**. Required next gates: full repository source/CI, authenticated Goal host admission, safe disposable provider acceptance, and separate Solo Maintainer merge/release authorization.
 
-## K10-04R: 공급자별 이전 세대 Identity 재검증 (후속 Draft)
+## K10-04R: per-provider re-verification of the previous-generation Identity (follow-up Draft)
 
-이 보강은 K10-04의 기존 `OldCredentialHandle`이 임의 문자열에 불과할 수 있다는 문제를 수정한다. `Finalize`는 이제 **별도 신뢰 호스트의 `VerifyOldCredential` 콜백**과 `RevocationGrant.OldIdentityDigest`를 요구한다. 허가를 받은 뒤에도 실제 이전 자격증명의 Provider / Kind / Account / Resource / Physical ID / Generation / Plan / Proof / Freshness가 일치해야만 `journal.Store.Dispatch`를 호출한다. 임의의 JSON 해시나 검증 콜백 등록 자체는 인증이 아니며, 독립된 공급자 GET/Issuer 원본과 workspace-infra Claim이 필요하다.
+This reinforcement fixes the problem that K10-04's existing `OldCredentialHandle` may be no more than an arbitrary string. `Finalize` now requires **a `VerifyOldCredential` callback on a separate trusted host** and `RevocationGrant.OldIdentityDigest`. Even after being granted, it calls `journal.Store.Dispatch` only when the actual old credential's Provider / Kind / Account / Resource / Physical ID / Generation / Plan / Proof / Freshness all match. An arbitrary JSON hash or registering a verification callback is not authentication; it requires an independent provider GET/Issuer original and a workspace-infra Claim.
 
-| Provider | 처리 가능한 구체적 대상 | 금지된 혼동 |
+| Provider | Concrete targets that can be handled | Prohibited conflation |
 |---|---|---|
-| GitHub | 별도 세대 이름(`*_GEN_<old number>`)을 가진 **Actions Secret**과 불변 repository/owner ID | 원본 외부 API 키 회수, 같은 이름 덮어쓰기, GITHUB_TOKEN/App 단기토큰 회전 |
-| Cloudflare | 정확한 account ID와 **Account API Token ID** | Worker 런타임 Secret / Version 전환을 API Token 폐기로 오인 |
-| Oracle | 정확한 tenancy OCID + Vault Secret OCID + **양의 Secret Version 번호** | Instance Principal 단기신원, 임의 OCID / 버전 0, Delete 예약을 롤백 유예로 오인 |
+| GitHub | **Actions Secret** with a separate generation name (`*_GEN_<old number>`) and immutable repository/owner IDs | Revoking the original external API key, overwriting the same name, rotating GITHUB_TOKEN/App short-lived tokens |
+| Cloudflare | Exact account ID and **Account API Token ID** | Mistaking a Worker runtime Secret / Version switch for API Token revocation |
+| Oracle | Exact tenancy OCID + Vault Secret OCID + **positive Secret Version number** | Instance Principal short-lived identity, arbitrary OCID / version 0, mistaking a scheduled Delete for rollback grace |
 
-GitHub Secret 삭제는 외부 서비스에서 발행한 키의 실제 폐기가 아니므로 Owner가 후속 원본 API 폐기를 별도로 확인한다. Cloudflare는 Token Roll을 기본 사용하지 않으며, OCI Vault의 Secret Version 삭제 예약은 즉시 접근 차단 위험이 있어 마지막 별도 권한 작업으로 수행한다. 모든 Provider 구현은 **실제 원격 쓰기/폐기 없음**의 합성 계약이며, 소유자의 실제 호스트 증거가 없으면 `NOT VERIFIED`다.
+A GitHub Secret deletion is not the actual revocation of a key issued by an external service, so the Owner separately confirms revocation of the original API afterwards. Cloudflare does not use Token Roll by default, and scheduling an OCI Vault Secret Version deletion carries the risk of immediately blocking access, so it is performed last as a separate privileged operation. All Provider implementations are synthetic contracts with **no real remote write/revocation**, and are `NOT VERIFIED` without the owner's real host evidence.
 
-회귀 범위: 3 Provider 정상/오류 identity fixture, 공급자·계정·리소스·물리 ID·세대·증거 누락/만료 거부, 새 증거 hash mismatch, 공급자 읽기 실패, 실제 Revoker 호출 0회 보장, 미확실 응답 `UNKNOWN_EFFECT` 보존. Go 1.23.2 임시 Journal 대체물에서 테스트/race PASS; **실제 Go 1.22 KeyCLI 원장 통합은 별도 검증 대상**.
+Regression scope: 3-Provider normal/error identity fixtures, rejection of missing or expired provider/account/resource/physical ID/generation/evidence, new evidence hash mismatch, provider read failure, guaranteed 0 actual Revoker calls, preservation of uncertain responses as `UNKNOWN_EFFECT`. Test/race PASS with a temporary Journal stand-in on Go 1.23.2; **integration with the real Go 1.22 KeyCLI journal is a separate verification target**.

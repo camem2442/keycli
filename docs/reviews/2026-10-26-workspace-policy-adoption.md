@@ -1,29 +1,29 @@
-# 공통 정책 명시적 채택 — 2026-10-26
+# Explicit adoption of shared policy — 2026-10-26
 
-범위: 독립 `keycli` 저장소의 L1 문서·정책 lock 변경. 기존 JSON 구조와 `local_binding`을 보존했다. 변경 전 깨끗한 `main`의 HEAD는 `0a346da592d0c73d43fb72f30e37ccc95c757d22`.
+Scope: L1 document and policy lock changes in the independent `keycli` repository. Existing JSON structure and `local_binding` were preserved. The HEAD of the clean `main` before the change was `0a346da592d0c73d43fb72f30e37ccc95c757d22`.
 
-## 기준과 직접 근거
+## Baselines and direct evidence
 
-- `source_commit`: `ae5e8378a652cd6d55e28d2bcdf7d113a106b251` → `652dec3cde2b93aa42432d57bb4ae7e6b804ed38` (로컬 workspace-infra commit).
-- 로컬 바인딩 `../../../workspace-infra`는 이 저장소에서 `/Users/k/Developer/workspace-infra`로 해석됨을 확인했다. 누락 시 다른 checkout으로 fallback하지 않는다.
-- 기존 lock의 두 hash는 옛 commit의 `git show` bytes와 일치했다. 새 lock의 두 hash도 새 commit의 committed bytes와 독립 SHA-256 비교했고 같은 정책의 현재 작업 트리 bytes도 일치했다.
+- `source_commit`: `ae5e8378a652cd6d55e28d2bcdf7d113a106b251` → `652dec3cde2b93aa42432d57bb4ae7e6b804ed38` (local workspace-infra commit).
+- Confirmed that the local binding `../../../workspace-infra` resolves to `/Users/k/Developer/workspace-infra` from this repository. If it is missing, there is no fallback to another checkout.
+- The two hashes in the old lock matched the `git show` bytes of the old commit. The two hashes in the new lock were also independently compared with SHA-256 against the committed bytes of the new commit, and the current working-tree bytes of the same policies matched as well.
 - `policies/development-policy.md`: `750ae6f912f1c0fb46799773c95c79a4a46b27298d054797b19d6df6868f4eb5`.
 - `policies/documentation-structure.md`: `d11b1eee289362f1ad703a5b76f9078afcb83dbd0136bb80a7413316e7a3a34d`.
 
-## 검토한 의미 변화
+## Semantic changes reviewed
 
-- 사용자가 유일한 사람 개발자·결정권자다. 임시 executor/coordinator 배정, 실제 writer/resource claim, 컴포넌트·소스·문서 정본 역할을 구별한다. coordinator acceptance는 확인된 통합 범위이며 사람 attestation·실운영 성공을 대체하지 않는다.
-- 같은 stage·scope·target·effects·budget의 기존 승인을 재사용한다. 제품별 엄격한 per-item/plan, pause/resume, 보존, 보안·권한·예산 경계와 실시간 writer claim은 유지한다. blocker는 필요한 사용자 결정, 실제 writer 충돌, 누락된 도구/바인딩, 부족한 증거로 구체화한다.
-- `owner` frontmatter와 기존 status/`NEEDS_OWNER_DECISION` 필드는 유지한다. 이 채택은 코드·DB·schema·API 필드 rename이나 자동 enforcement 구현이 아니다.
-- 옛 pin 이후 이미 커밋된 변화도 함께 채택한다: `git stash` 대신 WIP commit, heavy 검증의 infra `docs/verification.md` 큐·슬롯·진행/출력/증거 규칙 연결, 작은 직접 unit 검사의 dev-feedback 한계. 교차 저장소 meta planning 정본은 infra planning/tracks/catalog이며 과거 Vault/workflow 문서는 해당 정보의 역사 근거다. 아카이브 정리는 별도 사용자 승인 범위다.
-- Linux-first·progressive context와 L1/L2/L3 문서 검증 비용 정책은 유지되는 계약이며 이번 변경으로 새로 구현된 도구가 아니다. 로컬 product 계약·금지·실행 명령을 공통 정책 채택으로 확대하지 않는다.
+- The user is the sole human developer and decision-maker. Distinguishes temporary executor/coordinator assignment, actual writer/resource claims, and the canonical role of components, source and documents. Coordinator acceptance is a confirmed integration scope and does not replace human attestation or real operational success.
+- Reuses existing approval for the same stage, scope, target, effects and budget. Product-specific strict per-item/plan, pause/resume, retention, and security/permission/budget boundaries, plus real-time writer claims, are maintained. Blockers are concretized as a required user decision, an actual writer conflict, missing tooling/binding, or insufficient evidence.
+- Preserves the `owner` frontmatter and the existing status/`NEEDS_OWNER_DECISION` fields. This adoption is not a code/DB/schema/API field rename or automatic enforcement implementation.
+- Also adopts changes already committed since the old pin: WIP commits instead of `git stash`, hooking heavy verification into the infra `docs/verification.md` queue/slot/progress/output/evidence rules, and the dev-feedback limits of small direct unit checks. The canonical cross-repository meta planning authority is infra planning/tracks/catalog, and past Vault/workflow documents are historical evidence for that information. Archive cleanup is a separate user-approved scope.
+- The Linux-first, progressive-context, and L1/L2/L3 document verification cost policies are maintained contracts and are not tools newly implemented by this change. Local product contracts, prohibitions and execution commands are not expanded by adopting the shared policy.
 
-## 검증과 한계
+## Verification and limits
 
-`bash verify.sh --suite docs`, `--suite policy` (비밀 패턴 hygiene만 검사; lock 검증은 아님).
+`bash verify.sh --suite docs`, `--suite policy` (checks secret pattern hygiene only; not lock verification).
 
-위 범위 검사는 exit 0으로 통과했다. `git diff --check`, 새 리뷰/HANDOFF 링크 및 task-only diff도 확인했다. native verifier의 검사 범위와 별개로 위 committed-blob identity를 직접 확인했다. 앱·Go/Swift build/test·Mac UI·실기기·설치·서비스·배포·원격 게시/merge는 이 검증에 포함하지 않는다. 키체인·`~/.kc`·비밀 값·실 push/서비스에는 접근하지 않았다.
+The checks in the above scope passed with exit 0. Also confirmed `git diff --check`, the new review/HANDOFF links, and the task-only diff. Independent of the native verifier's check scope, the committed-blob identities above were verified directly. Apps, Go/Swift build/test, Mac UI, real devices, installation, services, deployment, and remote publish/merge are not included in this verification. No access was made to the keychain, `~/.kc`, secret values, or real push/services.
 
-독립 parent 검토에서 네 파일의 실제 diff·이 기록을 확인했고 발견 사항 없이 로컬 task-only commit을 승인했다. 원격 게시·merge는 수행하지 않는다.
+An independent parent review confirmed the actual diff of the four files and this record, and approved the local task-only commit with no findings. No remote publish or merge was performed.
 
-현재 제품·운영 상태와 다음 작업은 [HANDOFF](../../HANDOFF.md)가 유지한다. 이 기록은 정책 채택 근거이며 제품 인수를 승격하지 않는다.
+Current product and operational state and the next work are maintained by [HANDOFF](../../HANDOFF.md). This record is the basis for policy adoption and does not promote product acceptance.

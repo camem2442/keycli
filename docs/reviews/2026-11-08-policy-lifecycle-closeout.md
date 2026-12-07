@@ -1,71 +1,71 @@
-# 2026-11-08 정책·전송 계층 마감 (PR #30–#39)
+# 2026-11-08 policy and transport layer closeout (PR #30–#39)
 
-하루 동안 정책 계층과 전송 경로를 닫은 범위를 한 곳에 모은다. 이 문서는 **요약**이며,
-각 항목의 정본은 연결된 영수증이다.
+This brings together in one place the scope closed for the policy layer and transport paths during the day. This document is a **summary**,
+and the canonical source for each item is the linked receipt.
 
-> **역사 문서 (2026-11-22):** 이 문서는 PR #30–#39 시점의 마감 기록이다. 현재 상태와
-> 계획은 `HANDOFF.md`와 최신 `docs/reviews/`가 소유한다. 아래 import 항목은 **단일
-> writer 조건**에서만 성립하며, 동시 writer 보호는 NOT VERIFIED다.
+> **Historical document (2026-11-22):** This document is the closeout record as of PR #30–#39. Current state and
+> plans are owned by `HANDOFF.md` and the latest `docs/reviews/`. The import items below hold only under the
+> **single-writer condition**, and concurrent-writer protection is NOT VERIFIED.
 
-- 기준 바이너리: `kc version v0.7.2-50-g513414b (513414b)`
-- 저장소: `camem2442/keycli`
-- 모든 PR은 `main`에 머지 커밋으로 병합됨
+- Baseline binary: `kc version v0.7.2-50-g513414b (513414b)`
+- Repository: `camem2442/keycli`
+- All PRs were merged into `main` as merge commits
 
-## 1. PR 목록
+## 1. PR list
 
-| PR | 결과 | 핵심 |
+| PR | Result | Key point |
 | --- | --- | --- |
-| [#30](https://github.com/camem2442/keycli/pull/30) | `b69c3b6` | `[policy.agent.*] deny` 추가, 잘못된 글로브는 조용히 무시되지 않음 |
-| [#31](https://github.com/camem2442/keycli/pull/31) | `b5ccc69` | Mac 라이브 적용 검증([영수증](2026-11-08-policy-deny-live-enforcement.md)) |
-| [#32](https://github.com/camem2442/keycli/pull/32) | `fc5bf75` | 잘못된 글로브가 진단 명령까지 막지 않게 (명령 단위 거부 + fail-closed) |
-| [#33](https://github.com/camem2442/keycli/pull/33) | `043029f` | 거부 사유 `deny_hit`/`not_allowed`/`invalid_pattern` + 매칭 규칙 노출 |
-| [#34](https://github.com/camem2442/keycli/pull/34) | `4de3d12` | 증거 4경로 보완, "필드 추가는 v1 유지" 규칙을 AGENTS.md에 고정 |
-| [#35](https://github.com/camem2442/keycli/pull/35) | `c6e931b` | Cursor Cloud allowlist 파일럿([영수증](2026-11-08-kc-cursor-cloud-p3-01.md)) |
+| [#30](https://github.com/camem2442/keycli/pull/30) | `b69c3b6` | Added `[policy.agent.*] deny`; invalid globs are not silently ignored |
+| [#31](https://github.com/camem2442/keycli/pull/31) | `b5ccc69` | Mac live-enforcement verification ([receipt](2026-11-08-policy-deny-live-enforcement.md)) |
+| [#32](https://github.com/camem2442/keycli/pull/32) | `fc5bf75` | Invalid globs no longer block diagnostic commands (per-command rejection + fail-closed) |
+| [#33](https://github.com/camem2442/keycli/pull/33) | `043029f` | Denial reasons `deny_hit`/`not_allowed`/`invalid_pattern` + matching rule exposure |
+| [#34](https://github.com/camem2442/keycli/pull/34) | `4de3d12` | Filled the 4 evidence paths, pinned the "adding fields keeps v1" rule in AGENTS.md |
+| [#35](https://github.com/camem2442/keycli/pull/35) | `c6e931b` | Cursor Cloud allowlist pilot ([receipt](2026-11-08-kc-cursor-cloud-p3-01.md)) |
 | [#36](https://github.com/camem2442/keycli/pull/36) | `0c94333` | `kc policy show` / `validate` |
-| [#37](https://github.com/camem2442/keycli/pull/37) | `496b89e` | Cursor 별칭 경유 실 PUT → 목록 → DELETE([영수증](2026-11-08-kc-p4-cursor-alias-put.md)) |
-| [#38](https://github.com/camem2442/keycli/pull/38) | `d62b781` | `kc push cloudflare` 일회성 Worker([영수증](2026-11-08-kc-p4-cloudflare-push.md)) |
-| [#39](https://github.com/camem2442/keycli/pull/39) | `513414b` | import 덮어쓰기 거부 + 만료·회전 소유권([문서](2026-11-08-credential-lifecycle-ownership.md)) |
+| [#37](https://github.com/camem2442/keycli/pull/37) | `496b89e` | Real PUT through the Cursor alias → list → DELETE ([receipt](2026-11-08-kc-p4-cursor-alias-put.md)) |
+| [#38](https://github.com/camem2442/keycli/pull/38) | `d62b781` | `kc push cloudflare` one-off Worker ([receipt](2026-11-08-kc-p4-cloudflare-push.md)) |
+| [#39](https://github.com/camem2442/keycli/pull/39) | `513414b` | import overwrite rejection + expiry/rotation ownership ([document](2026-11-08-credential-lifecycle-ownership.md)) |
 
-## 2. 지금 실제로 되는 것
+## 2. What actually works now
 
-| 기능 | 확인 |
+| Feature | Confirmation |
 | --- | --- |
-| `deny`가 `allow`보다 먼저 평가 | 단위 + Mac 라이브 |
-| 거부 시 자식 프로세스 미실행 | Mac + Cursor Cloud VM |
-| 거부 사유·매칭 규칙 노출 | `ls --json`, `policy check`, audit |
-| 잘못된 글로브 | 진단 명령 외 전부 exit 1, 평가는 fail-closed |
-| `policy show` / `validate` | 구현 + 단위 테스트 |
-| Cursor alias → canonical PUT | 실 환경 왕복 |
-| `kc push cloudflare` | 일회성 Worker 실 PUT 후 삭제 |
-| import 덮어쓰기 | `--force` 없으면 거부(**단일 writer 조건**), 만료 없음 경고 |
+| `deny` evaluated before `allow` | unit + Mac live |
+| Child process not started on denial | Mac + Cursor Cloud VM |
+| Denial reason and matching rule exposed | `ls --json`, `policy check`, audit |
+| Invalid glob | exit 1 for everything except diagnostic commands, evaluation is fail-closed |
+| `policy show` / `validate` | implementation + unit tests |
+| Cursor alias → canonical PUT | round trip in a real environment |
+| `kc push cloudflare` | one-off Worker real PUT then deletion |
+| import overwrite | rejected without `--force` (**single-writer condition**), warns on missing expiry |
 
-## 3. NOT VERIFIED (덮지 않은 것)
+## 3. NOT VERIFIED (what is not covered)
 
-- **다중 에이전트 동시 적용**, Codex/Claude 1턴, Mac GUI/TUI 네이티브 인수
-- **동시 writer의 원자적 no-overwrite**: 무가드 import는 목록 확인과 `Resolver.Set`이
-  분리되어 있어, 그 사이 같은 이름을 만드는 동시 writer는 보호되지 않는다. 거부는
-  단일 writer에서만 확인했다.
-- Cursor Cloud: `policy_digest` 재현, `pin_match`, GUI 주입, `--repos` 범위
-- Cloudflare: `--worker-env`, 다중 시크릿, 롤백, 무료 플랜 한도
-- `deny` 기능은 릴리스 `v0.7.2` 바이너리에 **없음** — 파일럿은 allowlist 계약만 검증했다
+- **Simultaneous application by multiple agents**, a Codex/Claude single turn, Mac GUI/TUI native acceptance
+- **Atomic no-overwrite for concurrent writers**: in unguarded import, the listing check and `Resolver.Set` are
+  separate, so a concurrent writer that creates the same name in between is not protected. Rejection was
+  confirmed only for a single writer.
+- Cursor Cloud: `policy_digest` reproduction, `pin_match`, GUI injection, `--repos` scope
+- Cloudflare: `--worker-env`, multiple secrets, rollback, free plan limits
+- The `deny` feature is **absent** from the release `v0.7.2` binary — the pilot verified only the allowlist contract
 
-## 4. 운영상 발견
+## 4. Operational findings
 
-1. **정책 allowlist는 보안 경계가 아니다** — `KC_AGENT`는 같은 UID가 바꿀 수 있다. 경계는 토큰 scope·만료다.
-2. **진단 도구가 막히면 복구가 막힌다** — 설정 오류는 명령 단위로 거부하고 `doctor`/`policy`는 남긴다.
-3. **일회성 Editor 토큰은 자기 삭제가 403** — 회수는 발급 주체가 해야 한다.
-4. **`wrangler secret put`은 즉시 배포** — 검증은 일회성 Worker에서.
-5. **import는 만료를 싣지 않는다** — 회전 소유자를 사람이 명시해야 한다.
+1. **The policy allowlist is not a security boundary** — `KC_AGENT` can be changed by the same UID. The boundary is token scope and expiry.
+2. **If diagnostic tools are blocked, recovery is blocked** — reject configuration errors per command and leave `doctor`/`policy` available.
+3. **A one-off Editor token gets 403 on self-deletion** — revocation must be done by the issuing party.
+4. **`wrangler secret put` deploys immediately** — verify with a one-off Worker.
+5. **import carries no expiry** — the rotation owner must be specified by a human.
 
-## 5. 남은 단계
+## 5. Remaining steps
 
-| 단계 | 상태 |
+| Step | Status |
 | --- | --- |
-| P5 검증 통합 (receipt `policy_digest`, workspace-infra 연결) | 대기 |
-| P6 v0.8.0 제안 | P3·P4 영수증 이후 |
+| P5 verification integration (receipt `policy_digest`, workspace-infra link) | pending |
+| P6 v0.8.0 proposal | after the P3 and P4 receipts |
 
-## 6. 참고: 별개 스레드
+## 6. Note: separate thread
 
-DEV-CF Secret 이관(Issue #200, `dev_cf_worker_read`, gateway 3/15 staging)은 이 문서의 범위가
-아니다. 해당 토큰은 2026-11-09T06:56Z 만료이며, 재발급 절차는
-[소유권 문서](2026-11-08-credential-lifecycle-ownership.md)에 있다.
+The DEV-CF Secret migration (Issue #200, `dev_cf_worker_read`, gateway 3/15 staging) is outside the scope of
+this document. That token expires at 2026-11-09T06:56Z, and the reissue procedure is in the
+[ownership document](2026-11-08-credential-lifecycle-ownership.md).

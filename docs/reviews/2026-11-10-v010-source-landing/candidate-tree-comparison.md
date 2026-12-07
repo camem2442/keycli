@@ -4,9 +4,9 @@ owner: keycli-delivery
 last_verified_commit: 7bbc01d533a0c7ca9eb8ff43cf51878f42289ace
 ---
 
-# 후보 Tree 비교
+# Candidate Tree comparison
 
-## 계보
+## Lineage
 
 ```
 main 4c972d98 (tree 6568e233, 218 paths)
@@ -16,21 +16,22 @@ main 4c972d98 (tree 6568e233, 218 paths)
             └─ #56 54b087e3 ── #58 d9255689 ──┬─ #62 dd77ef65
                                               └─ #60 010d4d37 ── #63 18ff271c
 
-검증 전용 (병합 금지)
+verification-only (must not be merged)
  #54 76fb6afd  tree 2077e2b7  (260 paths)  = #47 + #48/#50 + #49..#53
  #57 60dca535  tree 56bd06c9  (263 paths)  = #54 + #55 + #56
  #61 2ce3ccb0  tree ac5c3d4a  (278 paths)  = #57 + #59 + #60 (+ #62/#63 blob)
 
-정식 후보 (신규)
- landing 7bbc01d5  tree ee735340  (278 paths) = 14개 소유 PR 합집합
+formal candidate (new)
+ landing 7bbc01d5  tree ee735340  (278 paths) = union of the 14 owning PRs
 ```
 
-## 포함 관계 실측
+## Measured containment
 
-기준은 "각 PR이 **최종 소유자**인 경로의 blob이 해당 Tree에 있는가"다.
-(예: `version_observe.go`는 #50이 만들고 #55가 고쳤으므로 최종 소유자는 #55)
+The criterion is "does the Tree contain the blob of the path for which each PR is the
+**final owner**". (For example, `version_observe.go` was created by #50 and fixed by #55,
+so its final owner is #55.)
 
-| PR | 최종 소유 경로 | 후보 `ee735340` | #61 `ac5c3d4a` | #57 `56bd06c9` | #54 `2077e2b7` |
+| PR | Final-owned paths | candidate `ee735340` | #61 `ac5c3d4a` | #57 `56bd06c9` | #54 `2077e2b7` |
 |---|---|---|---|---|---|
 | #47 | 30 | 30/30 | 30/30 | 30/30 | 30/30 |
 | #48 | 1 | 1/1 | 1/1 | 1/1 | 1/1 |
@@ -40,37 +41,39 @@ main 4c972d98 (tree 6568e233, 218 paths)
 | #49 | 2 | 2/2 | 2/2 | 2/2 | 2/2 |
 | #51 | 2 | 2/2 | 2/2 | 2/2 | 2/2 |
 | #52 | 2 | 2/2 | 2/2 | 2/2 | 2/2 |
-| #53 | 0 (전부 #56이 후속 수정) | — | — | — | — |
+| #53 | 0 (all subsequently modified by #56) | — | — | — | — |
 | #56 | 6 | **6/6** | **5/6** | 5/6 | 0/6 |
 | #58 | 5 | 5/5 | 5/5 | 0/5 | 0/5 |
 | #62 | 1 | 1/1 | 1/1 | 0/1 | 0/1 |
 | #60 | 3 | 3/3 | 3/3 | 0/3 | 0/3 |
 | #63 | 3 | 3/3 | 3/3 | 0/3 | 0/3 |
 
-해석:
+Interpretation:
 
-- #54는 #48/#50/#49~#53만 담는다. #55 이후 수정이 없으므로 **현행 소스가 아니다.**
-- #57은 #55/#56까지 담는다. #59 이후(#58/#60/#62/#63)가 없어 **현행 소스가 아니다.**
-- #61은 #63까지 코드가 모두 들어 있으나 **#56의 문서 1건이 #53 시점으로 되돌아가 있다.**
-- 후보는 14개 PR의 최종 blob을 **전부** 담는다.
+- #54 contains only #48/#50/#49~#53. Since there are no changes after #55, it is **not current source.**
+- #57 contains up to #55/#56. Since #59 onward (#58/#60/#62/#63) is missing, it is **not current source.**
+- #61 contains all the code through #63, but **one of #56's documents has reverted to the #53 state.**
+- The candidate contains **all** the final blobs of the 14 PRs.
 
-## Tree-level 요약
+## Tree-level summary
 
-| Tree | 출처 | 경로 수 | 후보와 차이 | 상태 |
+| Tree | Source | Path count | Difference from candidate | Status |
 |---|---|---|---|---|
-| `ee735340` | 신규 후보 `7bbc01d5` | 278 | — | **LANDING_CANDIDATE** |
-| `ac5c3d4a` | #61 head / CI checkout | 278 | 1 (docs) | 검증 전용, 병합 금지 |
-| `56bd06c9` | #57 head | 263 | 16 | 검증 전용, 병합 금지 |
-| `2077e2b7` | #54 head | 260 | 23 | 검증 전용, 병합 금지 |
-| `6568e233` | main `4c972d98` | 218 | 65 (60 added / 5 modified) | 기준선 |
+| `ee735340` | new candidate `7bbc01d5` | 278 | — | **LANDING_CANDIDATE** |
+| `ac5c3d4a` | #61 head / CI checkout | 278 | 1 (docs) | verification-only, must not be merged |
+| `56bd06c9` | #57 head | 263 | 16 | verification-only, must not be merged |
+| `2077e2b7` | #54 head | 260 | 23 | verification-only, must not be merged |
+| `6568e233` | main `4c972d98` | 218 | 65 (60 added / 5 modified) | baseline |
 
-## 왜 후보를 #61 Tree에 맞추지 않았는가
+## Why the candidate was not aligned to the #61 Tree
 
-#61 Tree를 그대로 후보로 쓰면 "CI가 검증한 그 Tree"라는 장점이 있지만,
-그 대가로 **#56이 추가한 K10-04R 문서 절을 잃는다**(삭제 14줄). 소유 PR의 산출물을
-검증 편의를 위해 버리는 것은 소스 정합성 요구에 반한다. 코드 동작은 동일하므로,
-문서 1건 차이는 [ci-evidence-reuse.md](ci-evidence-reuse.md)에 명시적으로 기록하고
-재사용 범위를 코드 동등으로 제한했다.
+Using the #61 Tree as the candidate as-is has the advantage of being "the very Tree CI
+verified", but the price is **losing the K10-04R document section added by #56** (14 deleted
+lines). Discarding an owning PR's output for verification convenience contradicts the source
+parity requirement. Since code behavior is identical, the single-document difference is
+explicitly recorded in [ci-evidence-reuse.md](ci-evidence-reuse.md) and the reuse scope was
+limited to code equivalence.
 
-#61 Tree를 그대로 쓰고 싶다면 대안은 `docs/guides/credential-rotation-lifecycle.md`만
-`#56` blob(`449296d2`)으로 되돌리는 단일 blob 수정이며, 결과 Tree는 후보와 같아진다.
+If you want to use the #61 Tree as-is, the alternative is a single blob fix that restores only
+`docs/guides/credential-rotation-lifecycle.md` to the `#56` blob (`449296d2`), and the
+resulting Tree becomes identical to the candidate.
