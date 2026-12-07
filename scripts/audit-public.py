@@ -119,7 +119,7 @@ def releases(metadata, root):
     items = json.loads(metadata.read_text(encoding="utf-8"))
     if not isinstance(items, list) or not items:
         raise ValueError("expected release metadata array")
-    seen, checked = set(), 0
+    seen, checked, hits = set(), 0, Counter()
     for item in items:
         tag = item["tag_name"]
         if not SAFE.fullmatch(tag) or tag in seen or item.get("draft"):
@@ -144,6 +144,12 @@ def releases(metadata, root):
             if path.is_symlink() or not path.is_file() or path.stat().st_size != asset["size"]:
                 raise ValueError("asset type or size mismatch")
             observed[name] = digest(path)
+            if path.stat().st_size > LIMIT:
+                raise ValueError("asset exceeds screening size limit")
+            data = path.read_bytes()
+            for label, pattern in PATTERNS.items():
+                if pattern.search(data):
+                    hits[label] += 1
             if asset.get("digest") != "sha256:" + observed[name]:
                 raise ValueError("missing or mismatched API digest")
         sums = {}
@@ -155,7 +161,8 @@ def releases(metadata, root):
         if sums != {k: v for k, v in observed.items() if k != "SHA256SUMS"}:
             raise ValueError("manifest and asset bytes disagree")
         checked += len(assets)
-    return {"release_count": len(seen), "verified_asset_bytes": checked}
+    return {"release_count": len(seen), "assets_verified_by_bytes": checked,
+            "candidate_assets": dict(hits)}
 
 def self_test():
     with tempfile.TemporaryDirectory() as temp:
@@ -186,7 +193,7 @@ def self_test():
             "assets": [{"name": p.name, "size": p.stat().st_size,
                         "digest": "sha256:" + digest(p)} for p in (binary, sums)]}]),
             encoding="utf-8")
-        assert releases(meta, root)["verified_asset_bytes"] == 2
+        assert releases(meta, root)["assets_verified_by_bytes"] == 2
         binary.write_bytes(b"x" * binary.stat().st_size)
         try:
             releases(meta, root)
@@ -216,8 +223,9 @@ def main():
             if not report["complete_for_local_reachable_objects"]:
                 return 2
             return int(bool(report["candidate_objects_or_entries"]))
-        print(json.dumps(releases(args.metadata, args.root), sort_keys=True))
-        return 0
+        report = releases(args.metadata, args.root)
+        print(json.dumps(report, sort_keys=True))
+        return int(bool(report["candidate_assets"]))
     except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError):
         # Do not expose filenames, source bytes, identifiers or subprocess output.
         print("audit-public: incomplete or inconsistent input; no clean verdict")
