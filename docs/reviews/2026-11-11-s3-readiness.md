@@ -38,7 +38,7 @@ CREDENTIAL_ISOLATION          NOT_VERIFIED
 | KeyRing implementation | **None** (test fake only) |
 | Provider implementation | **None** (test fake only) |
 | Transport layer | **None** (zero `net.Listen`/`http.Server`) |
-| Tailscale | `galaxy-z-flip3-5g` (100.111.62.94) observed **active** on the tailnet |
+| Tailscale | `<tailnet-device>` (100.x.y.z) observed **active** on the tailnet |
 | SSH config Host entries | None (no Flip3 alias defined in `~/.ssh/config`) |
 | Flip3 approval document | **None** (infra `docs/planning/flip3-*.md` is a workflow plan, not approval for this use) |
 | Lima VM | `kc-isolation-20261111` kept Stopped (not started) |
@@ -104,7 +104,7 @@ Prohibitions (reflected in the design):
 ## Approval request (work starts once only this is confirmed)
 
 1. **Approval to use Flip3**: whether it may be accessed and run as a writer during S3.
-2. **Access path**: whether the tailnet address `100.111.62.94` is used, the username, and the SSH/terminal method (Termux?).
+2. **Access path**: whether the tailnet address `100.x.y.z` is used, the username, and the SSH/terminal method (Termux?).
 3. **Installation scope**: whether a Go toolchain or a single static binary may be placed on Flip3.
 4. **Tailnet policy**: confirm that only existing connections are used without ACL changes.
 
@@ -162,3 +162,5 @@ so the S3 principle of not using source IP for authentication holds unchanged.
 
 - Whether Flip3 may be used as a writer (approval for remote execution)
 - How to run the signing client on Flip3: (a) Termux Python script, (b) a static Go binary cross-compiled on the Mac (linux/arm64)
+
+Private environment identifiers in this record are masked as `100.x.y.z`, `<tailnet-device>` and `/Users/<user>`. Observed results, dates and decisions are unchanged.

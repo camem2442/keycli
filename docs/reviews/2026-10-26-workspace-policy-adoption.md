@@ -5,7 +5,7 @@ Scope: L1 document and policy lock changes in the independent `keycli` repositor
 ## Baselines and direct evidence
 
 - `source_commit`: `ae5e8378a652cd6d55e28d2bcdf7d113a106b251` → `652dec3cde2b93aa42432d57bb4ae7e6b804ed38` (local workspace-infra commit).
-- Confirmed that the local binding `../../../workspace-infra` resolves to `/Users/k/Developer/workspace-infra` from this repository. If it is missing, there is no fallback to another checkout.
+- Confirmed that the local binding `../../../workspace-infra` resolves to `~/Developer/workspace-infra` from this repository. If it is missing, there is no fallback to another checkout.
 - The two hashes in the old lock matched the `git show` bytes of the old commit. The two hashes in the new lock were also independently compared with SHA-256 against the committed bytes of the new commit, and the current working-tree bytes of the same policies matched as well.
 - `policies/development-policy.md`: `750ae6f912f1c0fb46799773c95c79a4a46b27298d054797b19d6df6868f4eb5`.
 - `policies/documentation-structure.md`: `d11b1eee289362f1ad703a5b76f9078afcb83dbd0136bb80a7413316e7a3a34d`.

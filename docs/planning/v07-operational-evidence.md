@@ -50,7 +50,7 @@
 | Outcome | exit **0**, dry-run preview (no real PUT) |
 | Unit tests | `./internal/config/...` + `./internal/target/cursor/...` PASS |
 
-**Ops footgun:** `/Users/k/bin/kc` may still be a pre–KC-57 build; use `~/.local/bin/kc` or reinstall from `main`.
+**Ops footgun:** `~/bin/kc` may still be a pre–KC-57 build; use `~/.local/bin/kc` or reinstall from `main`.
 
 **Status:** **COMPLETE** (dry-run only).
 
