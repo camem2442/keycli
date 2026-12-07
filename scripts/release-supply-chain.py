@@ -135,6 +135,15 @@ def schema_validate(document, schema_path):
 
 def validate_document(document):
     """Fail closed on the SBOM mistakes this generator must not repeat."""
+    if document.get("bomFormat") != "CycloneDX":
+        raise ValueError("not a CycloneDX document")
+    if not str(document.get("specVersion", "")).startswith("1."):
+        raise ValueError("missing or unsupported specVersion")
+    metadata_component = document.get("metadata", {}).get("component", {})
+    if not metadata_component.get("name") or not metadata_component.get("version"):
+        raise ValueError("metadata component needs a name and version")
+    if not document.get("components"):
+        raise ValueError("no components: an empty SBOM proves nothing")
     for component in document.get("components", []):
         name = component.get("name", "?")
         # Every library component here comes from a module linked into a shipped
@@ -329,6 +338,11 @@ def self_test():
                 lambda d: d["metadata"]["component"]["components"][0].__setitem__(
                     "hashes", [{"alg": "SHA-256", "content": "invalid"}]),
                 lambda d: d["metadata"]["component"].__setitem__("components", []),
+                lambda d: d.__setitem__("components", []),
+                lambda d: d.pop("bomFormat"),
+                lambda d: d.pop("metadata"),
+                lambda d: d["metadata"]["component"].pop("version"),
+                lambda d: d.__setitem__("specVersion", "9.9"),
             ):
                 broken = json.loads(json.dumps(document))
                 mutate(broken)
