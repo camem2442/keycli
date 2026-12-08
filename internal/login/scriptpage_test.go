@@ -458,6 +458,20 @@ globalThis.document = doc;
 	}
 }
 
+// TestDetectCaptchaSelectorStaysNarrow guards the rule that made Naver's plain
+// login page look challenged: a captcha-labelled container is present on every
+// page, so only the answer field or the challenge image may count.
+func TestDetectCaptchaSelectorStaysNarrow(t *testing.T) {
+	if strings.Contains(exprDetect, `[class*="captcha" i]`) {
+		t.Fatal("exprDetect matches a captcha container class, which is present on ordinary pages")
+	}
+	for _, want := range []string{`input[id*="captcha" i]`, `img[src*="captcha" i]`} {
+		if !strings.Contains(exprDetect, want) {
+			t.Fatalf("exprDetect lost %s", want)
+		}
+	}
+}
+
 // TestDetectIgnoresHiddenCaptchaTemplate makes sure a hidden captcha block that
 // ships with the page does not force a handoff on a normal login form.
 func TestDetectIgnoresHiddenCaptchaTemplate(t *testing.T) {
