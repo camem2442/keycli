@@ -61,6 +61,8 @@ run_docs() {
   python3 -B "$ROOT/scripts/audit-public.py" self-test
   python3 -B "$ROOT/scripts/release-supply-chain.py" self-test
   bash -n "$ROOT/scripts/verify-mcp-binary.sh"
+  bash -n "$ROOT/scripts/otp-enroll.sh"
+  bash "$ROOT/scripts/tests/test-otp-enroll.sh"
   bash "$ROOT/scripts/tests/test-device-debt.sh"
   python3 -B "$ROOT/scripts/tests/test-dev-cas-pilot.py"
   python3 -B "$ROOT/scripts/tests/test-dev-release-strict.py"
