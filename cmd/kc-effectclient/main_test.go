@@ -27,7 +27,11 @@ import (
 )
 
 func TestInstalledEffectClientModes(t *testing.T) {
-	binary := filepath.Join(t.TempDir(), "kc-effectclient")
+	buildDir := t.TempDir()
+	if err := os.Chmod(buildDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	binary := filepath.Join(buildDir, "kc-effectclient")
 	build := []string{"build", "-o", binary}
 	if runtime.GOOS == "darwin" && strings.HasPrefix(runtime.Version(), "go1.22") {
 		// Go 1.22's internal linker omits the LC_UUID required by newer macOS.
@@ -117,6 +121,11 @@ func TestLoadOrigin(t *testing.T) {
 	}
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
+		t.Fatal(err)
+	}
+	// t.TempDir() follows the process umask, so a host with umask 002 leaves
+	// the directory group-writable and the private-file check rejects it.
+	if err := os.Chmod(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, "client.json")
@@ -532,6 +541,11 @@ func TestOperationalRefusesBeforeReadingKey(t *testing.T) {
 	}
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
+		t.Fatal(err)
+	}
+	// t.TempDir() follows the process umask, so a host with umask 002 leaves
+	// the directory group-writable and the private-file check rejects it.
+	if err := os.Chmod(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	keyFile := filepath.Join(dir, "session.key")

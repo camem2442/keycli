@@ -119,6 +119,11 @@ func TestInstalledRotationCommands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The journal rejects group-writable ancestors, and t.TempDir follows the
+	// process umask, so normalize the mode instead of relying on umask 022.
+	if err := os.Chmod(parent, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	binary := filepath.Join(parent, "kc")
 	build := []string{"build", "-o", binary}
 	if runtime.GOOS == "darwin" && strings.HasPrefix(runtime.Version(), "go1.22") {

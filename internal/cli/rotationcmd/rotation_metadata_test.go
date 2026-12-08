@@ -113,6 +113,11 @@ func TestRotationStatusUsesLocalUnverifiedProjection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The journal rejects group-writable ancestors, and t.TempDir follows the
+	// process umask, so normalize the mode instead of relying on umask 022.
+	if err := os.Chmod(parent, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	store := journal.Store{Root: filepath.Join(parent, "journal")}
 	plan, err := buildRotationPlan(writeRotationInputFixture(t, rotationInputFixture, 0600))
 	if err != nil {

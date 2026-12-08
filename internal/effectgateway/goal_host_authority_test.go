@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -102,6 +103,11 @@ func makeR0(t *testing.T) *r0Fixture {
 	}
 	parent, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
+		t.Fatal(err)
+	}
+	// t.TempDir follows the process umask; a host with umask 002 leaves the
+	// directory group-writable and the journal rejects it as an ancestor.
+	if err := os.Chmod(parent, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	provider := &r0Provider{}

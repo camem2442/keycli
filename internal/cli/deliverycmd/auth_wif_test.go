@@ -19,6 +19,11 @@ func TestWIFCheckRegistration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// t.TempDir follows the process umask; a host with umask 002 leaves the
+	// directory group-writable and the private-file check rejects it.
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	path := filepath.Join(dir, "registration.json")
 	for _, tc := range []struct {
 		name, model string
