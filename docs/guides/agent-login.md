@@ -176,6 +176,7 @@ kc login approve github.com --credential github.com-camem2442-gmail.com \
 | site | `otp_path` | checked on | notes |
 |---|---|---|---|
 | `github.com` | `["More options", "Authenticator app"]` | 2026-12-06 | `/sessions/two-factor/webauthn` → `/sessions/two-factor/app`. If the on-screen text changes, it stops safely with `otp_path_missing`. |
+| `nid.naver.com` | none | re-checked 2026-12-08 | The form holds a passkey-login control before the real submit button; a containing label match clicked the passkey one and the page cleared the password. Submit controls now prefer an exact label, then a real submit input, and never pick a passkey or SSO control. A failed submit injects the site's own image captcha (`img#captchaimg` + `input#captcha`), which is reported as `needs_user` + `captcha` instead of `login_unconfirmed`. |
 | `accounts.google.com` | `["다른 방법 시도", "비밀번호 입력"]` | 2026-12-06, re-checked 2026-12-08 | `/challenge/pk` (passkey) → `/challenge/selection` → `/challenge/pwd` → second-factor screen. A two-step-verification account does have a password step on this path, but the second factor is still a human handoff (`passkey`/phone/SMS). On 2026-12-08 Google's challenge pages rendered the method choice several seconds late, so the automatic clicks timed out with `otp_path_missing` and a human chose the method. |
 
 - A step clicks only a **visible control with an exact match** (no partial matches, no hidden elements).

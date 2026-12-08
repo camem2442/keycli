@@ -171,6 +171,14 @@ const (
   for (let i = 0; i < DOCS.length && !captcha; i++) {
     try {
       captcha = !!DOCS[i].querySelector('iframe[src*="captcha" i], iframe[src*="challenges.cloudflare.com"], .g-recaptcha, .h-captcha, .cf-turnstile, [data-sitekey], [id*="turnstile" i], [class*="turnstile" i]');
+      // A site can serve its own image challenge instead of a third-party
+      // widget: Naver renders <img id="captchaimg"> next to <input id="captcha">
+      // only after a submit fails. Match those by name, and only when visible,
+      // so a hidden template in the page does not force a handoff.
+      if (!captcha) {
+        const nodes = DOCS[i].querySelectorAll('img[id*="captcha" i], input[id*="captcha" i], [class*="captcha" i]');
+        for (let j = 0; j < nodes.length && !captcha; j++) captcha = isVisible(nodes[j]);
+      }
     } catch (e) { captcha = false; }
   }
   let passkey = false;
@@ -252,7 +260,16 @@ const (
   };
   const el = pick('otp') || pick('password') || pick('username');
   if (!el) return false;
+  // A page can hold several controls whose text contains a submit word, and a
+  // passkey or SSO control often comes first in document order. Clicking it
+  // never submits the password form, so those controls are refused by name and
+  // an exact submit label is preferred over a containing one.
+  const excluded = function (b) {
+    const text = [b.innerText, b.value, b.getAttribute('aria-label')].join(' ').toLowerCase();
+    return /with\s+(google|apple|microsoft|github|facebook|sso|saml)|passkey|security key|biometric|패스키|보안\s*키|생체/.test(text);
+  };
   const intent = function (b) {
+    if (excluded(b)) return false;
     const text = [b.innerText, b.value, b.getAttribute('aria-label')].join(' ').toLowerCase();
     return /(sign\s*in|log\s*in|login|continue|next|submit|verify|확인|로그인|계속|다음)/.test(text);
   };
@@ -263,7 +280,17 @@ const (
       buttons = Array.prototype.slice.call(form.querySelectorAll('button, input[type="submit"], input[type="image"]'));
     } catch (e) { buttons = []; }
     const usable = buttons.filter(function (b) { return isVisible(b) && !b.disabled; });
-    const target = usable.find(intent) || null;
+    // Order matters: an exact submit label, then a real submit input, then a
+    // control that merely contains a submit word. The last step still refuses a
+    // passkey or SSO control so the password form is not abandoned.
+    const strict = function (b) {
+      const text = [b.innerText, b.value, b.getAttribute('aria-label')].join(' ').replace(/\s+/g, ' ').trim().toLowerCase();
+      if (excluded(b)) return false;
+      return /^(submit|sign in|log in|login|continue|next|verify|확인|로그인|계속|다음)(\s*(→|»|>))?$/.test(text);
+    };
+    const target = usable.find(strict) ||
+      usable.find(function (b) { return !excluded(b) && (b.type || '').toLowerCase() === 'submit'; }) ||
+      usable.find(intent) || null;
     if (target) {
       try { target.click(); return true; } catch (e) {}
     }
