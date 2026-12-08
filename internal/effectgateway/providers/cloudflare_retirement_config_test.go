@@ -41,6 +41,11 @@ func TestRetirementEvidenceRequiresEnrolledSignerAndExactOperation(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
+	// t.TempDir follows the process umask; a host with umask 002 leaves the
+	// directory group-writable and the private-file checks reject it.
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	path := filepath.Join(dir, "evidence.json")
 	for _, tc := range []struct {
 		name, operation, mutation string
@@ -95,6 +100,11 @@ func TestLoadRetirementRegistersRecoveryForExactOperation(t *testing.T) {
 	}
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
+		t.Fatal(err)
+	}
+	// t.TempDir follows the process umask; a host with umask 002 leaves the
+	// directory group-writable and the private-file checks reject it.
+	if err := os.Chmod(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	accountFile, revokerFile := filepath.Join(dir, "account"), filepath.Join(dir, "revoker")

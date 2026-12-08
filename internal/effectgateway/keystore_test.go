@@ -16,6 +16,11 @@ func sessionTestDir(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// t.TempDir follows the process umask; a host with umask 002 leaves the
+	// directory group-writable and the private-file checks reject it.
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	return dir
 }
 
