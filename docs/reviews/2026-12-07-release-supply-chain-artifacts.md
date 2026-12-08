@@ -92,7 +92,7 @@ fail-closed rules used at generation, and the release suite runs the same comman
 The gate's `verify-bundle` step is not an external dependency: the release workflow checks out
 this repository at `github.workflow_sha` into `release-control/`, so
 `scripts/release-contract.sh` is this repository's own file and its asset list is the authority
-for the published file set. It listed the ten binaries, `provenance.json` and `SHA256SUMS` but
+for the published file set. It listed nine binary files (including the compatibility filename), `provenance.json` and `SHA256SUMS` but
 not the two new artifacts, so a bundle containing them would have failed the gate. The list now
 includes `bom.cdx.json` and `THIRD-PARTY-NOTICES.txt` in `SHA256SUMS` order.
 
