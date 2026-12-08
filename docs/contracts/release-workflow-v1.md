@@ -79,8 +79,10 @@ source SHA stay the ones used for the binaries. A release job must call the same
 admission enables it; adding the files without the checksums, and the checksum gate without the
 file set, is not a valid release. The build and gate jobs run
 `scripts/release-supply-chain.py verify --file dist/bom.cdx.json`, which applies the same
-fail-closed rules as generation, and `release-control`'s `verify-bundle` must accept the two new
-assets before publication. The SBOM is a build-composition record: it does not establish
+fail-closed rules as generation. The gate also checks out this repository at
+`github.workflow_sha` into `release-control/` and runs
+`scripts/release-contract.sh verify-bundle`, so the artifact file set and the checksum list in
+that file are the authority for what may be published; both artifacts are listed there. The SBOM is a build-composition record: it does not establish
 that the published bytes were produced from that source, which remains the provenance job's
 scope.
 

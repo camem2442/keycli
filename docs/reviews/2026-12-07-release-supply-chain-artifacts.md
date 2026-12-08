@@ -89,16 +89,22 @@ the build output but nothing checked them. The build and gate jobs now run
 `scripts/release-supply-chain.py verify --file dist/bom.cdx.json`, which applies the same
 fail-closed rules used at generation, and the release suite runs the same command.
 
-One dependency stays outside this repository: the gate's `verify-bundle` step lives in
-`release-control` and must be updated to accept `bom.cdx.json` and `THIRD-PARTY-NOTICES.txt`.
-Without that change the gate will reject the bundle, which is the intended fail-closed behavior
-but means this change alone cannot publish a release.
+The gate's `verify-bundle` step is not an external dependency: the release workflow checks out
+this repository at `github.workflow_sha` into `release-control/`, so
+`scripts/release-contract.sh` is this repository's own file and its asset list is the authority
+for the published file set. It listed the ten binaries, `provenance.json` and `SHA256SUMS` but
+not the two new artifacts, so a bundle containing them would have failed the gate. The list now
+includes `bom.cdx.json` and `THIRD-PARTY-NOTICES.txt` in `SHA256SUMS` order.
+
+Rehearsed locally against the real `dist/` output, with a generated `provenance.json` and
+`MANIFEST_SHA`: the updated script accepts the bundle, the pre-change script rejects it
+(`unexpected artifact file set`), and removing `bom.cdx.json` from `dist/` is rejected again.
 
 ## Not verified
 
-- `release.yml` stays `if: false` (G4 SOURCE HOLD), so none of these steps has executed. The
-  release path in CI remains **NOT VERIFIED**, and the `release-control` bundle update is
-  outstanding.
+- `release.yml` stays `if: false` (G4 SOURCE HOLD), so none of these workflow steps has run in
+  CI. The bundle check was rehearsed locally on the real artifact set, but the CI release path
+  remains **NOT VERIFIED**.
 - Go 1.22.12 toolchain equivalence: the local run used Go 1.27.3.
 - SPDX detection is marker-based over the license file. A module with unusual wording yields
   `NOASSERTION` and must be reviewed by hand; the self-test covers that path.
