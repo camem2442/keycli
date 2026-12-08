@@ -232,6 +232,77 @@ globalThis.document = doc;
 ` + jsFrames
 }
 
+// TestSubmitPrefersExactLabelOverPasskeyButton covers a real Naver login form:
+// it holds a "패스키 로그인" control before the actual "로그인" button. A
+// containing match clicked the passkey one, the passkey attempt failed and the
+// page cleared the filled password.
+func TestSubmitPrefersExactLabelOverPasskeyButton(t *testing.T) {
+	ok, clicked := runSubmitScript(t, formHarness([]string{"패스키 로그인", "로그인"}))
+	if !ok || clicked != "로그인" {
+		t.Fatalf("submit result ok=%t clicked=%q, want 로그인", ok, clicked)
+	}
+}
+
+// TestSubmitAcceptsContainingLabelWhenNoExactOne checks the fallback: a submit
+// control whose label only contains the word is still used when no exact label
+// exists, and a passkey control is never picked.
+func TestSubmitAcceptsContainingLabelWhenNoExactOne(t *testing.T) {
+	ok, clicked := runSubmitScript(t, formHarness([]string{"패스키 로그인", "로그인하기"}))
+	if !ok || clicked != "로그인하기" {
+		t.Fatalf("submit result ok=%t clicked=%q, want 로그인하기", ok, clicked)
+	}
+}
+
+// TestSubmitDoesNotClickPasskeyOnlyForm ensures a form that offers only a
+// passkey control is not submitted through it; the form submit path is used.
+func TestSubmitDoesNotClickPasskeyOnlyForm(t *testing.T) {
+	ok, clicked := runSubmitScript(t, formHarness([]string{"패스키 로그인"}))
+	if !ok || clicked != "" {
+		t.Fatalf("passkey control was used: ok=%t clicked=%q", ok, clicked)
+	}
+}
+
+// formHarness builds a page whose password field belongs to a <form> holding
+// the given button labels.
+func formHarness(labels []string) string {
+	quoted, _ := json.Marshal(labels)
+	return `globalThis.location = {href: 'https://example.test/login'};
+const style = () => ({display: 'block', visibility: 'visible', opacity: '1'});
+const rect = () => ({width: 20, height: 10});
+let clicked = '';
+let submitted = false;
+const makeButton = (label) => ({
+  innerText: label, value: '', type: 'button', disabled: false, inert: false,
+  getBoundingClientRect: rect,
+  getAttribute: () => '',
+  click: () => { clicked = label; },
+});
+const buttons = (` + string(quoted) + ` || []).map(makeButton);
+const form = {
+  querySelectorAll: () => buttons,
+  requestSubmit: () => { submitted = true; },
+};
+const password = {
+  form,
+  disabled: false,
+  readOnly: false,
+  ownerDocument: null,
+  closest: () => form,
+  getBoundingClientRect: rect,
+  getAttribute: () => null,
+};
+const doc = {
+  defaultView: { getComputedStyle: style },
+  body: { defaultView: { getComputedStyle: style }, querySelectorAll: () => [] },
+  querySelectorAll: () => [],
+  querySelector: (sel) => String(sel).includes('password') ? password : null,
+};
+password.ownerDocument = doc;
+for (const b of buttons) b.ownerDocument = doc;
+globalThis.document = doc;
+` + jsFrames
+}
+
 // runOutcomeScript executes exprOutcome against a stub page built from body.
 func runOutcomeScript(t *testing.T, body string) (session, errored bool) {
 	t.Helper()
@@ -322,8 +393,17 @@ globalThis.document = doc;
 	}
 }
 
+// detectedFields mirrors the booleans exprDetect returns. Only the values a
+// test asserts on are kept.
+type detectedFields struct {
+	User    bool `json:"user"`
+	Pass    bool `json:"pass"`
+	Captcha bool `json:"captcha"`
+	Passkey bool `json:"passkey"`
+}
+
 // runDetectScript executes exprDetect against a stub page built from body.
-func runDetectScript(t *testing.T, body string) (passkey, pass bool) {
+func runDetectScript(t *testing.T, body string) detectedFields {
 	t.Helper()
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -342,18 +422,63 @@ func runDetectScript(t *testing.T, body string) (passkey, pass bool) {
 	if err != nil {
 		t.Fatalf("node failed: %v", err)
 	}
-	var got struct {
-		Passkey bool `json:"passkey"`
-		Pass    bool `json:"pass"`
-	}
+	var got detectedFields
 	if err := json.Unmarshal(out, &got); err != nil {
 		t.Fatalf("unexpected node output: %s", out)
 	}
-	return got.Passkey, got.Pass
+	return got
 }
 
 // TestDetectTreatsWebAuthnRouteAsPasskey covers GitHub: the second-factor step
 // moves to /sessions/two-factor/webauthn with no passkey button in the DOM.
+// TestDetectFindsSiteOwnImageCaptcha covers Naver: a failed submit injects
+// <img id="captchaimg"> and <input id="captcha"> instead of a third-party
+// widget, so the vendor list alone missed it and the run reported
+// login_unconfirmed instead of needs_user/captcha.
+func TestDetectFindsSiteOwnImageCaptcha(t *testing.T) {
+	body := `
+globalThis.location = {href: 'https://nid.naver.com/nidlogin.login', pathname: '/nidlogin.login'};
+const style = () => ({display: 'block', visibility: 'visible', opacity: '1'});
+const rect = () => ({width: 20, height: 10});
+const field = {id: 'captcha', disabled: false, readOnly: false, getBoundingClientRect: rect, getAttribute: () => '', ownerDocument: null};
+const doc = {
+  defaultView: {getComputedStyle: style},
+  querySelectorAll: (sel) => String(sel).includes('captcha') ? [field] : [],
+  querySelector: () => null,
+};
+field.ownerDocument = doc;
+globalThis.document = doc;
+`
+	got := runDetectScript(t, body)
+	if !got.Captcha {
+		t.Fatal("site-owned image captcha was not detected")
+	}
+	if got.Pass || got.User {
+		t.Fatalf("captcha page was read as a login form: user=%t pass=%t", got.User, got.Pass)
+	}
+}
+
+// TestDetectIgnoresHiddenCaptchaTemplate makes sure a hidden captcha block that
+// ships with the page does not force a handoff on a normal login form.
+func TestDetectIgnoresHiddenCaptchaTemplate(t *testing.T) {
+	body := `
+globalThis.location = {href: 'https://example.test/login', pathname: '/login'};
+const style = () => ({display: 'none', visibility: 'hidden', opacity: '0'});
+const rect = () => ({width: 0, height: 0});
+const field = {id: 'captcha', disabled: false, readOnly: false, getBoundingClientRect: rect, getAttribute: () => '', ownerDocument: null};
+const doc = {
+  defaultView: {getComputedStyle: style},
+  querySelectorAll: (sel) => String(sel).includes('captcha') ? [field] : [],
+  querySelector: () => null,
+};
+field.ownerDocument = doc;
+globalThis.document = doc;
+`
+	if got := runDetectScript(t, body); got.Captcha {
+		t.Fatal("hidden captcha template was treated as an active captcha")
+	}
+}
+
 func TestDetectTreatsWebAuthnRouteAsPasskey(t *testing.T) {
 	body := `
 globalThis.location = {href: 'https://github.com/sessions/two-factor/webauthn', pathname: '/sessions/two-factor/webauthn'};
@@ -362,11 +487,11 @@ globalThis.document = {
   defaultView: {getComputedStyle: () => ({display: 'block', visibility: 'visible', opacity: '1'})},
 };
 `
-	passkey, pass := runDetectScript(t, body)
-	if pass {
+	got := runDetectScript(t, body)
+	if got.Pass {
 		t.Fatal("stub page must not look like a password form")
 	}
-	if !passkey {
+	if !got.Passkey {
 		t.Fatal("webauthn route was not treated as a passkey step")
 	}
 }
@@ -379,9 +504,12 @@ globalThis.document = {
   defaultView: {getComputedStyle: () => ({display: 'block', visibility: 'visible', opacity: '1'})},
 };
 `
-	passkey, _ := runDetectScript(t, body)
-	if passkey {
+	got := runDetectScript(t, body)
+	if got.Passkey {
 		t.Fatal("plain login route was misread as a passkey step")
+	}
+	if got.Captcha {
+		t.Fatal("plain login route was misread as a captcha")
 	}
 }
 
@@ -580,7 +708,8 @@ globalThis.document = {
   defaultView: {getComputedStyle: () => ({display: 'block', visibility: 'visible', opacity: '1'})},
 };
 `
-	passkey, pass := runDetectScript(t, body)
+	got := runDetectScript(t, body)
+	passkey, pass := got.Passkey, got.Pass
 	if pass || !passkey {
 		t.Fatalf("passkey = %v pass = %v", passkey, pass)
 	}
