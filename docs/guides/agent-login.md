@@ -220,6 +220,10 @@ differ. The seed is read from the clipboard and never printed.
 Invariants for this procedure:
 
 - The setup key and the derived code are secrets: no stdout, no argv, no log, no screenshot.
+- Never read or dump the **body text** of the enrollment page. Once the manual-entry view is
+  open the key sits in it as plain text, so a "read the page to check state" step leaks the
+  secret. Check structure instead (is the code field present, does the page show the
+  "added" marker) and let the clipboard carry the value.
 - The clipboard is cleared after a successful store; a rejected key leaves it untouched so the
   human keeps their copy.
 - A provider that only offers passkeys cannot be automated this way; the handoff stays.
