@@ -30,3 +30,17 @@ func TestValidateURL(t *testing.T) {
 		}
 	}
 }
+
+func TestTargetID(t *testing.T) {
+	cases := map[string]string{
+		"ws://127.0.0.1:9222/devtools/page/ABC123": "ABC123",
+		"ws://localhost:9333/devtools/page/a-b_c":  "a-b_c",
+		"ws://127.0.0.1:9222/devtools/browser/X":   "",
+		"not a url":                                "",
+	}
+	for raw, want := range cases {
+		if got := TargetID(raw); got != want {
+			t.Fatalf("TargetID(%q) = %q, want %q", raw, got, want)
+		}
+	}
+}

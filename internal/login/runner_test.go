@@ -223,6 +223,14 @@ func TestRunFillsPasswordAndSecondStepOTP(t *testing.T) {
 	if otpCalls != 1 {
 		t.Fatalf("otp calls = %d, want 1", otpCalls)
 	}
+	// A caller handing the page to a person needs the exact tab, not just the
+	// site: two tabs can share an origin and only one is mid-signin.
+	if res.Target != "TEST" {
+		t.Fatalf("target = %q, want the page target from --cdp", res.Target)
+	}
+	if res.Origin != "https://github.com" {
+		t.Fatalf("origin = %q, want the document origin", res.Origin)
+	}
 	for _, b := range password {
 		if b != 0 {
 			t.Fatalf("password buffer was not zeroed: %v", password)

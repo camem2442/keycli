@@ -69,7 +69,7 @@ func Run(ctx context.Context, opt Options) (Result, error) {
 	if opt.Step == nil {
 		opt.Step = func(string) {}
 	}
-	res := Result{Site: opt.Site.Host}
+	res := Result{Site: opt.Site.Host, Target: PageTargetID(opt.CDPURL)}
 	if _, err := NormalizeHost(opt.Site.Host); err != nil {
 		res.Status, res.Reason = StatusFailed, "invalid_site"
 		return res, err
@@ -87,6 +87,7 @@ func Run(ctx context.Context, opt Options) (Result, error) {
 		res.Status, res.Reason = StatusFailed, "page_not_ready"
 		return res, err
 	}
+	res.Origin = documentOrigin(origin)
 	if err := verifyOrigin(opt, origin); err != nil {
 		res.Status, res.Reason = StatusFailed, "origin_mismatch"
 		return res, fmt.Errorf("browser is not on the approved site")
@@ -218,6 +219,7 @@ func Run(ctx context.Context, opt Options) (Result, error) {
 		res.Status, res.Reason = StatusFailed, "location_unavailable"
 		return res, err
 	}
+	res.Origin = documentOrigin(origin)
 	if err := verifyOrigin(opt, origin); err != nil {
 		res.Status, res.Reason = StatusNeedsUser, ReasonOriginChanged
 		return res, nil
@@ -516,6 +518,16 @@ func waitForDocument(ctx context.Context, c *cdp, wait time.Duration) (string, e
 			return last, err
 		}
 	}
+}
+
+// documentOrigin reduces a document URL to scheme://host[:port]. The full URL
+// is what the origin checks compare; a handoff record wants the origin, since
+// a path there would suggest a page that may already have moved.
+func documentOrigin(raw string) string {
+	if normalized, err := NormalizeOrigin(raw); err == nil {
+		return normalized
+	}
+	return ""
 }
 
 // waitForFields gives a single-page app a short window to render its form.

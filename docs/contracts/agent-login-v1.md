@@ -200,6 +200,14 @@ the human.
 `--json` writes `{"v":1,"status":"…","site":"…","reason":"…"}` to stdout. It does
 not output values, OTP codes, page text or actual URLs.
 
+The result optionally carries `target` (the CDP page target id) and `origin`
+(`scheme://host[:port]`). Adding a field is compatible, so `v` stays 1. When a
+run ends in `needs_user`, the caller must hand off **that tab**: an origin alone
+cannot separate two tabs of the same site, and a page that moved within the
+origin would look identical. `browser.py handoff mark --target … --origin …`
+records it and blocks that Chrome profile until `handoff clear --resume` matches
+the same target, origin and generation.
+
 ## Audit
 
 - Credential/TOTP reads go through the existing middleware audit
