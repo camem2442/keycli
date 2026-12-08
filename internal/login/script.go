@@ -135,7 +135,9 @@ const (
   };
   const isOTP = function (el) {
     const h = hint(el);
-    if (/otp|totp|2fa|two.?factor|one.?time|verif/i.test(h)) return true;
+    // "passcode" and "mfa" are the words Oracle IDCS uses; they are specific
+    // enough that a password field labelled "password" stays a password.
+    if (/otp|totp|2fa|two.?factor|one.?time|passcode|mfa|verif/i.test(h)) return true;
     return /(^|\b)code(\b|$)/i.test(h) && (el.inputMode === 'numeric' || el.type === 'tel' || (el.maxLength > 0 && el.maxLength <= 8));
   };
   const perDoc = [];

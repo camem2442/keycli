@@ -398,6 +398,7 @@ globalThis.document = doc;
 type detectedFields struct {
 	User    bool `json:"user"`
 	Pass    bool `json:"pass"`
+	OTP     bool `json:"otp"`
 	Captcha bool `json:"captcha"`
 	Passkey bool `json:"passkey"`
 }
@@ -431,6 +432,35 @@ func runDetectScript(t *testing.T, body string) detectedFields {
 
 // TestDetectTreatsWebAuthnRouteAsPasskey covers GitHub: the second-factor step
 // moves to /sessions/two-factor/webauthn with no passkey button in the DOM.
+// TestDetectFindsOraclePasscodeField covers Oracle IDCS: the second factor is a
+// single text field whose id is idcs-mfa-mfa-auth-passcode-input|input. Neither
+// "passcode" nor "mfa" was a word the detector knew, so the field was reported
+// as no_password_field instead of an OTP step.
+func TestDetectFindsOraclePasscodeField(t *testing.T) {
+	body := `
+globalThis.location = {href: 'https://idcs-x.identity.oraclecloud.com/ui/v1/signin', pathname: '/ui/v1/signin'};
+const style = () => ({display: 'block', visibility: 'visible', opacity: '1'});
+const rect = () => ({width: 200, height: 30});
+const field = {
+  name: '', id: 'idcs-mfa-mfa-auth-passcode-input|input', placeholder: '', autocomplete: '',
+  type: 'text', inputMode: 'numeric', maxLength: 8, disabled: false, readOnly: false,
+  ownerDocument: null, getBoundingClientRect: rect, getAttribute: () => '', setAttribute: () => {},
+};
+const doc = {
+  defaultView: {getComputedStyle: style},
+  body: {defaultView: {getComputedStyle: style}, querySelectorAll: () => []},
+  querySelectorAll: (sel) => String(sel) === 'input' ? [field] : [],
+  querySelector: () => null,
+};
+field.ownerDocument = doc;
+globalThis.document = doc;
+`
+	got := runDetectScript(t, body)
+	if !got.OTP {
+		t.Fatal("Oracle passcode field was not detected as a one-time code")
+	}
+}
+
 // TestDetectFindsSiteOwnImageCaptcha covers Naver: a failed submit injects
 // <img id="captchaimg"> and <input id="captcha"> instead of a third-party
 // widget, so the vendor list alone missed it and the run reported
