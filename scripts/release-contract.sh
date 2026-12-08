@@ -173,9 +173,12 @@ case "${1:-}" in
     bash "$0" provenance | cmp - dist/provenance.json || fail "artifact provenance mismatch"
     (
       cd dist
+      # The order must match SHA256SUMS, which the build job writes as the
+      # binaries, then the supply-chain artifacts, then provenance.json.
       assets=(kc-darwin-arm64 kc-darwin-amd64 kc-linux-arm64 kc-linux-amd64
               kc-gateway-linux-amd64 kc-gateway-linux-arm64
-              kc-effectclient-linux-amd64 kc-effectclient-linux-arm64 keycli-linux-amd64 provenance.json)
+              kc-effectclient-linux-amd64 kc-effectclient-linux-arm64 keycli-linux-amd64
+              bom.cdx.json THIRD-PARTY-NOTICES.txt provenance.json)
       expected="$(printf '%s\n' "${assets[@]}" SHA256SUMS | LC_ALL=C sort)"
       actual="$(find . -mindepth 1 -maxdepth 1 -print | sed 's|^./||' | LC_ALL=C sort)"
       [[ "$actual" == "$expected" ]] || fail "unexpected artifact file set"
