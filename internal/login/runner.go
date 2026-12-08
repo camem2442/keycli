@@ -104,23 +104,34 @@ func Run(ctx context.Context, opt Options) (Result, error) {
 		return res, nil
 	}
 	// A second-factor page can be the entry point when the password step ran
-	// earlier. Only a page with no password or username field is treated that
-	// way, so the approved click path can never run on a login form.
-	if !fields.Pass && !fields.User && fields.Passkey && len(opt.Site.OTPPath) > 0 {
+	// earlier, and a two-step login can land on one after the identifier. Only
+	// a page with no password, username or code field is treated that way, so
+	// the approved click path can never run on a login form.
+	pathTried := false
+	applyPath := func() (pageFields, bool) {
+		pathTried = true
 		if err := clickOTPPath(ctx, client, opt.Site.OTPPath); err != nil {
 			res.Status, res.Reason = StatusNeedsUser, ReasonOTPPathMissing
-			return res, nil
+			return fields, false
 		}
 		opt.Step("otp_path")
-		if fields, err = detect(ctx, client); err != nil {
+		next, err := detect(ctx, client)
+		if err != nil {
 			res.Status, res.Reason = StatusFailed, "detect_failed"
-			return res, err
+			return fields, false
 		}
-		fields = waitForFields(ctx, client, fields, opt.FieldWait)
-		if fields.Captcha {
+		next = waitForFields(ctx, client, next, 10*time.Second)
+		if next.Captcha {
 			res.Status, res.Reason = StatusNeedsUser, ReasonCaptcha
+		}
+		return next, true
+	}
+	if !fields.Pass && !fields.User && !fields.OTP && len(opt.Site.OTPPath) > 0 {
+		next, ok := applyPath()
+		if !ok || res.Status == StatusNeedsUser {
 			return res, nil
 		}
+		fields = next
 	}
 	if !fields.Pass && fields.OTP {
 		// A second-factor step can be its own run: the password was submitted
@@ -128,11 +139,57 @@ func Run(ctx context.Context, opt Options) (Result, error) {
 		// the stored password.
 		return runOTPOnly(ctx, client, opt, res)
 	}
+	if !fields.Pass && !fields.OTP && fields.User {
+		// A two-step login asks for the identifier first. Fill it, submit, and
+		// wait for the password step on the same approved origin. Without a
+		// submit control this may not be a login step, so nothing is pressed.
+		if opt.Username == "" {
+			res.Status, res.Reason = StatusNeedsUser, ReasonNoUsername
+			return res, nil
+		}
+		if err := typeInto(ctx, client, "username", opt.Username); err != nil {
+			res.Status, res.Reason = StatusFailed, "username_failed"
+			return res, err
+		}
+		opt.Step("username")
+		clicked, err := submitStep(ctx, client)
+		if err != nil {
+			res.Status, res.Reason = StatusFailed, "submit_failed"
+			return res, err
+		}
+		if !clicked {
+			res.Status, res.Reason = StatusNeedsUser, ReasonNoPassword
+			return res, nil
+		}
+		opt.Step("username_submitted")
+		if fields, err = waitForPasswordStep(ctx, client, opt); err != nil {
+			res.Status, res.Reason = StatusFailed, "location_unavailable"
+			return res, err
+		}
+		if fields.Captcha {
+			res.Status, res.Reason = StatusNeedsUser, ReasonCaptcha
+			return res, nil
+		}
+		// The identifier step can lead straight to a method picker. Apply the
+		// same approved click path once, so the password field can be reached.
+		if !fields.Pass && !fields.OTP && !pathTried && len(opt.Site.OTPPath) > 0 {
+			next, ok := applyPath()
+			if !ok {
+				return res, nil
+			}
+			fields = next
+			if res.Status == StatusNeedsUser {
+				return res, nil
+			}
+		}
+	}
 	if !fields.Pass {
 		res.Status = StatusNeedsUser
 		switch {
 		case fields.Passkey:
 			res.Reason = ReasonPasskey
+		case fields.OTP:
+			res.Reason = ReasonOTPMissing
 		case fields.Cross:
 			res.Reason = ReasonIframeCrossOrigin
 		default:
@@ -213,24 +270,14 @@ func Run(ctx context.Context, opt Options) (Result, error) {
 // the exact visible text of one control on the approved page; a missing label
 // stops the sequence instead of guessing.
 func clickOTPPath(ctx context.Context, c *cdp, labels []string) error {
+	clicked := 0
 	for _, label := range labels {
-		// A menu opened by the previous click renders a moment later, so wait
-		// for the exact control instead of clicking a fixed delay after it.
-		deadline := time.Now().Add(2 * time.Second)
-		for {
-			ok, err := callBool(ctx, c, hasLabelExpr(label))
-			if err != nil {
-				return fmt.Errorf("method picker step failed")
-			}
-			if ok {
-				break
-			}
-			if time.Now().After(deadline) {
-				return fmt.Errorf("method picker step %q was not found", label)
-			}
-			if err := sleep(ctx, 200*time.Millisecond); err != nil {
-				return err
-			}
+		// A menu opened by the previous click renders later, and provider
+		// challenge pages can take several seconds to swap. Wait for the exact
+		// approved control; a label that is not here belongs to a step this
+		// page already passed, so it is skipped instead of failing the run.
+		if !waitForLabel(ctx, c, label, 15*time.Second) {
+			continue
 		}
 		ok, err := callBool(ctx, c, clickLabelExpr(label))
 		if err != nil {
@@ -239,11 +286,34 @@ func clickOTPPath(ctx context.Context, c *cdp, labels []string) error {
 		if !ok {
 			return fmt.Errorf("method picker step %q was not found", label)
 		}
-		if err := sleep(ctx, 200*time.Millisecond); err != nil {
+		clicked++
+		if err := sleep(ctx, 300*time.Millisecond); err != nil {
 			return err
 		}
 	}
+	if clicked == 0 {
+		return fmt.Errorf("no approved method picker control was on the page")
+	}
 	return nil
+}
+
+// waitForLabel reports whether the exact approved control appeared before the
+// deadline. Clicking never happens without this check, so a changed screen
+// hands off instead of pressing whatever happens to be in the same place.
+func waitForLabel(ctx context.Context, c *cdp, label string, wait time.Duration) bool {
+	deadline := time.Now().Add(wait)
+	for {
+		ok, err := callBool(ctx, c, hasLabelExpr(label))
+		if err == nil && ok {
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		if err := sleep(ctx, 200*time.Millisecond); err != nil {
+			return false
+		}
+	}
 }
 
 // runOTPOnly fills a page that asks only for a one-time code, such as a
@@ -639,4 +709,33 @@ func submit(ctx context.Context, c *cdp) error {
 		return nil
 	}
 	return callEnter(ctx, c)
+}
+
+// submitStep clicks the step's own submit control and reports whether one was
+// found. It never falls back to Enter: on an identifier-only page a stray
+// Enter could submit an unrelated form such as a newsletter signup.
+func submitStep(ctx context.Context, c *cdp) (bool, error) {
+	return callBool(ctx, c, exprSubmit)
+}
+
+// waitForPasswordStep waits for the password field after the identifier step.
+// It keeps polling across a cross-origin frame, because a small tracking frame
+// can be present on the first step while the password form has not rendered.
+func waitForPasswordStep(ctx context.Context, c *cdp, opt Options) (pageFields, error) {
+	deadline := time.Now().Add(opt.PageWait)
+	var last pageFields
+	for {
+		if f, err := detect(ctx, c); err == nil {
+			last = f
+			if f.Pass || f.Captcha || f.Passkey || f.OTP {
+				return f, nil
+			}
+		}
+		if time.Now().After(deadline) {
+			return last, nil
+		}
+		if err := sleep(ctx, 200*time.Millisecond); err != nil {
+			return last, err
+		}
+	}
 }
