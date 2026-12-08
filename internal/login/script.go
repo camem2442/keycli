@@ -173,10 +173,11 @@ const (
       captcha = !!DOCS[i].querySelector('iframe[src*="captcha" i], iframe[src*="challenges.cloudflare.com"], .g-recaptcha, .h-captcha, .cf-turnstile, [data-sitekey], [id*="turnstile" i], [class*="turnstile" i]');
       // A site can serve its own image challenge instead of a third-party
       // widget: Naver renders <img id="captchaimg"> next to <input id="captcha">
-      // only after a submit fails. Match those by name, and only when visible,
-      // so a hidden template in the page does not force a handoff.
+      // only after a submit fails. Match the answer field or the image by name,
+      // never a captcha-labelled container: those are often in the page from the
+      // start and would force a handoff on an ordinary login form.
       if (!captcha) {
-        const nodes = DOCS[i].querySelectorAll('img[id*="captcha" i], input[id*="captcha" i], [class*="captcha" i]');
+        const nodes = DOCS[i].querySelectorAll('input[id*="captcha" i], input[name*="captcha" i], img[id*="captcha" i], img[src*="captcha" i]');
         for (let j = 0; j < nodes.length && !captcha; j++) captcha = isVisible(nodes[j]);
       }
     } catch (e) { captcha = false; }
