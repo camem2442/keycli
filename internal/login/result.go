@@ -56,6 +56,12 @@ type Result struct {
 	Account string `json:"account,omitempty"`
 	Reason  string `json:"reason,omitempty"`
 	Step    string `json:"step,omitempty"`
+	// Target and Origin identify the tab this run was pointed at. A caller that
+	// hands the page to a person records the handoff for this exact tab: an
+	// origin alone cannot tell two tabs of one site apart, and a page that
+	// moved within the origin would look identical.
+	Target string `json:"target,omitempty"`
+	Origin string `json:"origin,omitempty"`
 }
 
 // NeedsUser reports whether the result requires a human.

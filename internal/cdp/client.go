@@ -50,6 +50,21 @@ func ValidateURL(raw string) error {
 	return nil
 }
 
+// TargetID returns the page target id inside a validated ws:// page URL.
+// Callers that hand a tab to a person record this id: an origin cannot tell
+// two tabs in the same site apart.
+func TargetID(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	target := strings.TrimPrefix(u.Path, "/devtools/page/")
+	if target == u.Path || target == "" {
+		return ""
+	}
+	return target
+}
+
 func isLoopbackHost(host string) bool {
 	if host == "localhost" {
 		return true

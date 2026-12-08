@@ -105,6 +105,18 @@ Agent handling rules:
   read the password and fills only the OTP.
 - `needs_user`: show the browser to the user and convey the reason.
   `passkey`/`captcha`/`otp_missing`/`iframe_cross_origin` are not bypassed automatically.
+  Record the handoff for **that tab**, then leave the profile alone until the user is done:
+
+  ```bash
+  $PY $S/browser.py handoff mark --target <target from --json> --origin https://id.example.com --reason captcha
+  # user signs in; then, with the same tab and origin:
+  $PY $S/browser.py handoff clear --target <target> --origin https://id.example.com \
+      --generation <generation from handoff show> --resume
+  ```
+
+  While it is open, that profile refuses every Playwright connection
+  (`HOLD_HANDOFF`, exit 3); `browser.py tabs` and `handoff show` still work. A
+  timeout or a restart does not clear it.
 - The identifier step is not a separate approval: it uses the same username as the password step.
 - `needs_approval`: ask the user for `kc login approve …`.
 - `denied`: do not retry without a policy change.

@@ -19,6 +19,11 @@ func ValidateCDPURL(raw string) error {
 	return cdpclient.ValidateURL(raw)
 }
 
+// PageTargetID is the tab a run was pointed at, or "" when --cdp was not one.
+func PageTargetID(raw string) string {
+	return cdpclient.TargetID(raw)
+}
+
 // ResolveCDP turns --cdp into a page WebSocket URL. A ws:// page target is
 // used as given. A loopback http(s) DevTools endpoint (for example
 // http://127.0.0.1:9222) is resolved to the single open page that belongs to
