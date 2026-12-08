@@ -8,7 +8,8 @@ import (
 )
 
 // TestLiveDetectFindsFields runs the real detect script in a browser that the
-// caller prepared. It is skipped unless KC_CDP_SMOKE names a loopback page
+// caller prepared. A two-step login has only the identifier field on the first
+// page, so either field is enough. It is skipped unless KC_CDP_SMOKE names a loopback page
 // target, so CI never needs a browser.
 //
 //	KC_CDP_SMOKE=ws://127.0.0.1:9223/devtools/page/ID go test ./internal/login -run TestLiveDetect -v
@@ -28,7 +29,7 @@ func TestLiveDetectFindsFields(t *testing.T) {
 	if err != nil {
 		t.Fatalf("detect failed: %v", err)
 	}
-	if !fields.User || !fields.Pass {
+	if !fields.User && !fields.Pass {
 		t.Fatalf("login fields were not detected: %+v (page scripts may have thrown)", fields)
 	}
 	t.Logf("detected user=%t pass=%t otp=%t captcha=%t passkey=%t cross=%t",

@@ -17,7 +17,7 @@ EXCEPTIONS = {
         "Name resolution: the alias table (`github` = `gh` = `GITHUB_TOKEN` = `GH_TOKEN`) and case-insensitive matching. If not found, one line to stderr: `kc: NAME 없음. 사용자에게 'kc set NAME' 실행을 요청하세요.`",
     ),
     "docs/guides/agent-login.md": (
-        '''| `accounts.google.com` | `["다른 방법 시도", "비밀번호 입력"]` | 2026-12-06 | `/challenge/pk` (passkey) → `/challenge/selection` → `/challenge/pwd`. Accounts with two-step verification have no password step on this path, so it hands over to a human with `otp_path_missing`. |''',
+        '''| `accounts.google.com` | `["다른 방법 시도", "비밀번호 입력"]` | 2026-12-06, re-checked 2026-12-08 | `/challenge/pk` (passkey) → `/challenge/selection` → `/challenge/pwd` → second-factor screen. A two-step-verification account does have a password step on this path, but the second factor is still a human handoff (`passkey`/phone/SMS). On 2026-12-08 Google's challenge pages rendered the method choice several seconds late, so the automatic clicks timed out with `otp_path_missing` and a human chose the method. |''',
     ),
     "docs/planning/keycli-passkey-2fa-2026-12-05.md": (
         "  `지문`, `Face ID`), and if it is not found return",

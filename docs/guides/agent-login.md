@@ -67,6 +67,12 @@ Result:
 {"v":1,"status":"filled","site":"github.com"}
 ```
 
+A **two-step form** (an identifier page, then a password page) is filled in one run: keycli
+types the approved username, submits, waits for the password field on the same exact origin and
+continues. It only accepts an identifier when the field carries a strong hint
+(`identifier`, `email`, `username`, and the localized ID and phone-number labels), and it never presses Enter when the first
+page has no submit control, so an unrelated form such as a newsletter signup is left alone.
+
 When a human is needed:
 
 ```json
@@ -99,6 +105,7 @@ Agent handling rules:
   read the password and fills only the OTP.
 - `needs_user`: show the browser to the user and convey the reason.
   `passkey`/`captcha`/`otp_missing`/`iframe_cross_origin` are not bypassed automatically.
+- The identifier step is not a separate approval: it uses the same username as the password step.
 - `needs_approval`: ask the user for `kc login approve …`.
 - `denied`: do not retry without a policy change.
 
@@ -140,8 +147,8 @@ kc audit --since 1h                           # credential read audit
 | `needs_approval` | site not approved, or `auto=false` |
 | `failed` + `origin_mismatch` | the browser is not on the approved **exact** origin |
 | `needs_user` + `origin_changed` | the page moved to another origin right before the password entry |
-| `needs_user` + `no_password` | there is no login form even in a same-origin document |
-| `needs_user` + `iframe_cross_origin` | the login form is inside a cross-origin iframe (a human handles it) |
+| `needs_user` + `no_password` | there is no login form even in a same-origin document, or the identifier step had no submit control |
+| `needs_user` + `iframe_cross_origin` | no username, password or code field was found and a cross-origin frame is present (a human handles it) |
 | `failed` + `cdp_unreachable` | `--cdp` is not a loopback page target |
 | `no open page belongs to this site` | the endpoint is open but no tab belongs to that site — open the login page first |
 | `2 pages belong to this site` | more than one tab belongs to the same site — specify `webSocketDebuggerUrl` directly |
@@ -169,7 +176,7 @@ kc login approve github.com --credential github.com-camem2442-gmail.com \
 | site | `otp_path` | checked on | notes |
 |---|---|---|---|
 | `github.com` | `["More options", "Authenticator app"]` | 2026-12-06 | `/sessions/two-factor/webauthn` → `/sessions/two-factor/app`. If the on-screen text changes, it stops safely with `otp_path_missing`. |
-| `accounts.google.com` | `["다른 방법 시도", "비밀번호 입력"]` | 2026-12-06 | `/challenge/pk` (passkey) → `/challenge/selection` → `/challenge/pwd`. Accounts with two-step verification have no password step on this path, so it hands over to a human with `otp_path_missing`. |
+| `accounts.google.com` | `["다른 방법 시도", "비밀번호 입력"]` | 2026-12-06, re-checked 2026-12-08 | `/challenge/pk` (passkey) → `/challenge/selection` → `/challenge/pwd` → second-factor screen. A two-step-verification account does have a password step on this path, but the second factor is still a human handoff (`passkey`/phone/SMS). On 2026-12-08 Google's challenge pages rendered the method choice several seconds late, so the automatic clicks timed out with `otp_path_missing` and a human chose the method. |
 
 - A step clicks only a **visible control with an exact match** (no partial matches, no hidden elements).
 - At most 5 steps. Add a new site only after confirming the text on the real screen, and record the checked-on date.

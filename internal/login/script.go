@@ -68,7 +68,7 @@ func hasLabelExpr(label string) string {
   for (let i = 0; i < DOCS.length; i++) {
     let nodes = [];
     try {
-      nodes = Array.prototype.slice.call(DOCS[i].querySelectorAll('a,button,summary,[role="button"],[role="menuitem"],input[type="submit"],input[type="button"]'));
+      nodes = Array.prototype.slice.call(DOCS[i].querySelectorAll('a,button,summary,[role="button"],[role="link"],[role="menuitem"],input[type="submit"],input[type="button"]'));
     } catch (e) { nodes = []; }
     for (let j = 0; j < nodes.length; j++) {
       const el = nodes[j];
@@ -94,7 +94,7 @@ func clickLabelExpr(label string) string {
   for (let i = 0; i < DOCS.length; i++) {
     let nodes = [];
     try {
-      nodes = Array.prototype.slice.call(DOCS[i].querySelectorAll('a,button,summary,[role="button"],[role="menuitem"],input[type="submit"],input[type="button"]'));
+      nodes = Array.prototype.slice.call(DOCS[i].querySelectorAll('a,button,summary,[role="button"],[role="link"],[role="menuitem"],input[type="submit"],input[type="button"]'));
     } catch (e) { nodes = []; }
     for (let j = 0; j < nodes.length; j++) {
       const el = nodes[j];
@@ -123,6 +123,16 @@ const (
         /user|email|login|account|identifier|(^|[\s_-])id([\s_-]|$)|아이디|전화번호/i.test(hint(el));
     }) || null;
   };
+  // strictUserOf accepts only a strong account hint. It is used when no
+  // password field is on the page, so a search or mailing form that happens to
+  // expose an "id" field is not mistaken for a two-step login.
+  const strictUserOf = function (list) {
+    return list.find(function (el) {
+      if (el.type === 'password') return false;
+      return el.type === 'email' || el.autocomplete === 'username' ||
+        /user|email|login|account|identifier|아이디|전화번호/i.test(hint(el));
+    }) || null;
+  };
   const isOTP = function (el) {
     const h = hint(el);
     if (/otp|totp|2fa|two.?factor|one.?time|verif/i.test(h)) return true;
@@ -141,6 +151,9 @@ const (
     if (local.pass) {
       const i = inputs.indexOf(local.pass);
       local.user = userOf(inputs.slice(0, i >= 0 ? i : inputs.length).reverse());
+    } else {
+      // A two-step login asks for the identifier before the password.
+      local.user = strictUserOf(inputs);
     }
     perDoc.push(local);
   }
@@ -237,7 +250,7 @@ const (
     }
     return null;
   };
-  const el = pick('otp') || pick('password');
+  const el = pick('otp') || pick('password') || pick('username');
   if (!el) return false;
   const intent = function (b) {
     const text = [b.innerText, b.value, b.getAttribute('aria-label')].join(' ').toLowerCase();
