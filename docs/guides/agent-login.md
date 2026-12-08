@@ -182,6 +182,52 @@ kc login approve github.com --credential github.com-camem2442-gmail.com \
 - At most 5 steps. Add a new site only after confirming the text on the real screen, and record the checked-on date.
 - If the text changes, do not guess; hand it to a human with `needs_user:otp_path_missing`.
 
+## 5b. Registering an authenticator app (TOTP seed)
+
+A passkey, security key or phone prompt is a human step on every login. When the provider also
+offers an authenticator app, registering it once gives an OTP seed that `kc login` types
+automatically, and the human step disappears.
+
+The procedure is the same for every provider; only the settings URL and the on-screen labels
+differ. The seed is read from the clipboard and never printed.
+
+1. Sign in as the account that gets the seed: `kc login --site HOST --account LABEL`, then let a
+   human finish the second factor that is already enrolled.
+2. Confirm the account on screen before touching security settings. When several accounts share a
+   profile, open the provider's settings page with the index that shows the intended address
+   (Google: `?authuser=N`) and read the address, do not assume it.
+3. A human re-authenticates, chooses the authenticator-app option and copies the **setup key**
+   text. Do not photograph or decode the QR code: it contains the same secret, and an image in an
+   agent session is a leaked secret.
+4. Store the key. The script normalizes case and spacing, rejects anything that is not Base32 and
+   clears the clipboard only after a successful save:
+
+   ```bash
+   scripts/otp-enroll.sh store accounts.google.com-NAME.otp
+   ```
+
+5. Finish the provider's verification field with a code from the same seed. The script puts a
+   fresh code on the clipboard and prints only its length, so the human pastes it with the
+   keyboard:
+
+   ```bash
+   scripts/otp-enroll.sh check accounts.google.com-NAME.otp
+   ```
+
+6. Record the site, account, date and that the provider accepted the code in the evidence
+   document. The `otp` entry defaults to `<credential>.otp`, so no approval change is needed.
+
+Invariants for this procedure:
+
+- The setup key and the derived code are secrets: no stdout, no argv, no log, no screenshot.
+- Never read or dump the **body text** of the enrollment page. Once the manual-entry view is
+  open the key sits in it as plain text, so a "read the page to check state" step leaks the
+  secret. Check structure instead (is the code field present, does the page show the
+  "added" marker) and let the clipboard carry the value.
+- The clipboard is cleared after a successful store; a rejected key leaves it untouched so the
+  human keeps their copy.
+- A provider that only offers passkeys cannot be automated this way; the handoff stays.
+
 ## 6. What it does not do
 
 - Reading Apple Passwords directly: impossible because of macOS's Data Protection keychain,
