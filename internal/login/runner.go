@@ -532,7 +532,7 @@ func documentOrigin(raw string) string {
 
 // waitForFields gives a single-page app a short window to render its form.
 func waitForFields(ctx context.Context, c *cdp, f pageFields, wait time.Duration) pageFields {
-	if f.Pass || f.Captcha || f.Passkey || f.Cross {
+	if settled(f) {
 		return f
 	}
 	deadline := time.Now().Add(wait)
@@ -545,11 +545,19 @@ func waitForFields(ctx context.Context, c *cdp, f pageFields, wait time.Duration
 			continue
 		}
 		f = g
-		if f.Pass || f.Captcha || f.Passkey || f.Cross {
+		if settled(f) {
 			return f
 		}
 	}
 	return f
+}
+
+// settled reports whether a detected page has a field the next step can use. A
+// username or one-time-code field counts as much as a password field: without
+// this an approved click path that revealed the code field waited out the whole
+// window and then saw the page as having no field at all.
+func settled(f pageFields) bool {
+	return f.Pass || f.User || f.OTP || f.Captcha || f.Passkey || f.Cross
 }
 
 func hrefChanged(ctx context.Context, c *cdp, before string) bool {
