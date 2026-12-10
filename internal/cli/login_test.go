@@ -271,6 +271,36 @@ func TestLoginApproveTwoAccountsOnOneSite(t *testing.T) {
 	}
 }
 
+func TestLoginApproveRecordsTheMethodPickerStep(t *testing.T) {
+	home := t.TempDir()
+	run := loginCLI(t, home)
+	code, out := run("login", "approve", "google.com", "--credential", "demo",
+		"--otp", "demo.otp", "--otp-after", "Google OTP 앱에서 인증 코드 받기", "--yes")
+	if code != 0 {
+		t.Fatalf("approve code = %d output = %s", code, out)
+	}
+	cfg, _, err := config.Load(home)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	site := cfg.Login["google.com"]
+	if len(site.OTPAfter) != 1 || site.OTPAfter[0] != "Google OTP 앱에서 인증 코드 받기" {
+		t.Fatalf("otp_after = %v", site.OTPAfter)
+	}
+	// A later approval that only changes the username keeps the recorded step.
+	if code, out := run("login", "approve", "google.com", "--credential", "demo",
+		"--username", "octocat@example.invalid", "--yes"); code != 0 {
+		t.Fatalf("re-approve code = %d output = %s", code, out)
+	}
+	cfg, _, err = config.Load(home)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if len(cfg.Login["google.com"].OTPAfter) != 1 {
+		t.Fatalf("otp_after was dropped: %v", cfg.Login["google.com"].OTPAfter)
+	}
+}
+
 func TestLoginStatusChecksApprovalBeforeConnecting(t *testing.T) {
 	home := t.TempDir()
 	run := loginCLI(t, home)

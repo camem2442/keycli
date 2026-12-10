@@ -15,6 +15,11 @@ type LoginSite struct {
 	// factor page hides the code field behind a method picker. Each entry must
 	// match the control's exact text. Empty means no extra clicks.
 	OTPPath []string `toml:"otp_path,omitempty"`
+	// OTPAfter lists the visible controls to click after the password was
+	// submitted, when the second-factor page is a method picker with no code
+	// field. Google's picker is such a page: the code field only appears after
+	// the approved method is chosen. Empty means no extra clicks.
+	OTPAfter []string `toml:"otp_after,omitempty"`
 	// Auto keeps the entry usable without another human prompt. Nil defaults
 	// to true; an explicit false makes every run ask again.
 	Auto *bool `toml:"auto,omitempty"`

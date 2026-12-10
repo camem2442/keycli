@@ -79,6 +79,7 @@ func newLoginCmd(a *app.App) *cobra.Command {
 				Origin:     site.Origin,
 				Username:   site.Username,
 				OTPPath:    site.OTPPath,
+				OTPAfter:   site.OTPAfter,
 			}
 			if otpName != "" {
 				entry.OTP = otpName
@@ -204,7 +205,7 @@ func newLoginCmd(a *app.App) *cobra.Command {
 
 func newLoginApproveCmd(a *app.App) *cobra.Command {
 	var credential, otp, origin, username, account string
-	var otpPath []string
+	var otpPath, otpAfter []string
 	var noAuto, yes, allowHTTP, force bool
 	cmd := &cobra.Command{
 		Use:   "approve HOST",
@@ -231,6 +232,15 @@ func newLoginApproveCmd(a *app.App) *cobra.Command {
 				otpPath[i] = strings.TrimSpace(otpPath[i])
 				if otpPath[i] == "" || len(otpPath[i]) > 80 {
 					return fmt.Errorf("--otp-path step %d must be 1-80 characters: %w", i+1, kcerrors.ErrUsage)
+				}
+			}
+			if len(otpAfter) > 5 {
+				return fmt.Errorf("--otp-after accepts at most 5 steps: %w", kcerrors.ErrUsage)
+			}
+			for i := range otpAfter {
+				otpAfter[i] = strings.TrimSpace(otpAfter[i])
+				if otpAfter[i] == "" || len(otpAfter[i]) > 80 {
+					return fmt.Errorf("--otp-after step %d must be 1-80 characters: %w", i+1, kcerrors.ErrUsage)
 				}
 			}
 			var saved config.LoginSite
@@ -273,6 +283,7 @@ func newLoginApproveCmd(a *app.App) *cobra.Command {
 					ApprovedAt: time.Now().UTC().Format(time.RFC3339),
 					Auto:       &auto,
 					OTPPath:    otpPath,
+					OTPAfter:   otpAfter,
 				}
 				if exists {
 					// Flags that were not passed keep the existing approval instead
@@ -285,6 +296,9 @@ func newLoginApproveCmd(a *app.App) *cobra.Command {
 					}
 					if !cmd.Flags().Changed("otp-path") {
 						entry.OTPPath = existing.OTPPath
+					}
+					if !cmd.Flags().Changed("otp-after") {
+						entry.OTPAfter = existing.OTPAfter
 					}
 				}
 				c.Login[key] = entry
@@ -326,6 +340,7 @@ func newLoginApproveCmd(a *app.App) *cobra.Command {
 	cmd.Flags().StringVar(&origin, "origin", "", "Approved origin (default https://HOST)")
 	cmd.Flags().StringVar(&username, "username", "", "Username to fill (default from login metadata)")
 	cmd.Flags().StringArrayVar(&otpPath, "otp-path", nil, "Visible control text to click, in order, to reveal the code field")
+	cmd.Flags().StringArrayVar(&otpAfter, "otp-after", nil, "Visible control text to click, in order, after the password when a method picker hides the code field")
 	cmd.Flags().BoolVar(&noAuto, "no-auto", false, "Ask for a human approval on every fill")
 	cmd.Flags().BoolVar(&yes, "yes", false, "Approve without a terminal prompt (for the user's scripts)")
 	cmd.Flags().BoolVar(&force, "force", false, "Change an existing approval (including its origin)")

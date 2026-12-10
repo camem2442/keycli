@@ -65,6 +65,10 @@ func hasLabelExpr(label string) string {
 ` + jsFrames + `
   const want = ` + string(quoted) + `.trim().toLowerCase();
   if (!want) return false;
+  const isWanted = function (text) {
+    if (text === want) return true;
+    return text.split('\n')[0].trim() === want;
+  };
   for (let i = 0; i < DOCS.length; i++) {
     let nodes = [];
     try {
@@ -75,7 +79,7 @@ func hasLabelExpr(label string) string {
       if (!isVisible(el)) continue;
       let text = '';
       try { text = (el.innerText || el.textContent || '').trim().toLowerCase(); } catch (e) { text = ''; }
-      if (text === want) return true;
+      if (isWanted(text)) return true;
     }
   }
   return false;
@@ -91,6 +95,13 @@ func clickLabelExpr(label string) string {
 ` + jsFrames + `
   const want = ` + string(quoted) + `.trim().toLowerCase();
   if (!want) return false;
+  // A list row carries a description under its title. The title line is the
+  // control's own text, so an exact match there never presses a row that only
+  // mentions the wanted words in its body.
+  const isWanted = function (text) {
+    if (text === want) return true;
+    return text.split('\n')[0].trim() === want;
+  };
   for (let i = 0; i < DOCS.length; i++) {
     let nodes = [];
     try {
@@ -101,7 +112,7 @@ func clickLabelExpr(label string) string {
       if (!isVisible(el)) continue;
       let text = '';
       try { text = (el.innerText || el.textContent || '').trim().toLowerCase(); } catch (e) { text = ''; }
-      if (text !== want) continue;
+      if (!isWanted(text)) continue;
       try { el.click(); return true; } catch (e) { return false; }
     }
   }
