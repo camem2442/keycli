@@ -14,6 +14,7 @@ import (
 	"github.com/camem2442/keycli/internal/cli/plugincmd"
 	"github.com/camem2442/keycli/internal/cli/rotationcmd"
 	"github.com/camem2442/keycli/internal/cli/secretcmd"
+	"github.com/camem2442/keycli/internal/cli/servecmd"
 	"github.com/camem2442/keycli/internal/interactive"
 	"github.com/camem2442/keycli/internal/kcerrors"
 	"github.com/camem2442/keycli/internal/version"
@@ -82,6 +83,7 @@ func newRoot(openApp func(context.Context) (*app.App, error)) *cobra.Command {
 	root.AddCommand(newWireCmd(a))
 	root.AddCommand(newInteractiveCmd(a))
 	root.AddCommand(mcpcmd.NewMCPCmd(a), delivery, auth, rotation)
+	root.AddCommand(servecmd.NewServeCmd(a), servecmd.NewDeriveCmd(a))
 	// A malformed policy glob must not brick diagnostics. Reads still fail
 	// closed: every command outside the diagnostic set reports the error and
 	// exits non-zero, and the policy middleware denies everything.
