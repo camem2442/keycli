@@ -516,10 +516,15 @@ func printSession(cmd *cobra.Command, s login.Session, asJSON bool) {
 			V      int    `json:"v"`
 			Status string `json:"status"`
 			Site   string `json:"site,omitempty"`
-		}{V: 1, Status: string(s.State), Site: s.Site}
+			Reason string `json:"reason,omitempty"`
+		}{V: 1, Status: string(s.State), Site: s.Site, Reason: s.Reason}
 		enc := json.NewEncoder(cmd.OutOrStdout())
 		enc.SetIndent("", "  ")
 		_ = enc.Encode(payload)
+		return
+	}
+	if s.Reason != "" {
+		fmt.Fprintf(cmd.OutOrStdout(), "%s %s (%s)\n", s.State, s.Site, s.Reason)
 		return
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "%s %s\n", s.State, s.Site)

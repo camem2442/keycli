@@ -686,17 +686,44 @@ func TestObserveReportsSessionStates(t *testing.T) {
 	}
 }
 
+func TestObserveNamesAnUnreadablePage(t *testing.T) {
+	cases := map[string]*fakePage{
+		"page_not_ready":  {frames: []string{"about:blank"}},
+		"target_detached": {detached: true},
+	}
+	for want, page := range cases {
+		t.Run(want, func(t *testing.T) {
+			url := startFakePage(t, page)
+			got, err := Observe(context.Background(), Options{
+				Site:     Site{Host: "github.com"},
+				CDPURL:   url,
+				PageWait: 200 * time.Millisecond,
+			})
+			if err == nil {
+				t.Fatal("Observe read a page that never loaded")
+			}
+			if got.State != SessionUnknown || got.Reason != want {
+				t.Fatalf("session = %+v, want unknown/%s", got, want)
+			}
+		})
+	}
+}
+
 func TestObserveRejectsForeignOrigin(t *testing.T) {
 	page := &fakePage{
 		origin: "https://github.com.evil.example/login",
 		first:  fields(false, true, false, false, false),
 	}
 	url := startFakePage(t, page)
-	if _, err := Observe(context.Background(), Options{
+	got, err := Observe(context.Background(), Options{
 		Site:   Site{Host: "github.com", Origin: "https://github.com"},
 		CDPURL: url,
-	}); err == nil {
+	})
+	if err == nil {
 		t.Fatal("Observe accepted a foreign origin")
+	}
+	if got.State != SessionUnknown || got.Reason != "origin_mismatch" {
+		t.Fatalf("session = %+v, want unknown/origin_mismatch", got)
 	}
 }
 

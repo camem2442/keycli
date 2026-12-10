@@ -177,6 +177,12 @@ reports what the page currently shows.
 | `captcha` | CAPTCHA is shown |
 | `unknown` | neither a form nor a session indicator (including cross-origin iframes) |
 
+A page that cannot be read at all is `unknown` with a `reason` naming the cause,
+not an empty status: `page_not_ready` (no document within the wait),
+`target_detached` (tab closed, crashed or has no document) or `origin_mismatch`
+(the target is not the approved origin). Exit is non-zero, so a caller that
+gates on `unknown` does not record a login failure for an unreadable tab.
+
 Origin verification is the same as `kc login`, and a site not in the allowlist is
 `needs_approval` (exit 3). This command performs no input, click or submission.
 

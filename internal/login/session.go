@@ -2,7 +2,10 @@ package login
 
 import (
 	"context"
+	"errors"
 	"time"
+
+	cdpclient "github.com/camem2442/keycli/internal/cdp"
 )
 
 // Session states reported by Observe. They describe what the approved page
@@ -30,6 +33,9 @@ type Session struct {
 	State   SessionState `json:"status"`
 	Site    string       `json:"site,omitempty"`
 	Account string       `json:"account,omitempty"`
+	// Reason names why a state could not be read (page_not_ready,
+	// target_detached, origin_mismatch). It is empty for a real observation.
+	Reason string `json:"reason,omitempty"`
 }
 
 // Observe reads the approved page without touching the credential store. It
@@ -53,9 +59,17 @@ func Observe(ctx context.Context, opt Options) (Session, error) {
 
 	origin, err := waitForDocument(ctx, client, opt.PageWait)
 	if err != nil {
+		// Nothing could be read, which is not the same as an observed
+		// `unknown`: name the cause so a caller can gate instead of treating
+		// an unreadable page as a failed login.
+		res.State, res.Reason = SessionUnknown, "page_not_ready"
+		if errors.Is(err, cdpclient.ErrTargetClosed) {
+			res.Reason = "target_detached"
+		}
 		return res, err
 	}
 	if err := verifyOrigin(opt, origin); err != nil {
+		res.State, res.Reason = SessionUnknown, "origin_mismatch"
 		return res, err
 	}
 	fields, err := detect(ctx, client)
