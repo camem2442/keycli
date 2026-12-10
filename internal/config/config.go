@@ -106,6 +106,14 @@ type GitHostSpec struct {
 	Implicit bool `toml:"-"`
 }
 
+// DeriveSpec is one owner-approved derivation purpose for the remote broker.
+// The child command never chooses the key or the material: both come from this
+// file, so a caller cannot turn the broker into a chosen-message HMAC oracle.
+type DeriveSpec struct {
+	Key      string `toml:"key"`
+	Material string `toml:"material"`
+}
+
 // Config is ~/.config/kc/config.toml.
 type Config struct {
 	Order          []string               `toml:"order"`
@@ -118,6 +126,7 @@ type Config struct {
 	Git            map[string]GitHostSpec `toml:"git"`
 	Login          map[string]LoginSite   `toml:"login"`
 	Passkey        map[string]PasskeySite `toml:"passkey"`
+	Derive         map[string]DeriveSpec  `toml:"derive"`
 	AllowTestHooks bool                   `toml:"allow_test_hooks"`
 }
 
@@ -200,6 +209,21 @@ func loadPath(path, home string) (Config, error) {
 	}
 	if c.Passkey == nil {
 		c.Passkey = map[string]PasskeySite{}
+	}
+	if c.Derive == nil {
+		c.Derive = map[string]DeriveSpec{}
+	}
+	if len(c.Derive) > 0 {
+		normalized := make(map[string]DeriveSpec, len(c.Derive))
+		for purpose, spec := range c.Derive {
+			key := strings.ToLower(strings.TrimSpace(purpose))
+			if key == "" {
+				continue
+			}
+			spec.Key = strings.TrimSpace(spec.Key)
+			normalized[key] = spec
+		}
+		c.Derive = normalized
 	}
 	if len(c.Passkey) > 0 {
 		normalized := make(map[string]PasskeySite, len(c.Passkey))

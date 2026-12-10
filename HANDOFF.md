@@ -1,5 +1,30 @@
 # HANDOFF — keycli (`kc`)
 
+## 2026-12-10 — Remote derivation broker (`kc serve` / `kc derive`)
+
+- New surface for "use a local secret from another host without moving it":
+  `kc serve` answers one question — the HMAC-SHA256 of an owner-declared purpose —
+  and has no value-read route. Contract: [derive-broker-v1](docs/contracts/derive-broker-v1.md),
+  guide: [remote-derive](docs/guides/remote-derive.md).
+- Purposes live in `~/.config/kc/config.toml` (`[derive."name"] key/material`), so the
+  caller never chooses the key name or the message and cannot use the broker as a
+  chosen-message HMAC oracle. `material` holds fixed bytes (TOML `\u0000` is fine).
+- Boundaries: loopback bind by default, non-loopback refused without `--tls-cert`/`--tls-key`,
+  per-run bearer token in a `0600` file (never printed, removed on exit, leftover file
+  fails startup), `--purpose` allowlist (max 16), `--ttl` capped at 1h, 2 KiB body,
+  `Origin` must be loopback, unknown routes 404, every refusal final. Audit keeps
+  `command/name/outcome/reason` only.
+- Client: `kc derive --purpose ... --url ...` (or `KC_SERVE_URL`); the token file must be
+  `0600`. Refusals map to the existing exit contract (5 denied, 2 not found, 3 blocked).
+- Verification: `go test -tags=kc_testhooks ./...` **PASS**, `verify.sh --suite policy`
+  **PASS**, `check-docs.py` 0 issues. Cross-process smoke with an isolated `HOME`
+  (env backend, temporary key, real `kc serve` + `kc derive`): derived value matched an
+  independent HMAC, 401/403/404 as designed, token file `0600` and removed on SIGTERM,
+  audit lines carry no values. Prior-art note:
+  [2026-12-10 remote derive prior art](docs/reviews/2026-12-10-remote-derive-broker-prior-art.md).
+- **NOT VERIFIED**: use from a cloud agent session or across hosts, and any proxy/tunnel
+  path. The owner's real Keychain and the MockTimer HMAC key were not used.
+
 ## 2026-12-06 — Multi-account login broker + real provider acceptance
 
 - **#160**: Approval keys `HOST`/`HOST#ACCOUNT`, `--account` (login · status · revoke · approve),
