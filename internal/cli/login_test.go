@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"testing"
 
 	"github.com/camem2442/keycli/internal/app"
 	"github.com/camem2442/keycli/internal/config"
+	"github.com/camem2442/keycli/internal/kcerrors"
 	"github.com/camem2442/keycli/internal/resolve"
 )
 
@@ -268,6 +270,20 @@ func TestLoginApproveTwoAccountsOnOneSite(t *testing.T) {
 	}
 	if code, out := run("login", "approve", "google.com", "--credential", "x", "--account", "bad label", "--yes"); code != 64 {
 		t.Fatalf("bad account code = %d, want 64; output = %s", code, out)
+	}
+}
+
+func TestOTPLookupStatusSeparatesMissingFromBroken(t *testing.T) {
+	// otp_missing is a human handoff; a broken or denied read is a defect.
+	// The login log records which one happened, without a value.
+	if got := otpLookupStatus(nil); got != "ok" {
+		t.Fatalf("ok lookup = %q", got)
+	}
+	if got := otpLookupStatus(fmt.Errorf("%w: demo.otp", kcerrors.ErrNotFound)); got != "missing" {
+		t.Fatalf("missing lookup = %q", got)
+	}
+	if got := otpLookupStatus(fmt.Errorf("%w: demo.otp", kcerrors.ErrDenied)); got != "lookup_failed" {
+		t.Fatalf("denied lookup = %q", got)
 	}
 }
 
