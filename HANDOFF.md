@@ -17,10 +17,13 @@
 - Client: `kc derive --purpose ... --url ...` (or `KC_SERVE_URL`); the token file must be
   `0600`. Refusals map to the existing exit contract (5 denied, 2 not found, 3 blocked).
 - Verification: `go test -tags=kc_testhooks ./...` **PASS**, `verify.sh --suite policy`
-  **PASS**, `check-docs.py` 0 issues. Prior-art note:
+  **PASS**, `check-docs.py` 0 issues. Cross-process smoke with an isolated `HOME`
+  (env backend, temporary key, real `kc serve` + `kc derive`): derived value matched an
+  independent HMAC, 401/403/404 as designed, token file `0600` and removed on SIGTERM,
+  audit lines carry no values. Prior-art note:
   [2026-12-10 remote derive prior art](docs/reviews/2026-12-10-remote-derive-broker-prior-art.md).
-- **NOT VERIFIED**: real use from a cloud agent session or across hosts; no proxy/tunnel
-  path was exercised. The broker has never been started outside unit tests.
+- **NOT VERIFIED**: use from a cloud agent session or across hosts, and any proxy/tunnel
+  path. The owner's real Keychain and the MockTimer HMAC key were not used.
 
 ## 2026-12-06 — Multi-account login broker + real provider acceptance
 

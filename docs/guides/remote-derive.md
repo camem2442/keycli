@@ -85,5 +85,10 @@ running.
 ## Verification status
 
 - Linux unit tests: `go test -tags=kc_testhooks ./internal/derive/... ./internal/broker/... ./internal/cli/servecmd/...` **PASS**.
-- Real use from a cloud agent session: **NOT VERIFIED**. The code path has not
-  been exercised across hosts yet.
+- Cross-process smoke (2026-12-10, macOS): isolated `HOME`, `order = ["env","store"]`,
+  temporary 32-byte key, real `kc serve` + `kc derive` + `curl`. The derived value matched
+  an independent HMAC-SHA256 computation; `401` without a token, `403` for an unlisted
+  purpose, `404` for `/v1/get`; token file `0600` and removed on SIGTERM; audit lines
+  contained no values.
+- Real use from a cloud agent session (different host, tunnel/proxy): **NOT VERIFIED**.
+  The owner's Keychain and any production secret were not used.
