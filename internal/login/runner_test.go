@@ -23,6 +23,9 @@ type fakePage struct {
 	origin      string
 	origins     []string
 	afterOrigin string
+	frames      []string
+	staleJS     bool
+	detached    bool
 	outcome     map[string]any
 	first       map[string]any
 	afterSubmit map[string]any
@@ -57,6 +60,27 @@ func (f *fakePage) handler(t *testing.T) http.HandlerFunc {
 			}
 			reply := map[string]any{"id": req.ID}
 			switch req.Method {
+			case "Page.getFrameTree":
+				f.mu.Lock()
+				if f.detached {
+					f.mu.Unlock()
+					_ = conn.Close(websocket.StatusGoingAway, "")
+					return
+				}
+				u := f.origin
+				if len(f.frames) > 0 {
+					u = f.frames[0]
+					if len(f.frames) > 1 {
+						f.frames = f.frames[1:]
+					}
+				}
+				f.mu.Unlock()
+				if u == "" {
+					u = "https://github.com/login"
+				}
+				reply["result"] = map[string]any{
+					"frameTree": map[string]any{"frame": map[string]any{"url": u}},
+				}
 			case "Runtime.evaluate":
 				var p struct {
 					Expression string `json:"expression"`
@@ -67,7 +91,11 @@ func (f *fakePage) handler(t *testing.T) http.HandlerFunc {
 				case strings.Contains(p.Expression, "KC_LOGIN_LOCATION"):
 					f.mu.Lock()
 					value = f.origin
-					if f.afterOrigin != "" && (f.enters > 0 || f.submits > 0) {
+					if f.staleJS {
+						// A stale execution context after a navigation returns an
+						// empty value (chromium 41196874).
+						value = ""
+					} else if f.afterOrigin != "" && (f.enters > 0 || f.submits > 0) {
 						value = f.afterOrigin
 					} else if len(f.origins) > 0 {
 						value = f.origins[0]
@@ -240,7 +268,8 @@ func TestRunFillsPasswordAndSecondStepOTP(t *testing.T) {
 
 func TestRunWaitsForLateDocumentAndForm(t *testing.T) {
 	page := &fakePage{
-		origins: []string{"about:blank", "about:blank", "https://github.com/login"},
+		frames:  []string{"about:blank", "about:blank", "https://github.com/login"},
+		origin:  "https://github.com/login",
 		detects: []map[string]any{
 			fields(false, false, false, false, false),
 			fields(true, true, false, false, false),
@@ -267,7 +296,7 @@ func TestRunWaitsForLateDocumentAndForm(t *testing.T) {
 }
 
 func TestRunFailsWhenDocumentNeverLoads(t *testing.T) {
-	page := &fakePage{origins: []string{"about:blank"}}
+	page := &fakePage{frames: []string{"about:blank"}}
 	url := startFakePage(t, page)
 	res, err := Run(context.Background(), Options{
 		Site:      Site{Host: "github.com", Credential: "demo"},
@@ -287,6 +316,62 @@ func TestRunFailsWhenDocumentNeverLoads(t *testing.T) {
 	defer page.mu.Unlock()
 	if len(page.typed) != 0 {
 		t.Fatalf("typed before the page loaded: %v", page.typed)
+	}
+}
+
+func TestRunUsesFrameTreeWhenJavaScriptContextIsStale(t *testing.T) {
+	// Chromium can run Runtime.evaluate in a stale execution context right
+	// after a navigation and return an empty value (issue 41196874). The
+	// browser's frame tree is the readiness source, so a stale JS context must
+	// not turn into page_not_ready.
+	page := &fakePage{
+		origin:  "https://github.com/login",
+		staleJS: true,
+		first:   fields(true, true, false, false, false),
+	}
+	url := startFakePage(t, page)
+	res, err := Run(context.Background(), Options{
+		Site:      Site{Host: "github.com", Credential: "demo"},
+		CDPURL:    url,
+		Username:  "octocat",
+		Password:  []byte("synthetic-password"),
+		PageWait:  200 * time.Millisecond,
+		FieldWait: 200 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.Status != StatusFilled {
+		t.Fatalf("result = %+v", res)
+	}
+	page.mu.Lock()
+	defer page.mu.Unlock()
+	if strings.Join(page.typed, "|") != "octocat|synthetic-password" {
+		t.Fatalf("typed = %v", page.typed)
+	}
+}
+
+func TestRunNamesDetachedTarget(t *testing.T) {
+	page := &fakePage{detached: true}
+	url := startFakePage(t, page)
+	res, err := Run(context.Background(), Options{
+		Site:      Site{Host: "github.com", Credential: "demo"},
+		CDPURL:    url,
+		Username:  "octocat",
+		Password:  []byte("synthetic-password"),
+		PageWait:  200 * time.Millisecond,
+		FieldWait: 200 * time.Millisecond,
+	})
+	if err == nil {
+		t.Fatal("expected a target error")
+	}
+	if res.Status != StatusFailed || res.Reason != "target_detached" {
+		t.Fatalf("result = %+v", res)
+	}
+	page.mu.Lock()
+	defer page.mu.Unlock()
+	if len(page.typed) != 0 {
+		t.Fatalf("typed into a detached target: %v", page.typed)
 	}
 }
 
@@ -410,7 +495,7 @@ func TestRunSurfacesNoSecretInResult(t *testing.T) {
 func TestRunRefusesPasswordAfterOriginChange(t *testing.T) {
 	for _, withUser := range []bool{true, false} {
 		page := &fakePage{
-			origins: []string{"https://github.com/login", "https://evil.example/login"},
+			frames:  []string{"https://github.com/login", "https://evil.example/login"},
 			first:   fields(withUser, true, false, false, false),
 		}
 		url := startFakePage(t, page)

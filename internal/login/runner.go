@@ -3,9 +3,12 @@ package login
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
+
+	cdpclient "github.com/camem2442/keycli/internal/cdp"
 )
 
 // Options is one fill request. Password and OTP are supplied by the caller;
@@ -84,7 +87,13 @@ func Run(ctx context.Context, opt Options) (Result, error) {
 
 	origin, err := waitForDocument(ctx, client, opt.PageWait)
 	if err != nil {
-		res.Status, res.Reason = StatusFailed, "page_not_ready"
+		res.Status = StatusFailed
+		res.Reason = "page_not_ready"
+		if errors.Is(err, cdpclient.ErrTargetClosed) {
+			// The tab was closed, crashed, or is a detached target with no
+			// document. That is a different handoff than a slow page.
+			res.Reason = "target_detached"
+		}
 		return res, err
 	}
 	res.Origin = documentOrigin(origin)
@@ -497,14 +506,19 @@ func waitOutcome(ctx context.Context, c *cdp, opt Options, res Result, before st
 	return res
 }
 
-// waitForDocument waits for the page target to hold a real document. Chrome's
-// target URL can already be the requested URL while location.href is still
-// about:blank, which would otherwise look like a foreign origin.
+// waitForDocument waits for the page target to hold a real document. A page
+// that is loading, redirecting, or evaluating in a stale execution context can
+// report an empty URL, which would otherwise look like a foreign origin. The
+// browser's own frame tree is read instead of page JavaScript, and a closed
+// target is named instead of waiting out the whole budget.
 func waitForDocument(ctx context.Context, c *cdp, wait time.Duration) (string, error) {
 	deadline := time.Now().Add(wait)
 	var last string
 	for {
-		s, err := callString(ctx, c, exprLocation)
+		s, err := callFrameURL(ctx, c)
+		if errors.Is(err, cdpclient.ErrTargetClosed) {
+			return "", err
+		}
 		if err == nil {
 			last = s
 			if s != "" && s != "about:blank" && !strings.HasPrefix(s, "chrome-error:") {
@@ -694,6 +708,12 @@ func callString(ctx context.Context, c *cdp, expr string) (string, error) {
 	cctx, cancel := context.WithTimeout(ctx, cdpCallTimeout)
 	defer cancel()
 	return c.EvalString(cctx, expr)
+}
+
+func callFrameURL(ctx context.Context, c *cdp) (string, error) {
+	cctx, cancel := context.WithTimeout(ctx, cdpCallTimeout)
+	defer cancel()
+	return c.FrameURL(cctx)
 }
 
 func callBool(ctx context.Context, c *cdp, expr string) (bool, error) {
