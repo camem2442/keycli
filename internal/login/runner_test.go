@@ -270,6 +270,77 @@ func TestRunContinuesThroughTwoStepIdentifierWithACrossOriginFrame(t *testing.T)
 	}
 }
 
+func TestRunClicksTheApprovedMethodWhenTheSecondFactorIsAPicker(t *testing.T) {
+	// Google's second factor after the password is a method list; no code
+	// field exists until the approved method row is pressed. Without the
+	// approved click the run can only report that the outcome was unconfirmed.
+	page := &fakePage{
+		origin: "https://accounts.google.com/v3/signin/challenge/pwd",
+		detects: []map[string]any{
+			fields(true, true, false, false, false),
+			fields(false, false, false, false, false),
+			fields(false, false, true, false, false),
+		},
+	}
+	url := startFakePage(t, page)
+	res, err := Run(context.Background(), Options{
+		Site: Site{
+			Host:       "google.com",
+			Credential: "demo",
+			OTPAfter:   []string{"Google OTP 앱에서 인증 코드 받기"},
+		},
+		CDPURL:     url,
+		Username:   "octocat@example.invalid",
+		Password:   []byte("synthetic-password"),
+		OTP:        func(context.Context) (string, bool, error) { return "123456", true, nil },
+		WaitForOTP: true,
+		OTPWait:    2 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.Status != StatusFilled {
+		t.Fatalf("result = %+v", res)
+	}
+	page.mu.Lock()
+	defer page.mu.Unlock()
+	if got := strings.Join(page.typed, "|") + page.keys; !strings.Contains(got, "123456") {
+		t.Fatalf("the code was not typed after the method picker: typed=%v keys=%q res=%+v", page.typed, page.keys, res)
+	}
+}
+
+func TestRunStopsWhenTheMethodPickerIsNotApproved(t *testing.T) {
+	// The same page without an approved path is a human handoff, not a silent
+	// success: nothing is clicked and no code is invented.
+	page := &fakePage{
+		origin: "https://accounts.google.com/v3/signin/challenge/pwd",
+		detects: []map[string]any{
+			fields(true, true, false, false, false),
+			fields(false, false, false, false, false),
+		},
+	}
+	url := startFakePage(t, page)
+	typedCode := false
+	res, err := Run(context.Background(), Options{
+		Site:       Site{Host: "google.com", Credential: "demo"},
+		CDPURL:     url,
+		Username:   "octocat@example.invalid",
+		Password:   []byte("synthetic-password"),
+		OTP:        func(context.Context) (string, bool, error) { typedCode = true; return "123456", true, nil },
+		WaitForOTP: true,
+		OTPWait:    500 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if typedCode {
+		t.Fatal("a one-time code was requested for an unapproved method picker")
+	}
+	if res.Status != StatusFilled || res.Reason != ReasonUnconfirmed {
+		t.Fatalf("result = %+v", res)
+	}
+}
+
 func TestRunFillsPasswordAndSecondStepOTP(t *testing.T) {
 	page := &fakePage{
 		first:       fields(true, true, false, false, false),

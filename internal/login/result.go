@@ -81,6 +81,10 @@ type Site struct {
 	// OTPPath is a bounded, user-approved click sequence that reveals the
 	// one-time-code field. It never runs before the password step.
 	OTPPath []string
+	// OTPAfter is the approved click sequence for a second-factor method
+	// picker that appears after the password: the code field only exists once
+	// the method is chosen.
+	OTPAfter []string
 }
 
 // OTPName returns the entry that holds the TOTP seed for this site.

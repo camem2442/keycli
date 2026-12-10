@@ -31,6 +31,7 @@ username = "octocat"        # optional: takes precedence over login metadata
 approved_at = "2026-12-05T00:00:00Z"
 auto = true                 # if false, human approval is required on every run
 otp_path = ["More options", "Authenticator app"]  # optional: 2-step method click order
+otp_after = ["Get a verification code"]    # optional: method picker after the password
 ```
 
 - `otp_path` accepts only the **exact text of visible controls** (up to 5 steps,
@@ -39,7 +40,15 @@ otp_path = ["More options", "Authenticator app"]  # optional: 2-step method clic
   field or password field** through the user-approved click order. If any step
   has no visible control that matches exactly, it does not guess and ends with
   `needs_user:otp_path_missing`. This order does not run on pages where the
-  password or ID field is visible.
+  password or ID field is visible. A control is matched by its full visible
+  text **or its first line**, so a list row whose title is the label and whose
+  body carries a description still matches exactly.
+
+- `otp_after` is the same kind of bounded click order, used **after** the
+  password was submitted, when the second factor is a method picker with no code
+  field (Google's selection page). It runs once, only on a page with no
+  password, identifier or code field. Without it such a page ends as
+  `filled:login_unconfirmed` because nothing can be entered.
 
 - If a site has multiple accounts, use `HOST#ACCOUNT` as the key. `ACCOUNT` is a
   label used only inside keycli (1-40 chars, letters, digits and `. _ - @ +`) and
@@ -137,7 +146,9 @@ at the contents or enter values into a different origin).
    for the second-step code field for `--otp-wait` (default 6 seconds).
 8. If a passkey step appears after password submission, only when `otp_path` is
    set, click the visible controls in that order to find the code field. If it is
-   not set or no such step exists, hand off with `needs_user`.
+   not set or no such step exists, hand off with `needs_user`. When the page is a
+   method picker with no field at all, the approved `otp_after` order runs once
+   instead; a missing label is not pressed and the run does not guess.
 9. A page with only an OTP field and no password field (the second step reached
    by a previous run) enters and submits **only the code**. This path does not
    read the password.

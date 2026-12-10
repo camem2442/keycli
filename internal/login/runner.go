@@ -359,6 +359,7 @@ func runOTPOnly(ctx context.Context, c *cdp, opt Options, res Result) (Result, e
 func secondStepOTP(ctx context.Context, c *cdp, opt Options, res Result) (Result, bool, bool) {
 	deadline := time.Now().Add(opt.OTPWait)
 	pathTried := false
+	afterTried := false
 	for {
 		fields, err := detect(ctx, c)
 		if err == nil {
@@ -401,6 +402,18 @@ func secondStepOTP(ctx context.Context, c *cdp, opt Options, res Result) (Result
 				}
 				opt.Step("otp")
 				return res, false, true
+			}
+			if len(opt.Site.OTPAfter) > 0 && !afterTried && !fields.Pass && !fields.OTP {
+				// A method picker after the password: the code field only
+				// exists once the approved method is chosen. Running this
+				// path is bounded to one pass.
+				afterTried = true
+				if err := clickOTPPath(ctx, c, opt.Site.OTPAfter); err != nil {
+					res.Status, res.Reason = StatusNeedsUser, ReasonOTPPathMissing
+					return res, true, false
+				}
+				opt.Step("otp_after")
+				continue
 			}
 			if !fields.Pass && !fields.User {
 				// The page moved on without asking for a code.
