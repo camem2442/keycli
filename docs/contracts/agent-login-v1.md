@@ -31,7 +31,7 @@ username = "octocat"        # optional: takes precedence over login metadata
 approved_at = "2026-12-05T00:00:00Z"
 auto = true                 # if false, human approval is required on every run
 otp_path = ["More options", "Authenticator app"]  # optional: 2-step method click order
-otp_after = ["Google OTP 앱에서 인증 코드 받기"]   # optional: method picker after the password
+otp_after = ["Get a verification code"]    # optional: method picker after the password
 ```
 
 - `otp_path` accepts only the **exact text of visible controls** (up to 5 steps,
