@@ -8,6 +8,7 @@ package cdp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -16,6 +17,11 @@ import (
 
 	"nhooyr.io/websocket"
 )
+
+// ErrTargetClosed reports that the page target is gone: the tab was closed,
+// crashed, or is a detached target with no document. It is distinct from a
+// slow page so a caller can name the cause instead of waiting out its budget.
+var ErrTargetClosed = errors.New("page target is closed")
 
 // Client is one CDP page target connection.
 type Client struct {
@@ -120,7 +126,10 @@ func (c *Client) Call(ctx context.Context, method string, params any, out any) e
 	for {
 		_, msg, err := c.conn.Read(ctx)
 		if err != nil {
-			return fmt.Errorf("browser connection failed")
+			// The read failed, so the target is unreachable for every later
+			// call too. Name that instead of returning a generic failure that
+			// would be retried as if the page were merely slow.
+			return fmt.Errorf("%w: browser connection failed", ErrTargetClosed)
 		}
 		var r reply
 		if err := json.Unmarshal(msg, &r); err != nil {
@@ -139,6 +148,27 @@ func (c *Client) Call(ctx context.Context, method string, params any, out any) e
 		}
 		return nil
 	}
+}
+
+// FrameURL returns the top frame's URL as the browser process reports it.
+//
+// The URL comes from Page.getFrameTree rather than Runtime.evaluate: during a
+// navigation Chromium can run JavaScript in a stale execution context and
+// return an empty value (chromium issue 41196874). The frame tree is served by
+// the browser process and is not subject to that race, so it is the reliable
+// source for which page a target is on.
+func (c *Client) FrameURL(ctx context.Context) (string, error) {
+	var out struct {
+		FrameTree struct {
+			Frame struct {
+				URL string `json:"url"`
+			} `json:"frame"`
+		} `json:"frameTree"`
+	}
+	if err := c.Call(ctx, "Page.getFrameTree", nil, &out); err != nil {
+		return "", err
+	}
+	return out.FrameTree.Frame.URL, nil
 }
 
 type evalResult struct {
