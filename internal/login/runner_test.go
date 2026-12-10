@@ -26,6 +26,7 @@ type fakePage struct {
 	frames      []string
 	staleJS     bool
 	detached    bool
+	cross       bool
 	outcome     map[string]any
 	first       map[string]any
 	afterSubmit map[string]any
@@ -157,6 +158,13 @@ func (f *fakePage) handler(t *testing.T) http.HandlerFunc {
 					default:
 						value = f.afterSubmit
 					}
+					if f.cross {
+						// Google keeps a cross-origin account frame on every
+						// sign-in step; it must not be mistaken for the form.
+						if m, ok := value.(map[string]any); ok {
+							m["cross"] = true
+						}
+					}
 				}
 				reply["result"] = map[string]any{"result": map[string]any{"type": "object", "value": value}}
 			case "Input.insertText":
@@ -208,6 +216,57 @@ func fields(user, pass, otp, captcha, passkey bool) map[string]any {
 	return map[string]any{
 		"user": user, "pass": pass, "otp": otp,
 		"captcha": captcha, "passkey": passkey,
+	}
+}
+
+func TestSettledIgnoresCrossOriginFrame(t *testing.T) {
+	// Google's sign-in page always carries a cross-origin account frame. If it
+	// counted as settled, the wait after an approved click path would return
+	// before the password step rendered and the run would report
+	// iframe_cross_origin on a password page.
+	if settled(pageFields{Cross: true}) {
+		t.Fatal("a cross-origin frame alone settled a page")
+	}
+	if !settled(pageFields{User: true}) {
+		t.Fatal("a username field did not settle a page")
+	}
+	if !settled(pageFields{Pass: true}) {
+		t.Fatal("a password field did not settle a page")
+	}
+}
+
+func TestRunContinuesThroughTwoStepIdentifierWithACrossOriginFrame(t *testing.T) {
+	page := &fakePage{
+		cross:  true,
+		origin: "https://accounts.google.com/v3/signin/identifier",
+		detects: []map[string]any{
+			fields(true, false, false, false, false),
+			// Right after the identifier submit the password step has not
+			// rendered: only the cross-origin frame is there.
+			fields(false, false, false, false, false),
+			fields(false, false, false, false, false),
+			fields(false, true, false, false, false),
+		},
+	}
+	url := startFakePage(t, page)
+	res, err := Run(context.Background(), Options{
+		Site:      Site{Host: "google.com", Credential: "demo"},
+		CDPURL:    url,
+		Username:  "octocat@example.invalid",
+		Password:  []byte("synthetic-password"),
+		PageWait:  5 * time.Second,
+		FieldWait: 2 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.Status != StatusFilled {
+		t.Fatalf("result = %+v", res)
+	}
+	page.mu.Lock()
+	defer page.mu.Unlock()
+	if strings.Join(page.typed, "|") != "octocat@example.invalid|synthetic-password" {
+		t.Fatalf("typed = %v", page.typed)
 	}
 }
 
@@ -619,12 +678,11 @@ func TestRunDoesNotCallSessionMarkerASuccessWithoutURLChange(t *testing.T) {
 }
 
 func TestRunHandsOffCrossOriginFrame(t *testing.T) {
-	page := &fakePage{
-		first: map[string]any{
-			"user": false, "pass": false, "otp": false,
-			"captcha": false, "passkey": false, "cross": true,
-		},
+	crossOnly := map[string]any{
+		"user": false, "pass": false, "otp": false,
+		"captcha": false, "passkey": false, "cross": true,
 	}
+	page := &fakePage{first: crossOnly, afterSubmit: crossOnly}
 	url := startFakePage(t, page)
 	res, err := Run(context.Background(), Options{
 		Site:      Site{Host: "github.com", Credential: "demo"},
