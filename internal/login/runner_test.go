@@ -268,8 +268,8 @@ func TestRunFillsPasswordAndSecondStepOTP(t *testing.T) {
 
 func TestRunWaitsForLateDocumentAndForm(t *testing.T) {
 	page := &fakePage{
-		frames:  []string{"about:blank", "about:blank", "https://github.com/login"},
-		origin:  "https://github.com/login",
+		frames: []string{"about:blank", "about:blank", "https://github.com/login"},
+		origin: "https://github.com/login",
 		detects: []map[string]any{
 			fields(false, false, false, false, false),
 			fields(true, true, false, false, false),
@@ -495,8 +495,8 @@ func TestRunSurfacesNoSecretInResult(t *testing.T) {
 func TestRunRefusesPasswordAfterOriginChange(t *testing.T) {
 	for _, withUser := range []bool{true, false} {
 		page := &fakePage{
-			frames:  []string{"https://github.com/login", "https://evil.example/login"},
-			first:   fields(withUser, true, false, false, false),
+			frames: []string{"https://github.com/login", "https://evil.example/login"},
+			first:  fields(withUser, true, false, false, false),
 		}
 		url := startFakePage(t, page)
 		res, err := Run(context.Background(), Options{
