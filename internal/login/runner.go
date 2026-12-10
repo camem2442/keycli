@@ -569,9 +569,12 @@ func waitForFields(ctx context.Context, c *cdp, f pageFields, wait time.Duration
 // settled reports whether a detected page has a field the next step can use. A
 // username or one-time-code field counts as much as a password field: without
 // this an approved click path that revealed the code field waited out the whole
-// window and then saw the page as having no field at all.
+// window and then saw the page as having no field at all. A cross-origin frame
+// is not a usable field: Google's sign-in page carries a cross-origin account
+// frame on every step, and counting it settled meant the wait after an approved
+// click path returned before the password step had rendered.
 func settled(f pageFields) bool {
-	return f.Pass || f.User || f.OTP || f.Captcha || f.Passkey || f.Cross
+	return f.Pass || f.User || f.OTP || f.Captcha || f.Passkey
 }
 
 func hrefChanged(ctx context.Context, c *cdp, before string) bool {
