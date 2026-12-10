@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -130,8 +131,26 @@ func newLoginCmd(a *app.App) *cobra.Command {
 			defer login.Zero(value)
 
 			otpFn := func(otpCtx context.Context) (string, bool, error) {
+				// Record what the lookup did, never a value or a code. A run
+				// that reports otp_missing can then be told apart from one whose
+				// seed exists but failed to parse or resolve.
+				record := func(status string, err error) {
+					ev := login.Event{
+						Event:      "login.otp",
+						Site:       key,
+						Credential: otpEntryName,
+						Status:     status,
+						Agent:      a.Resolver.CurrentAgent(),
+						PID:        os.Getpid(),
+					}
+					if err != nil {
+						ev.Reason = "code=" + strconv.Itoa(kcerrors.Code(err))
+					}
+					_ = login.AppendEvent(a.Home, ev)
+				}
 				seed, _, err := a.Resolver.Get(middleware.WithCommand(otpCtx, "login"), otpEntryName)
 				if err != nil {
+					record(otpLookupStatus(err), err)
 					if kcerrors.Code(err) == kcerrors.ExitNotFound {
 						return "", false, nil
 					}
@@ -140,12 +159,15 @@ func newLoginCmd(a *app.App) *cobra.Command {
 				defer login.Zero(seed)
 				cfg, err := totp.Parse(string(seed))
 				if err != nil {
+					record("invalid_seed", err)
 					return "", false, fmt.Errorf("one-time code entry is not a valid seed")
 				}
 				code, err := otputil.CodeFor(a.Home, otputil.StateKey(a, otpEntryName), cfg, time.Now(), false)
 				if err != nil {
+					record("code_failed", err)
 					return "", false, err
 				}
+				record("ok", nil)
 				return code, true, nil
 			}
 
@@ -569,6 +591,19 @@ func printLoginResult(cmd *cobra.Command, res login.Result, asJSON bool) {
 // loginOTPEntryName resolves the seed entry for a site. The default is
 // derived from the canonical credential so an alias and its canonical name
 // share one seed; an explicit --otp/site.OTP value is canonicalised too.
+// otpLookupStatus names the outcome of one one-time-code lookup so a run that
+// reports otp_missing can be told apart from a broken store or a denied read.
+// It never carries a value.
+func otpLookupStatus(err error) string {
+	if err == nil {
+		return "ok"
+	}
+	if kcerrors.Code(err) == kcerrors.ExitNotFound {
+		return "missing"
+	}
+	return "lookup_failed"
+}
+
 func loginOTPEntryName(a *app.App, site login.Site) string {
 	name := site.OTP
 	if name == "" {
