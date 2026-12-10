@@ -233,6 +233,7 @@ func newLoginApproveCmd(a *app.App) *cobra.Command {
 					return fmt.Errorf("--otp-path step %d must be 1-80 characters: %w", i+1, kcerrors.ErrUsage)
 				}
 			}
+			var saved config.LoginSite
 			if err := a.UpdateConfig(func(c *config.Config) error {
 				if c.Login == nil {
 					c.Login = map[string]config.LoginSite{}
@@ -287,9 +288,20 @@ func newLoginApproveCmd(a *app.App) *cobra.Command {
 					}
 				}
 				c.Login[key] = entry
+				saved = entry
 				return nil
 			}); err != nil {
 				return err
+			}
+			// A recorded code entry that is not in the store can only fail
+			// later as otp_missing, after a password was already submitted.
+			// Name it now, while the person is still in the terminal.
+			if saved.OTP != "" {
+				name := loginOTPEntryName(a, login.Site{Credential: saved.Credential, OTP: saved.OTP})
+				if _, ok, err := secretmeta.Stored(cmd.Context(), a.Resolver, name); err == nil && !ok {
+					fmt.Fprintf(cmd.ErrOrStderr(),
+						"warning: one-time-code entry %s is not stored; a two-factor step will report otp_missing\n", name)
+				}
 			}
 			_ = login.AppendEvent(a.Home, login.Event{
 				Event:      "login.approve",
