@@ -270,6 +270,71 @@ func TestRunContinuesThroughTwoStepIdentifierWithACrossOriginFrame(t *testing.T)
 	}
 }
 
+func TestSecondStepWaItsThroughAnEmptyPage(t *testing.T) {
+	// Oracle's sign-in is briefly empty while it navigates from the password
+	// to the code step. Ending the wait at the first empty look reported
+	// otp_missing on a page that was about to ask for a code.
+	page := &fakePage{
+		origin: "https://idcs-demo.identity.oraclecloud.com/ui/v1/signin",
+		detects: []map[string]any{
+			fields(true, true, false, false, false),
+			fields(false, false, false, false, false),
+			fields(false, false, false, false, false),
+			fields(false, false, true, false, false),
+		},
+	}
+	url := startFakePage(t, page)
+	res, err := Run(context.Background(), Options{
+		Site:       Site{Host: "oraclecloud.com", Credential: "demo"},
+		CDPURL:     url,
+		Username:   "octocat@example.invalid",
+		Password:   []byte("synthetic-password"),
+		OTP:        func(context.Context) (string, bool, error) { return "123456", true, nil },
+		WaitForOTP: true,
+		OTPWait:    2 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	page.mu.Lock()
+	defer page.mu.Unlock()
+	if !strings.Contains(strings.Join(page.typed, "|")+page.keys, "123456") {
+		t.Fatalf("the code was not entered after the empty page: typed=%v keys=%q res=%+v", page.typed, page.keys, res)
+	}
+}
+
+func TestLateCodeStepIsNotReportedAsAMissingSeed(t *testing.T) {
+	// A code step that appears after the wait for it means the approved entry
+	// was never tried. Reporting otp_missing sent the person to re-register a
+	// seed that was never read.
+	empty := fields(false, false, false, false, false)
+	page := &fakePage{
+		origin: "https://idcs-demo.identity.oraclecloud.com/ui/v1/signin",
+		detects: []map[string]any{
+			fields(true, true, false, false, false),
+			empty, empty, empty, empty, empty,
+			fields(false, false, true, false, false),
+		},
+	}
+	url := startFakePage(t, page)
+	res, err := Run(context.Background(), Options{
+		Site:        Site{Host: "oraclecloud.com", Credential: "demo"},
+		CDPURL:      url,
+		Username:    "octocat@example.invalid",
+		Password:    []byte("synthetic-password"),
+		OTP:         func(context.Context) (string, bool, error) { return "123456", true, nil },
+		WaitForOTP:  true,
+		OTPWait:     5 * time.Second,
+		OutcomeWait: 2 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.Status != StatusNeedsUser || res.Reason != ReasonOTPLate {
+		t.Fatalf("result = %+v, want needs_user/%s", res, ReasonOTPLate)
+	}
+}
+
 func TestRunClicksTheApprovedMethodWhenTheSecondFactorIsAPicker(t *testing.T) {
 	// Google's second factor after the password is a method list; no code
 	// field exists until the approved method row is pressed. Without the

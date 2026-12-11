@@ -153,6 +153,9 @@ at the contents or enter values into a different origin).
    by a previous run) enters and submits **only the code**. This path does not
    read the password.
 10. If no OTP seed exists, hand off to the human with `needs_user:otp_missing`.
+    A code step that only appears after the wait for it is
+    `needs_user:otp_step_late`: the approved entry was never read, so it is not
+    evidence that the seed is missing.
 
 Page observation absorbs transient failures. Evaluation errors are retried up to
 3 times at 250ms intervals, and field focus waits up to 2 seconds. These retries

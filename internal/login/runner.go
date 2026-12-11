@@ -360,6 +360,13 @@ func secondStepOTP(ctx context.Context, c *cdp, opt Options, res Result) (Result
 	deadline := time.Now().Add(opt.OTPWait)
 	pathTried := false
 	afterTried := false
+	// A page is briefly empty while it navigates to the code step (Oracle's
+	// sign-in does this). Treating the first empty look as "no code step"
+	// ended the wait before the field existed and reported otp_missing on a
+	// page that was about to ask for a code.
+	emptySig := "empty"
+	lastSig := ""
+	stable := 0
 	for {
 		fields, err := detect(ctx, c)
 		if err == nil {
@@ -416,8 +423,20 @@ func secondStepOTP(ctx context.Context, c *cdp, opt Options, res Result) (Result
 				continue
 			}
 			if !fields.Pass && !fields.User {
-				// The page moved on without asking for a code.
-				return res, false, false
+				// The page may still be navigating to the code step. Only a
+				// page that stays empty across several polls is treated as
+				// having moved on.
+				sig := emptySig
+				if sig == lastSig {
+					stable++
+				} else {
+					lastSig, stable = sig, 0
+				}
+				if stable >= 4 {
+					return res, false, false
+				}
+			} else {
+				lastSig, stable = "", 0
 			}
 			if fields.Cross && !fields.Pass {
 				res.Status, res.Reason = StatusNeedsUser, ReasonIframeCrossOrigin
@@ -482,8 +501,15 @@ func waitOutcome(ctx context.Context, c *cdp, opt Options, res Result, before st
 					verdict = ReasonUnconfirmed
 				}
 			}
-			if fields.OTP && !otpEntered && opt.OTP == nil {
-				res.Status, res.Reason = StatusNeedsUser, ReasonOTPMissing
+			if fields.OTP && !otpEntered {
+				// A code step that appears after the wait for it is not a
+				// missing seed: the approved entry was simply never tried.
+				res.Status = StatusNeedsUser
+				if opt.OTP == nil {
+					res.Reason = ReasonOTPMissing
+				} else {
+					res.Reason = ReasonOTPLate
+				}
 				return res
 			}
 			sig := fmt.Sprintf("%t/%t/%t/%t", fields.Pass, fields.User, fields.OTP, fields.Cross)
@@ -507,7 +533,11 @@ func waitOutcome(ctx context.Context, c *cdp, opt Options, res Result, before st
 	case have && fields.Pass:
 		res.Reason = ReasonStillOnForm
 	case have && fields.OTP && !otpEntered:
-		res.Reason = ReasonOTPMissing
+		if opt.OTP == nil {
+			res.Reason = ReasonOTPMissing
+		} else {
+			res.Reason = ReasonOTPLate
+		}
 		res.Status = StatusNeedsUser
 	default:
 		if verdict != "" {

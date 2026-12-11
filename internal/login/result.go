@@ -31,6 +31,10 @@ const (
 	ReasonNoPassword = "no_password_field"
 	ReasonNoUsername = "no_username"
 	ReasonOTPMissing = "otp_missing"
+	// ReasonOTPLate means a code step appeared after the wait for it had
+	// already ended, so the approved seed was never tried. It is not the same
+	// as a missing seed.
+	ReasonOTPLate = "otp_step_late"
 	// ReasonOTPPathMissing means a configured method-picker step was not found,
 	// so the code field never appeared. A human must pick the method.
 	ReasonOTPPathMissing = "otp_path_missing"
