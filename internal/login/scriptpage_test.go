@@ -88,9 +88,13 @@ const sameDoc = {
   defaultView: { getComputedStyle: style },
 };
 const sameOriginFrame = { contentDocument: sameDoc, src: 'https://same.example/x' };
-const crossOriginFrame = { contentDocument: null, src: 'https://cross.example/x' };
+const crossOriginFrame = { contentDocument: null, src: 'https://cross.example/x',
+  clientWidth: 400, clientHeight: 300 };
+// A cross-origin frame too small to hold a form is not an opaque form.
+const tinyCrossOriginFrame = { contentDocument: null, src: 'https://pixel.example/x',
+  clientWidth: 0, clientHeight: 0 };
 globalThis.document = {
-  querySelectorAll: () => [crossOriginFrame, sameOriginFrame],
+  querySelectorAll: () => [tinyCrossOriginFrame, crossOriginFrame, sameOriginFrame],
   defaultView: { getComputedStyle: style },
 };
 ` + jsFrames + `
@@ -401,6 +405,7 @@ type detectedFields struct {
 	OTP     bool `json:"otp"`
 	Captcha bool `json:"captcha"`
 	Passkey bool `json:"passkey"`
+	Cross   bool `json:"cross"`
 }
 
 // runDetectScript executes exprDetect against a stub page built from body.
@@ -537,6 +542,70 @@ globalThis.document = {
 	}
 	if !got.Passkey {
 		t.Fatal("webauthn route was not treated as a passkey step")
+	}
+}
+
+// TestDetectIgnoresZeroSizeCrossOriginFrames covers Google: its sign-in pages
+// always carry cross-origin frames of size 0. Counting any cross-origin frame
+// reported iframe_cross_origin on the password and code steps, whose fields
+// were in the top document. Measured 2026-12-11: the run reached
+// /v3/signin/challenge/totp and still handed off with iframe_cross_origin.
+func TestDetectIgnoresZeroSizeCrossOriginFrames(t *testing.T) {
+	body := `
+const style = () => ({display: 'block', visibility: 'visible', opacity: '1'});
+const doc = {
+  querySelectorAll: () => [],
+  defaultView: {getComputedStyle: style},
+};
+const email = {
+  type: 'email', name: 'identifier', id: 'identifierId', placeholder: '',
+  autocomplete: 'username', inputMode: '', maxLength: 0, disabled: false,
+  readOnly: false, ownerDocument: doc,
+  getComputedStyle: style, setAttribute: () => {},
+  getBoundingClientRect: () => ({width: 200, height: 30}),
+  getAttribute: () => '',
+};
+const zeroFrame = {
+  src: 'https://accounts.youtube.com/frame', contentDocument: null,
+  clientWidth: 0, clientHeight: 0,
+};
+globalThis.location = {href: 'https://accounts.google.com/v3/signin/identifier', pathname: '/v3/signin/identifier'};
+globalThis.document = {
+  querySelectorAll: (sel) => {
+    if (sel === 'input') return [email];
+    if (sel === 'iframe,frame') return [zeroFrame];
+    return [];
+  },
+  defaultView: {getComputedStyle: style},
+};
+`
+	got := runDetectScript(t, body)
+	if got.Cross {
+		t.Fatal("a zero-size cross-origin frame was reported as an opaque form")
+	}
+	if !got.User {
+		t.Fatal("the identifier field in the top document was missed")
+	}
+}
+
+// TestDetectStillHandsOffAVisibleOpaqueForm keeps the original intent: a form
+// that really is inside a cross-origin frame is not guessed at.
+func TestDetectStillHandsOffAVisibleOpaqueForm(t *testing.T) {
+	body := `
+const style = () => ({display: 'block', visibility: 'visible', opacity: '1'});
+const frame = {
+  src: 'https://login.example.test/embedded', contentDocument: null,
+  clientWidth: 420, clientHeight: 320,
+};
+globalThis.location = {href: 'https://shop.example.test/checkout', pathname: '/checkout'};
+globalThis.document = {
+  querySelectorAll: (sel) => (sel === 'iframe,frame' ? [frame] : []),
+  defaultView: {getComputedStyle: style},
+};
+`
+	got := runDetectScript(t, body)
+	if !got.Cross {
+		t.Fatal("a visible cross-origin frame is no longer reported")
 	}
 }
 

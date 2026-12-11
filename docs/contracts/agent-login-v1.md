@@ -124,6 +124,12 @@ inspected**: if no password field is found but a cross-origin iframe exists, it
 hands off to the human with `needs_user:iframe_cross_origin` (it does not guess
 at the contents or enter values into a different origin).
 
+A cross-origin frame only counts when it is large enough to hold a form (at
+least 120x40) **and** no username, password or code field is visible in reachable
+documents. Google's sign-in pages carry zero-size frames from other origins
+(`accounts.youtube.com`); counting those handed off with `iframe_cross_origin`
+on the password and code steps, whose fields were in the top document.
+
 ## Fill order
 
 1. Find `input[type=password]` and the username field preceding it in the top
