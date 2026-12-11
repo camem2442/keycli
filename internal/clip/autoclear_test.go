@@ -37,7 +37,12 @@ func TestAutoClearUnchangedOnly(t *testing.T) {
 
 	p := clip.Provider{}
 	text := "clip-secret"
-	if err := p.CopyWithAutoClear(context.Background(), text, 50*time.Millisecond); err != nil {
+	// A short timer made this a scheduling race: on a loaded runner the clear
+	// goroutine could fire before the test wrote the replacement text, and the
+	// run failed for timing rather than behaviour. One second is still far
+	// below the 3s the first assertion already allows.
+	clear := time.Second
+	if err := p.CopyWithAutoClear(context.Background(), text, clear); err != nil {
 		t.Fatal(err)
 	}
 	if !waitFor(t, 3*time.Second, func() bool {
@@ -48,11 +53,11 @@ func TestAutoClearUnchangedOnly(t *testing.T) {
 	}
 
 	_ = p.Write("other")
-	if err := p.CopyWithAutoClear(context.Background(), text, 50*time.Millisecond); err != nil {
+	if err := p.CopyWithAutoClear(context.Background(), text, clear); err != nil {
 		t.Fatal(err)
 	}
 	_ = p.Write("other")
-	time.Sleep(150 * time.Millisecond)
+	time.Sleep(clear + 300*time.Millisecond)
 	if b, _ := os.ReadFile(clipFile); string(b) != "other" {
 		t.Fatal("should not clear when clipboard changed")
 	}
