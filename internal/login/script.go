@@ -48,7 +48,15 @@ const jsFrames = `
         if (child) { walk(child, depth + 1); continue; }
         let src = '';
         try { src = frames[i].src || ''; } catch (e) { src = ''; }
-        if (src && src !== 'about:blank') cross = true;
+        if (!src || src === 'about:blank') continue;
+        // Only a frame big enough to hold the form counts. Google's sign-in
+        // pages carry zero-size frames from other origins (accounts.youtube.com
+        // among them); counting those handed off with iframe_cross_origin on a
+        // page whose fields were right there in the top document.
+        let w = 0, h = 0;
+        try { w = frames[i].clientWidth || 0; h = frames[i].clientHeight || 0; } catch (e) { w = 0; h = 0; }
+        if (w < 120 || h < 40) continue;
+        cross = true;
       }
     };
     walk(document, 0);
@@ -210,7 +218,11 @@ const (
       passkey = /(webauthn|security-key|securitykey|challenge\/pk)/i.test(path);
     }
   }
-  return { user: !!user, pass: !!pass, otp: !!otp, captcha: captcha, passkey: passkey, cross: crossFrame() };
+  return { user: !!user, pass: !!pass, otp: !!otp, captcha: captcha, passkey: passkey,
+    // A cross-origin frame only explains a missing form when no field was found
+    // anywhere script can reach. If a code field is visible, this is a code
+    // step, not an opaque form.
+    cross: crossFrame() && !user && !pass && !otp };
 })()`
 
 	// exprOutcome reports what the page shows after a submit. It reads visible
