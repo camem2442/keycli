@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/camem2442/keycli/internal/app"
+	"github.com/camem2442/keycli/internal/githubissuer"
+	"github.com/camem2442/keycli/internal/interactive"
 	"github.com/camem2442/keycli/internal/kcerrors"
 	"github.com/spf13/cobra"
 )
@@ -27,7 +29,9 @@ func newGitCredentialCmd(a *app.App) *cobra.Command {
 		Short:  "Git credential helper (read-only get; store/erase no-op)",
 		Hidden: true,
 	}
-	cmd.AddCommand(&cobra.Command{
+	var issuerSocket, expectedLease, issuerProof string
+	var issuerUID uint32
+	get := &cobra.Command{
 		Use:   "get",
 		Short: "Provide credentials for hosts mapped in config [git.<host>]",
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -37,6 +41,37 @@ func newGitCredentialCmd(a *app.App) *cobra.Command {
 			}
 			host := strings.TrimSpace(fields["host"])
 			spec, ok := a.Config.GitHost(host)
+			if cmd.Flags().Changed("issuer-socket") || cmd.Flags().Changed("issuer-uid") || cmd.Flags().Changed("issuer-lease-id") || cmd.Flags().Changed("issuer-proof") {
+				if issuerSocket == "" || issuerUID == 0 || interactive.IsTerminal(os.Stdout) || !ok || spec.Implicit ||
+					host != "github.com" || !githubissuer.ValidRepository(spec.Repository) || spec.Command != "" {
+					return fmt.Errorf("%w: issuer needs piped output and an explicit scoped GitHub mapping without command", kcerrors.ErrDenied)
+				}
+				if fields["protocol"] != "https" || fields["host"] != "github.com" || fields["path"] != spec.Repository+".git" {
+					return fmt.Errorf("%w: issuer requires the exact GitHub HTTPS repository path", kcerrors.ErrDenied)
+				}
+				if expectedLease == "" || issuerProof == "" {
+					return kcerrors.ErrDenied
+				}
+				proof, err := os.OpenFile(issuerProof, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+				if err != nil {
+					return kcerrors.ErrBlocked
+				}
+				defer proof.Close()
+				lease, err := githubissuer.Reacquire(cmd.Context(), issuerSocket, issuerUID, spec.Repository, expectedLease)
+				if err != nil {
+					return fmt.Errorf("%w: %s", kcerrors.ErrBlocked, err)
+				}
+				if lease.Scope.Repository != spec.Repository || lease.ID != expectedLease {
+					return kcerrors.ErrDenied
+				}
+				_, err = io.WriteString(proof, lease.ID)
+				closeErr := proof.Close()
+				if err != nil || closeErr != nil {
+					return kcerrors.ErrBlocked
+				}
+				_, err = fmt.Fprintf(cmd.OutOrStdout(), "protocol=https\nhost=github.com\nusername=x-access-token\npassword=%s\n\n", lease.Token)
+				return err
+			}
 			if !ok {
 				return nil
 			}
@@ -78,7 +113,12 @@ func newGitCredentialCmd(a *app.App) *cobra.Command {
 			fmt.Fprintf(os.Stdout, "protocol=%s\nhost=%s\nusername=%s\npassword=%s\n\n", protocol, host, username, password)
 			return nil
 		},
-	})
+	}
+	cmd.PersistentFlags().StringVar(&issuerSocket, "issuer-socket", "", "Use the dedicated repository issuer socket")
+	cmd.PersistentFlags().Uint32Var(&issuerUID, "issuer-uid", 0, "Expected Linux UID of the dedicated issuer")
+	cmd.PersistentFlags().StringVar(&expectedLease, "issuer-lease-id", "", "Require the already observed issuer lease")
+	cmd.PersistentFlags().StringVar(&issuerProof, "issuer-proof", "", "Write the matched lease ID to a new private invocation file")
+	cmd.AddCommand(get)
 	for _, sub := range []string{"store", "erase"} {
 		cmd.AddCommand(&cobra.Command{
 			Use:   sub,

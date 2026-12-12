@@ -68,6 +68,6 @@ func NewAuthCmd() *cobra.Command {
 	for _, flag := range []string{"profile", "offline", "claims"} {
 		_ = probe.MarkFlagRequired(flag)
 	}
-	group.AddCommand(probe, newWIFCheckCmd(), newGitHubCheckCmd(runGitHubProbe))
+	group.AddCommand(probe, newWIFCheckCmd(), newGitHubCheckCmd(runGitHubProbe), newGitHubIssuerCmd(), newGitHubIssuedReadCmd())
 	return group
 }

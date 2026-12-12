@@ -326,11 +326,16 @@ func checkGitHubAPI(ctx context.Context, run githubProbeCommand, owner, name, ac
 }
 
 func runGitHubProbe(ctx context.Context, tool string, args ...string) ([]byte, string) {
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	return runGitHubProbeEnv(ctx, 15*time.Second, "", githubProbeEnv(os.Environ()), tool, args...)
+}
+
+func runGitHubProbeEnv(ctx context.Context, limit time.Duration, directory string, env []string, tool string, args ...string) ([]byte, string) {
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, tool, args...)
 	cmd.WaitDelay = time.Second
-	cmd.Env = githubProbeEnv(os.Environ())
+	cmd.Env = env
+	cmd.Dir = directory
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	output, err := cmd.Output()
