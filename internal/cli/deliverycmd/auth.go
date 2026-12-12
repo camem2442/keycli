@@ -11,7 +11,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// NewAuthCmd builds the offline authentication inspection group.
+// NewAuthCmd builds the authentication inspection group.
 func NewAuthCmd() *cobra.Command {
 	group := &cobra.Command{
 		Use:   "auth",
@@ -68,6 +68,6 @@ func NewAuthCmd() *cobra.Command {
 	for _, flag := range []string{"profile", "offline", "claims"} {
 		_ = probe.MarkFlagRequired(flag)
 	}
-	group.AddCommand(probe, newWIFCheckCmd())
+	group.AddCommand(probe, newWIFCheckCmd(), newGitHubCheckCmd(runGitHubProbe))
 	return group
 }
