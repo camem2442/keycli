@@ -1310,3 +1310,54 @@ username = "x-access-token"
 		t.Fatalf("exact path: exit %d", code)
 	}
 }
+
+func TestGitCredentialDedicatedIssuerDoesNotFallBack(t *testing.T) {
+	home := t.TempDir()
+	config := filepath.Join(home, "config.toml")
+	const base = `
+order = ["env"]
+[backend.env]
+type = "env"
+`
+	const explicit = `
+[git."github.com"]
+secret = "scope_fixture"
+repository = "example-owner/private-project"
+`
+	t.Run("explicit empty option", func(t *testing.T) {
+		if err := os.WriteFile(config, []byte(base+explicit), 0600); err != nil {
+			t.Fatal(err)
+		}
+		env := []string{"HOME=" + home, "KC_CONFIG=" + config, "SCOPE_FIXTURE=fixture"}
+		code, out, _ := runKCSplit(env, "protocol=https\nhost=github.com\npath=example-owner/private-project.git\n\n",
+			"git-credential", "get", "--issuer-lease-id=")
+		if code != 5 || out != "" {
+			t.Fatalf("empty issuer option fell through: exit=%d", code)
+		}
+	})
+
+	for _, tc := range []struct {
+		name, mapping, path string
+		want                int
+	}{
+		{"implicit", "", "example-owner/private-project.git", 5},
+		{"unscoped", strings.ReplaceAll(explicit, "repository = \"example-owner/private-project\"", ""), "example-owner/private-project.git", 5},
+		{"wrong path", explicit, "example-owner/other.git", 5},
+		{"wrong path case", explicit, "example-owner/Private-project.git", 5},
+		{"transform command", explicit + "command = \"exit 100\"\n", "example-owner/private-project.git", 5},
+		{"unreachable issuer", explicit, "example-owner/private-project.git", 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(config, []byte(base+tc.mapping), 0600); err != nil {
+				t.Fatal(err)
+			}
+			env := []string{"HOME=" + home, "KC_CONFIG=" + config, "SCOPE_FIXTURE=fixture", "GH_TOKEN=fixture"}
+			code, out, stderr := runKCSplit(env, "protocol=https\nhost=github.com\npath="+tc.path+"\n\n",
+				"git-credential", "get", "--issuer-socket", filepath.Join(home, "absent.sock"), "--issuer-uid", "1004",
+				"--issuer-lease-id", strings.Repeat("a", 32), "--issuer-proof", filepath.Join(t.TempDir(), "proof"))
+			if code != tc.want || out != "" || strings.Contains(stderr, "fixture") {
+				t.Fatalf("issuer fallback or unexpected outcome: exit=%d, stderr=%q", code, stderr)
+			}
+		})
+	}
+}
