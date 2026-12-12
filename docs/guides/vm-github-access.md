@@ -7,7 +7,7 @@ call is needed, inspect the existing credentials in that environment:
 ```sh
 kc auth github-check OWNER/REPOSITORY --via git
 kc auth github-check OWNER/REPOSITORY --via api --account EXPECTED-LOGIN
-kc auth github-check OWNER/REPOSITORY --account EXPECTED-LOGIN
+kc auth github-check OWNER/REPOSITORY --account EXPECTED-LOGIN --require-private
 kc auth github-check OWNER/REPOSITORY --offline
 ```
 
@@ -21,10 +21,15 @@ The API check uses the active GitHub.com credential selected by `gh`, including
 a credential already provided through its environment. The GitHub viewer and
 repository are read in one query so the account and repository observations
 are bound to one request. Supply the expected account for user-specific work.
-An account or repository mismatch holds Git in the combined check. An API
+Use `--require-private` when the task expects a private repository. This
+requires an API check. A public or otherwise non-private result returns
+`visibility_mismatch`; unavailable visibility leaves the repository
+unverified. An account, repository or visibility mismatch holds Git in the
+combined check. An API
 refusal, interruption or ambiguous response also holds Git because the
 configured helper may reuse that same credential. If `gh` is missing and
-no API account was required, the combined check can still attempt Git.
+neither an API account nor private visibility was required, the combined
+check can still attempt Git.
 Use `--via git` for a separately established HTTPS read path. Do not
 select that path solely because an API credential was rejected. A
 successful API check does not identify the credential used by Git.
@@ -45,7 +50,7 @@ successful API check does not identify the credential used by Git.
 
 The JSON result is versioned. Exit 0 means the requested checks succeeded.
 Exit 3 means a requested observation is unavailable. Exit 5 indicates a
-known account or repository mismatch. Exit 64 indicates invalid input.
+known account, repository or visibility mismatch. Exit 64 indicates invalid input.
 `--offline` returns exit 3 with JSON on stdout. There is no cached success,
 retry, credential rotation, or alternate login route in KeyCLI. The receipt
 records GitHub access only. It cannot establish an existing Codex ChatGPT

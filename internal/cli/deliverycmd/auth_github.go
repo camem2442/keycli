@@ -53,7 +53,7 @@ type githubProbeCommand func(context.Context, string, ...string) ([]byte, string
 
 func newGitHubCheckCmd(run githubProbeCommand) *cobra.Command {
 	var via, account string
-	var offline bool
+	var offline, requirePrivate bool
 	cmd := &cobra.Command{
 		Use:   "github-check OWNER/REPOSITORY",
 		Short: "Check existing GitHub Git and API access without signing in",
@@ -71,6 +71,10 @@ func newGitHubCheckCmd(run githubProbeCommand) *cobra.Command {
 				return fmt.Errorf("%w: --account requires a GitHub login and an API check", kcerrors.ErrUsage)
 			}
 
+			if via == "git" && requirePrivate {
+				return fmt.Errorf("%w: --require-private requires an API check", kcerrors.ErrUsage)
+			}
+
 			result := githubObservation{
 				Version: 1, Repository: args[0], OS: runtime.GOOS, Architecture: runtime.GOARCH,
 				Git: "not_requested", API: githubAPIObservation{Status: "not_requested"},
@@ -78,15 +82,15 @@ func newGitHubCheckCmd(run githubProbeCommand) *cobra.Command {
 			if via != "git" {
 				result.API.Status = "offline_no_probe"
 				if !offline {
-					result.API = checkGitHubAPI(cmd.Context(), run, owner, name, account)
+					result.API = checkGitHubAPI(cmd.Context(), run, owner, name, account, requirePrivate)
 				}
 			}
 			if via != "api" {
 				switch {
 				case offline:
 					result.Git = "offline_no_probe"
-				case account != "" && result.API.Status != "repository_readable",
-					result.API.Status == "repository_mismatch":
+				case (account != "" || requirePrivate) && result.API.Status != "repository_readable",
+					githubBindingMismatch(result.API.Status):
 					result.Git = "held_for_api_binding"
 				case via == "both" && result.API.Status != "repository_readable" && result.API.Status != "tool_missing":
 					// The Git helper may be using the same gh credential. A
@@ -99,7 +103,7 @@ func newGitHubCheckCmd(run githubProbeCommand) *cobra.Command {
 			if err := json.NewEncoder(cmd.OutOrStdout()).Encode(result); err != nil {
 				return err
 			}
-			if result.API.Status == "account_mismatch" || result.API.Status == "repository_mismatch" {
+			if githubBindingMismatch(result.API.Status) {
 				return kcerrors.ErrDenied
 			}
 			if (via != "api" && result.Git != "head_readable") || (via != "git" && result.API.Status != "repository_readable") {
@@ -108,10 +112,20 @@ func newGitHubCheckCmd(run githubProbeCommand) *cobra.Command {
 			return nil
 		},
 	}
+	cmd.Flags().BoolVar(&requirePrivate, "require-private", false, "Require the API to confirm that the requested repository is private")
 	cmd.Flags().BoolVar(&offline, "offline", false, "Report requested checks as unavailable without running Git or gh")
 	cmd.Flags().StringVar(&via, "via", "both", "Check existing git, api, or both paths")
 	cmd.Flags().StringVar(&account, "account", "", "Require this API login (does not identify the Git credential)")
 	return cmd
+}
+
+func githubBindingMismatch(status string) bool {
+	switch status {
+	case "account_mismatch", "repository_mismatch", "visibility_mismatch":
+		return true
+	default:
+		return false
+	}
 }
 
 func checkGitHubGit(ctx context.Context, run githubProbeCommand, repository string) string {
@@ -136,7 +150,7 @@ func checkGitHubGit(ctx context.Context, run githubProbeCommand, repository stri
 	return "head_readable"
 }
 
-func checkGitHubAPI(ctx context.Context, run githubProbeCommand, owner, name, account string) githubAPIObservation {
+func checkGitHubAPI(ctx context.Context, run githubProbeCommand, owner, name, account string, requirePrivate bool) githubAPIObservation {
 	out, status := run(ctx, "gh", "api", "--hostname", "github.com", "graphql",
 		"-f", "query="+githubAccessQuery, "-f", "owner="+owner, "-f", "name="+name)
 	if status != "" && status != "probe_failed" {
@@ -170,8 +184,12 @@ func checkGitHubAPI(ctx context.Context, run githubProbeCommand, owner, name, ac
 		result.Status = "repository_mismatch"
 		return result
 	}
-	result.Status = "repository_readable"
 	result.Private = repo.IsPrivate
+	if requirePrivate && !*repo.IsPrivate {
+		result.Status = "visibility_mismatch"
+		return result
+	}
+	result.Status = "repository_readable"
 	switch repo.ViewerPermission {
 	case "READ", "TRIAGE", "WRITE", "MAINTAIN", "ADMIN":
 		result.ViewerPermission = repo.ViewerPermission

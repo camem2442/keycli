@@ -214,3 +214,51 @@ func TestGitHubCheckProcessRefusal(t *testing.T) {
 		t.Fatalf("unexpected receipt: %s", out.String())
 	}
 }
+
+func TestGitHubCheckRequiredPrivate(t *testing.T) {
+	for _, tc := range []struct {
+		name, visibility, via string
+		extra                 []string
+		wantCalls             []string
+		wantAPI, wantGit      string
+		wantErr               error
+	}{
+		{"public repository", "false", "both", nil, []string{"gh"}, "visibility_mismatch", "held_for_api_binding", kcerrors.ErrDenied},
+		{"private repository", "true", "api", nil, []string{"gh"}, "repository_readable", "not_requested", nil},
+		{"missing visibility", "null", "both", nil, []string{"gh"}, "repository_unverified", "held_for_api_binding", kcerrors.ErrBlocked},
+		{"explicit offline", "", "both", []string{"--offline"}, nil, "offline_no_probe", "offline_no_probe", kcerrors.ErrBlocked},
+		{"Git alone cannot confirm visibility", "", "git", nil, nil, "", "", kcerrors.ErrUsage},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls []string
+			cmd := newGitHubCheckCmd(func(_ context.Context, tool string, _ ...string) ([]byte, string) {
+				calls = append(calls, tool)
+				return []byte(`{"data":{"viewer":{"login":"sample-user"},"repository":{"nameWithOwner":"sample-org/repo","isPrivate":` + tc.visibility + `}}}`), ""
+			})
+			var out bytes.Buffer
+			cmd.SetOut(&out)
+			cmd.SilenceErrors = true
+			cmd.SilenceUsage = true
+			cmd.SetArgs(append([]string{"sample-org/repo", "--via", tc.via, "--require-private"}, tc.extra...))
+			if err := cmd.Execute(); !errors.Is(err, tc.wantErr) {
+				t.Fatalf("error = %v, want %v", err, tc.wantErr)
+			}
+			if !reflect.DeepEqual(calls, tc.wantCalls) {
+				t.Fatalf("calls = %v, want %v", calls, tc.wantCalls)
+			}
+			if tc.wantErr == kcerrors.ErrUsage {
+				return
+			}
+			var receipt githubObservation
+			if err := json.Unmarshal(out.Bytes(), &receipt); err != nil {
+				t.Fatal(err)
+			}
+			if receipt.API.Status != tc.wantAPI || receipt.Git != tc.wantGit || receipt.WriteAuthorized {
+				t.Fatalf("unexpected receipt: %s", out.String())
+			}
+			if tc.visibility == "false" && (receipt.API.Private == nil || *receipt.API.Private || receipt.API.ViewerPermission != "") {
+				t.Fatalf("visibility mismatch leaked a permission or lost evidence: %s", out.String())
+			}
+		})
+	}
+}
