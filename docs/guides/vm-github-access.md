@@ -1,0 +1,61 @@
+# GitHub access in a development VM
+
+Start with the repository checkout supplied by the environment, if any. Use
+the repository owner and name from the work request. If a new Git read or API
+call is needed, inspect the existing credentials in that environment:
+
+```sh
+kc auth github-check OWNER/REPOSITORY --via git
+kc auth github-check OWNER/REPOSITORY --via api --account EXPECTED-LOGIN
+kc auth github-check OWNER/REPOSITORY --account EXPECTED-LOGIN
+```
+
+Run this from a trusted directory with trusted Git configuration and tools.
+The Git check requires the canonical GitHub HTTPS URL and disables URL
+redirects. It uses the configured helper or header for that URL. A Git URL
+rewrite is refused. Checkouts backed by SSH or a provider-specific transport
+can still be used through their original owner path.
+
+The API check uses the active GitHub.com credential selected by `gh`, including
+a credential already provided through its environment. The GitHub viewer and
+repository are read in one query so the account and repository observations
+are bound to one request. Supply the expected account for user-specific work.
+An account or repository mismatch holds Git in the combined check. Without
+an expected account, a Git-only read can proceed independently of the API.
+A successful API check does not identify the credential used by Git.
+
+| Result | Meaning |
+|---|---|
+| `git: head_readable` | Git read HEAD over HTTPS. A public repository may be readable anonymously. A repository without HEAD returns `head_unavailable`. |
+| `api.status: repository_readable` | The API viewer could read the requested repository metadata. `account_verified` is true only after a match with the supplied account. |
+| `api.viewer_permission` | GitHub's reported viewer role when available. Token permissions, branch rules and approval for a specific operation require their own checks. |
+| `write_authorized: false` | This command has no authority to approve a write. |
+| `probe_failed` or `viewer_unverified` | The probe failed without a verified result. Check connectivity, the existing credential and the repository scope with the original owner. Raw tool errors are suppressed to avoid leaking credential-bearing URLs or headers. |
+
+The JSON result is versioned. Exit 0 means the requested checks succeeded.
+Exit 3 means a requested observation is unavailable. Exit 5 indicates a
+known account or repository mismatch. Exit 64 indicates invalid input.
+
+## Choosing the existing path
+
+- Codex Cloud uses its connected repository checkout first. Verify fresh Git
+  and API access independently if the task needs them. A checkout and a browser
+  session have separate lifetimes.
+- Personal UTM and remote Linux accounts use existing credentials local to
+  that account. If the supplied environment has no credential, keep using the
+  authorized checkout or request the specific read through its authenticated
+  owner environment. A new credential needs an approved repository and
+  credential owner with a secure storage and revocation path.
+- Shared or disposable workers use an environment-provided credential scoped
+  to the job. A GitHub App installation token can be scoped to repositories
+  and permissions. Installation credentials without a verifiable user viewer
+  need the issuer's own identity check and can use the independent Git probe.
+- Mac can perform an approved read with its existing credential helper or
+  `gh` session. Deliver the requested result through the authorized path.
+  `kc serve` is a purpose-specific HMAC service.
+
+This check does not sign in, install helpers, switch accounts, copy secrets,
+or send a Git write. Normal configured Git helpers retain their own credential
+cache behavior. Browser login, API access and Git access are separate. To end
+access, revoke the credential or session through its issuer and repeat only
+the corresponding read check to confirm the effect.
