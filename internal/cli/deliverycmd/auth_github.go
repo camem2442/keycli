@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/camem2442/keycli/internal/delivery"
 	"github.com/camem2442/keycli/internal/kcerrors"
 	"github.com/spf13/cobra"
 )
@@ -21,7 +22,6 @@ var (
 	githubLogin  = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?$`)
 	githubRepo   = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,100}$`)
 	githubSHA    = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
-	githubHead   = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})\tHEAD\n?$`)
 	ghHTTPStatus = regexp.MustCompile(`\(HTTP (401|403|429)\)\s*$`)
 )
 
@@ -45,9 +45,15 @@ type githubObservation struct {
 	Repository          string               `json:"repository"`
 	OS                  string               `json:"os"`
 	Architecture        string               `json:"architecture"`
+	Mode                string               `json:"mode"`
+	ObservedAt          time.Time            `json:"observed_at"`
+	ExpectedAccount     string               `json:"expected_account,omitempty"`
+	ExpectedInstallRepo int64                `json:"expected_installation_repository_id,omitempty"`
+	ExpectedHead        string               `json:"expected_head,omitempty"`
 	Git                 string               `json:"git"`
 	GitIdentityVerified bool                 `json:"git_identity_verified"`
 	GitHead             string               `json:"git_head,omitempty"`
+	GitRef              string               `json:"git_ref,omitempty"`
 	API                 githubAPIObservation `json:"api"`
 	WriteAuthorized     bool                 `json:"write_authorized"`
 }
@@ -55,9 +61,9 @@ type githubObservation struct {
 type githubProbeCommand func(context.Context, string, ...string) ([]byte, string)
 
 func newGitHubCheckCmd(run githubProbeCommand) *cobra.Command {
-	var via, account, expectedHead string
+	var via, account, expectedHead, gitRef string
 	var installationRepositoryID int64
-	var offline, requirePrivate bool
+	var offline, localOnly, requirePrivate bool
 	cmd := &cobra.Command{
 		Use:   "github-check OWNER/REPOSITORY",
 		Short: "Check existing GitHub Git and API access without signing in",
@@ -87,14 +93,30 @@ func newGitHubCheckCmd(run githubProbeCommand) *cobra.Command {
 				return fmt.Errorf("%w: --expect-head requires a lowercase Git commit ID and a Git check", kcerrors.ErrUsage)
 			}
 
+			if cmd.Flags().Changed("git-ref") && (via == "api" || !delivery.ValidBranchRef(gitRef)) {
+				return fmt.Errorf("%w: --git-ref requires a full refs/heads/ branch and a Git check", kcerrors.ErrUsage)
+			}
+			if offline && localOnly {
+				return fmt.Errorf("%w: choose one of --offline or --local-only", kcerrors.ErrUsage)
+			}
+
 			result := githubObservation{
 				Version: 1, Repository: args[0], OS: runtime.GOOS, Architecture: runtime.GOARCH,
+				Mode: "live", ExpectedAccount: account, ExpectedInstallRepo: installationRepositoryID, ExpectedHead: expectedHead,
 				Git: "not_requested", API: githubAPIObservation{Status: "not_requested"},
+			}
+			switch {
+			case offline:
+				result.Mode = "offline"
+			case localOnly:
+				result.Mode = "local_only"
 			}
 			if via != "git" {
 				result.API.Status = "offline_no_probe"
 				switch {
 				case offline:
+				case localOnly:
+					result.API.Status = localGitHubAPI()
 				case installation:
 					result.API = checkGitHubInstallation(cmd.Context(), run, args[0], installationRepositoryID)
 				default:
@@ -102,9 +124,14 @@ func newGitHubCheckCmd(run githubProbeCommand) *cobra.Command {
 				}
 			}
 			if via != "api" {
+				if gitRef != "HEAD" {
+					result.GitRef = gitRef
+				}
 				switch {
 				case offline:
 					result.Git = "offline_no_probe"
+				case localOnly:
+					result.Git = localGitHubGit(cmd.Context(), run, args[0])
 				case (account != "" || requirePrivate || installation) && result.API.Status != "repository_readable",
 					githubBindingMismatch(result.API.Status):
 					result.Git = "held_for_api_binding"
@@ -113,9 +140,10 @@ func newGitHubCheckCmd(run githubProbeCommand) *cobra.Command {
 					// failed or ambiguous API result cannot select a fallback.
 					result.Git = "held_after_api_failure"
 				default:
-					result.Git, result.GitHead = checkGitHubGit(cmd.Context(), run, args[0], expectedHead)
+					result.Git, result.GitHead = checkGitHubGit(cmd.Context(), run, args[0], gitRef, expectedHead)
 				}
 			}
+			result.ObservedAt = time.Now().UTC()
 			if err := json.NewEncoder(cmd.OutOrStdout()).Encode(result); err != nil {
 				return err
 			}
@@ -129,7 +157,9 @@ func newGitHubCheckCmd(run githubProbeCommand) *cobra.Command {
 		},
 	}
 	cmd.Flags().Int64Var(&installationRepositoryID, "installation-repository-id", 0, "Check that an existing GitHub App installation token sees exactly this private repository ID")
-	cmd.Flags().StringVar(&expectedHead, "expect-head", "", "Require the Git repository's default HEAD at this commit")
+	cmd.Flags().StringVar(&expectedHead, "expect-head", "", "Require the selected Git ref at this commit")
+	cmd.Flags().StringVar(&gitRef, "git-ref", "HEAD", "Read this exact refs/heads/ branch instead of the default HEAD")
+	cmd.Flags().BoolVar(&localOnly, "local-only", false, "Inspect local Git configuration and gh availability without remote access")
 	cmd.Flags().BoolVar(&requirePrivate, "require-private", false, "Require the API to confirm that the requested repository is private")
 	cmd.Flags().BoolVar(&offline, "offline", false, "Report requested checks as unavailable without running Git or gh")
 	cmd.Flags().StringVar(&via, "via", "both", "Check existing git, api, or both paths")
@@ -146,26 +176,63 @@ func githubBindingMismatch(status string) bool {
 	}
 }
 
-func checkGitHubGit(ctx context.Context, run githubProbeCommand, repository, expectedHead string) (string, string) {
+func resolveGitHubTarget(ctx context.Context, run githubProbeCommand, repository string) (string, string) {
 	target := "https://github.com/" + repository + ".git"
 	resolved, status := run(ctx, "git", "ls-remote", "--get-url", "--", target)
 	if status != "" {
-		return status, ""
+		return "", status
 	}
 	if strings.TrimSpace(string(resolved)) != target {
-		return "url_rewrite_refused", ""
+		return "", "url_rewrite_refused"
+	}
+	return target, ""
+}
+
+func localGitHubGit(ctx context.Context, run githubProbeCommand, repository string) string {
+	target, status := resolveGitHubTarget(ctx, run, repository)
+	if status != "" {
+		return status
+	}
+	helper, status := run(ctx, "git", "config", "--get-urlmatch", "credential.helper", target)
+	switch status {
+	case "local_helper_unobserved":
+		return status
+	case "":
+		if strings.TrimSpace(string(helper)) == "" {
+			return "local_helper_unobserved"
+		}
+		return "local_helper_present"
+	default:
+		return "local_git_config_unverified"
+	}
+}
+
+func localGitHubAPI() string {
+	if _, err := exec.LookPath("gh"); err != nil {
+		return "tool_missing"
+	}
+	if os.Getenv("GH_TOKEN") != "" || os.Getenv("GITHUB_TOKEN") != "" {
+		return "environment_credential_present"
+	}
+	return "local_auth_unverified"
+}
+
+func checkGitHubGit(ctx context.Context, run githubProbeCommand, repository, ref, expectedHead string) (string, string) {
+	target, status := resolveGitHubTarget(ctx, run, repository)
+	if status != "" {
+		return status, ""
 	}
 	head, status := run(ctx, "git",
 		"-c", "protocol.allow=never", "-c", "protocol.https.allow=always",
 		"-c", "credential.interactive=false", "-c", "core.askPass=", "-c", "http.followRedirects=false",
-		"ls-remote", "--exit-code", "--", target, "HEAD")
+		"ls-remote", "--exit-code", "--", target, ref)
 	if status != "" {
 		return status, ""
 	}
-	if !githubHead.Match(head) {
+	sha, observedRef, ok := strings.Cut(strings.TrimSuffix(string(head), "\n"), "\t")
+	if !ok || observedRef != ref || !githubSHA.MatchString(sha) {
 		return "head_unverified", ""
 	}
-	sha, _, _ := strings.Cut(string(head), "\t")
 	if expectedHead != "" && expectedHead != sha {
 		return "head_mismatch", sha
 	}
@@ -280,8 +347,16 @@ func runGitHubProbe(ctx context.Context, tool string, args ...string) ([]byte, s
 	if !errors.As(err, &exitError) {
 		return nil, "probe_failed"
 	}
-	if tool == "git" && args[0] == "ls-remote" {
-		return nil, "probe_failed"
+	if tool == "git" {
+		switch args[0] {
+		case "ls-remote":
+			return nil, "probe_failed"
+		case "config":
+			if exitError.ExitCode() == 1 && stderr.Len() == 0 {
+				return nil, "local_helper_unobserved"
+			}
+			return nil, "probe_failed"
+		}
 	}
 	status := githubProbeFailure(tool, exitError.ExitCode(), stderr.String())
 	if status != "probe_failed" {

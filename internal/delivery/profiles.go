@@ -175,6 +175,11 @@ func validRepository(value string) bool {
 	return name != "." && name != ".."
 }
 
+// ValidBranchRef reports whether ref names an explicit Git branch.
+func ValidBranchRef(ref string) bool {
+	return strings.HasPrefix(ref, "refs/heads/") && validRef(ref)
+}
+
 func validRef(ref string) bool {
 	var name string
 	switch {

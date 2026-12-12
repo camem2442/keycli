@@ -8,6 +8,7 @@ call is needed, inspect the existing credentials in that environment:
 kc auth github-check OWNER/REPOSITORY --via git
 kc auth github-check OWNER/REPOSITORY --via api --account EXPECTED-LOGIN
 kc auth github-check OWNER/REPOSITORY --account EXPECTED-LOGIN --require-private
+kc auth github-check OWNER/REPOSITORY --local-only
 kc auth github-check OWNER/REPOSITORY --offline
 ```
 
@@ -40,6 +41,8 @@ successful API check does not identify the credential used by Git.
 | `api.status: repository_readable` | The API viewer could read the requested repository metadata. `account_verified` is true only after a match with the supplied account. |
 | `api.viewer_permission` | GitHub's reported viewer role when available. Token permissions, branch rules and approval for a specific operation require their own checks. |
 | `write_authorized: false` | This command has no authority to approve a write. |
+| `local_helper_present` / `local_helper_unobserved` | The exact HTTPS URL was resolved without connecting. Git configuration contains or does not reveal a matching helper. It was never invoked. Headers, platform-provided access and the helper's actual credential still need a live check. |
+| `environment_credential_present` / `local_auth_unverified` | The gh executable was found and the process environment either contains an authentication variable or has no such observation. An existing gh login may still be present. gh was never run. |
 | `offline_no_probe` | Explicit offline mode. No Git or gh process starts, and there is no current credential observation. |
 | `held_for_api_binding` or `held_after_api_failure` | No Git probe ran. Keep the original account/target evidence and check the existing credential owner before any new attempt. |
 | `credential_unavailable` | The tool explicitly required authentication with prompting disabled. |
@@ -51,7 +54,11 @@ successful API check does not identify the credential used by Git.
 The JSON result is versioned. Exit 0 means the requested checks succeeded.
 Exit 3 means a requested observation is unavailable. Exit 5 indicates a
 known account, repository or visibility mismatch. Exit 64 indicates invalid input.
-`--offline` returns exit 3 with JSON on stdout. There is no cached success,
+`--local-only` and `--offline` return exit 3 with JSON on stdout. The local
+mode checks Git configuration and gh availability without a remote request.
+The offline mode starts neither tool. Treat `mode`, `observed_at`, and the
+requested account, repository ID, Git ref and SHA as observation context.
+The result is not a signed Work or host receipt. There is no cached success,
 retry, credential rotation, or alternate login route in KeyCLI. The receipt
 records GitHub access only. It cannot establish an existing Codex ChatGPT
 login, browser session, host identity, WorkItem binding or permission to
@@ -106,10 +113,11 @@ git -c credential.helper= -c 'credential.helper=!kc git-credential' \
   https://github.com/OWNER/REPOSITORY.git refs/heads/main
 ```
 
-The product's default HEAD probe can also require a commit with
-`--expect-head SHA`. It emits the observed `git_head` when readable and
-reports `head_mismatch` with exit 5 when the expected commit differs.
-Default HEAD is a distinct observation from an explicitly named branch.
+Use `--git-ref refs/heads/main --expect-head SHA` to bind a Git read to an
+exact branch and commit. The default without `--git-ref` is symbolic HEAD.
+The receipt records the explicit `git_ref` and observed `git_head`.
+A different resulting commit returns `head_mismatch` with exit 5. The
+probe holds when Git cannot return a single exact ref.
 
 For App API access use an existing installation token in the same trusted
 environment. `kc exec --require --only github -- kc auth github-check

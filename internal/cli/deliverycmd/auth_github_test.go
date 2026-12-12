@@ -102,7 +102,8 @@ func TestGitHubCheck(t *testing.T) {
 			if tc.name == "registered account" && (!receipt.API.AccountVerified || receipt.API.Private == nil || !*receipt.API.Private || receipt.API.ViewerPermission != "WRITE") {
 				t.Fatalf("verified API evidence lost: %s", out.String())
 			}
-			if strings.Contains(out.String(), "discarded-marker") || strings.Contains(out.String(), "sample-user") {
+			if receipt.ExpectedAccount != tc.account || strings.Contains(out.String(), "discarded-marker") ||
+				(tc.account != "sample-user" && strings.Contains(out.String(), "sample-user")) {
 				t.Fatalf("unexpected subprocess output: %s", out.String())
 			}
 		})
@@ -326,10 +327,108 @@ func TestGitHubExpectedHead(t *testing.T) {
 				}
 				return []byte(tc.evidence), ""
 			}
-			status, got := checkGitHubGit(context.Background(), run, "sample-org/repo", tc.expected)
+			status, got := checkGitHubGit(context.Background(), run, "sample-org/repo", "HEAD", tc.expected)
 			if status != tc.want || (tc.want == "head_unverified" && got != "") ||
 				(tc.want != "head_unverified" && got != sha) {
 				t.Fatalf("git=%s head=%q", status, got)
+			}
+		})
+	}
+}
+
+func TestGitHubCheckLocalReadiness(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX executable fixture")
+	}
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	t.Setenv("GH_TOKEN", "fixture-not-a-credential")
+	t.Setenv("GITHUB_TOKEN", "")
+	gh := filepath.Join(dir, "gh")
+	if err := os.WriteFile(gh, []byte("#!/bin/sh\nexit 1\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	var calls [][]string
+	cmd := newGitHubCheckCmd(func(_ context.Context, tool string, args ...string) ([]byte, string) {
+		if tool != "git" {
+			t.Fatalf("unexpected subprocess %s %q", tool, args)
+		}
+		calls = append(calls, args)
+		if args[0] == "ls-remote" && args[1] == "--get-url" {
+			return []byte("https://github.com/sample-org/repo.git\n"), ""
+		}
+		if args[0] == "config" {
+			return []byte("configured-helper-fixture"), ""
+		}
+		t.Fatalf("unexpected network-capable Git call %q", args)
+		return nil, ""
+	})
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SilenceErrors = true
+	cmd.SilenceUsage = true
+	cmd.SetArgs([]string{"sample-org/repo", "--account", "sample-user", "--local-only", "--git-ref", "refs/heads/main"})
+	if err := cmd.Execute(); !errors.Is(err, kcerrors.ErrBlocked) {
+		t.Fatalf("expected no observed read, got %v", err)
+	}
+	if len(calls) != 2 {
+		t.Fatalf("unexpected calls: %v", calls)
+	}
+	var receipt githubObservation
+	if err := json.Unmarshal(out.Bytes(), &receipt); err != nil {
+		t.Fatal(err)
+	}
+	if receipt.Mode != "local_only" || receipt.GitRef != "refs/heads/main" ||
+		receipt.ExpectedAccount != "sample-user" || receipt.ObservedAt.IsZero() ||
+		receipt.Git != "local_helper_present" || receipt.API.Status != "environment_credential_present" ||
+		receipt.API.AccountVerified || receipt.GitIdentityVerified || receipt.WriteAuthorized ||
+		strings.Contains(out.String(), "fixture") {
+		t.Fatalf("unexpected receipt %s", out.String())
+	}
+}
+
+func TestGitHubCheckExactBranch(t *testing.T) {
+	const branch = "refs/heads/main"
+	for _, tc := range []struct {
+		ref, returnedRef, want string
+		err                    error
+	}{
+		{branch, branch, "head_readable", nil},
+		{branch, "refs/heads/alternate/refs/heads/main", "head_unverified", kcerrors.ErrBlocked},
+		{"refs/tags/main", "", "", kcerrors.ErrUsage},
+		{"refs/heads/*", "", "", kcerrors.ErrUsage},
+		{"refs/heads/../main", "", "", kcerrors.ErrUsage},
+	} {
+		t.Run(tc.ref+"/"+tc.returnedRef, func(t *testing.T) {
+			sha := strings.Repeat("a", 40)
+			cmd := newGitHubCheckCmd(func(_ context.Context, _ string, args ...string) ([]byte, string) {
+				if tc.err == kcerrors.ErrUsage {
+					t.Fatal("invalid ref started a process")
+				}
+				if args[0] == "ls-remote" {
+					return []byte("https://github.com/sample-org/repo.git\n"), ""
+				}
+				if args[len(args)-1] != branch {
+					t.Fatalf("wrong ref requested: %q", args)
+				}
+				return []byte(sha + "\t" + tc.returnedRef + "\n"), ""
+			})
+			var out bytes.Buffer
+			cmd.SetOut(&out)
+			cmd.SilenceErrors = true
+			cmd.SilenceUsage = true
+			cmd.SetArgs([]string{"sample-org/repo", "--via", "git", "--git-ref", tc.ref, "--expect-head", sha})
+			if err := cmd.Execute(); !errors.Is(err, tc.err) {
+				t.Fatalf("error=%v, want %v", err, tc.err)
+			}
+			if tc.err != kcerrors.ErrUsage {
+				var receipt githubObservation
+				if err := json.Unmarshal(out.Bytes(), &receipt); err != nil {
+					t.Fatal(err)
+				}
+				if receipt.Git != tc.want || receipt.GitRef != branch || receipt.ExpectedHead != sha {
+					t.Fatalf("unexpected receipt %s", out.String())
+				}
 			}
 		})
 	}
