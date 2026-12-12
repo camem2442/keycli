@@ -100,3 +100,27 @@ func TestIssuedReadReceiptBindsIndependentObservations(t *testing.T) {
 func receiptDigest(raw string) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(raw)))
 }
+
+func TestReceiptRevalidationCannotAcceptAnotherLeaseOrScope(t *testing.T) {
+	expiry := time.Now().UTC().Add(time.Hour)
+	target := issuedReadTarget{AppID: 11, InstallationID: 22, Scope: fixtureIssuedScope}
+	receipt := issuedReadReceipt{issuedReadTarget: target, LeaseID: strings.Repeat("a", 32), ExpiresAt: expiry}
+	lease := githubissuer.Lease{AppID: target.AppID, InstallationID: target.InstallationID,
+		Scope: target.Scope, ID: receipt.LeaseID, Expires: expiry}
+	if !receipt.matchesLease(lease) {
+		t.Fatal("exact lease rejected")
+	}
+	for _, change := range []func(*githubissuer.Lease){
+		func(l *githubissuer.Lease) { l.ID = strings.Repeat("b", 32) },
+		func(l *githubissuer.Lease) { l.Scope.RepositoryID++ },
+		func(l *githubissuer.Lease) { l.AppID++ },
+		func(l *githubissuer.Lease) { l.InstallationID++ },
+		func(l *githubissuer.Lease) { l.Expires = l.Expires.Add(time.Minute) },
+	} {
+		candidate := lease
+		change(&candidate)
+		if receipt.matchesLease(candidate) {
+			t.Fatal("revalidation accepted a different lease or scope")
+		}
+	}
+}
