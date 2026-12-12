@@ -5,7 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -29,6 +32,17 @@ func TestGitHubCheck(t *testing.T) {
 			[]string{"gh"}, "held_for_api_binding", "repository_mismatch", kcerrors.ErrDenied},
 		{"partial GraphQL failure", "both", "sample-user", "sample-org/repo", valid, "probe_failed", target,
 			[]string{"gh"}, "held_for_api_binding", "repository_unverified", kcerrors.ErrBlocked},
+		{"GraphQL errors even with zero exit", "both", "", "sample-org/repo",
+			strings.TrimSuffix(valid, "}") + ",\"errors\":[{\"message\":\"discarded-marker\"}]}", "", target,
+			[]string{"gh"}, "held_after_api_failure", "repository_unverified", kcerrors.ErrBlocked},
+		{"unauthorized API may share Git helper", "both", "", "sample-org/repo", "", "authentication_rejected", target,
+			[]string{"gh"}, "held_after_api_failure", "authentication_rejected", kcerrors.ErrBlocked},
+		{"ambiguous forbidden API may share Git helper", "both", "", "sample-org/repo", "", "api_refused", target,
+			[]string{"gh"}, "held_after_api_failure", "api_refused", kcerrors.ErrBlocked},
+		{"missing API credential", "both", "", "sample-org/repo", "", "credential_unavailable", target,
+			[]string{"gh"}, "held_after_api_failure", "credential_unavailable", kcerrors.ErrBlocked},
+		{"network unreachable", "both", "", "sample-org/repo", "", "transport_unavailable", target,
+			[]string{"gh"}, "held_after_api_failure", "transport_unavailable", kcerrors.ErrBlocked},
 		{"git independent of gh", "both", "", "sample-org/repo", "", "tool_missing", target,
 			[]string{"gh", "git:get-url", "git:head"}, "head_readable", "tool_missing", kcerrors.ErrBlocked},
 		{"git-only", "git", "", "sample-org/repo", "", "", target,
@@ -98,9 +112,105 @@ func TestGitHubCheck(t *testing.T) {
 func TestGitHubProbeEnvironment(t *testing.T) {
 	env := githubProbeEnv([]string{"GIT_TRACE_CURL=1", "GIT_TRACE2_CONFIG_PARAMS=http.extraHeader",
 		"GH_DEBUG=api", "GIT_ASKPASS=external", "GIT_TERMINAL_PROMPT=1", "HOME=/trusted"})
-	want := []string{"HOME=/trusted", "GIT_TERMINAL_PROMPT=0", "GH_PROMPT_DISABLED=1",
+	want := []string{"HOME=/trusted", "LC_ALL=C", "GIT_TERMINAL_PROMPT=0", "GH_PROMPT_DISABLED=1",
 		"GH_NO_UPDATE_NOTIFIER=1", "GH_NO_EXTENSION_UPDATE_NOTIFIER=1", "GIT_TRACE2=0", "GIT_TRACE2_EVENT=0", "GIT_TRACE2_PERF=0"}
 	if !reflect.DeepEqual(env, want) {
 		t.Fatalf("environment = %v, want %v", env, want)
+	}
+}
+
+func TestGitHubCheckOffline(t *testing.T) {
+	for _, tc := range []struct {
+		via, git, api string
+	}{
+		{"both", "offline_no_probe", "offline_no_probe"},
+		{"git", "offline_no_probe", "not_requested"},
+		{"api", "not_requested", "offline_no_probe"},
+	} {
+		t.Run(tc.via, func(t *testing.T) {
+			cmd := newGitHubCheckCmd(func(_ context.Context, tool string, _ ...string) ([]byte, string) {
+				t.Fatalf("offline mode invoked %s", tool)
+				return nil, ""
+			})
+			var out bytes.Buffer
+			cmd.SetOut(&out)
+			cmd.SilenceErrors = true
+			cmd.SilenceUsage = true
+			cmd.SetArgs([]string{"sample-org/repo", "--via", tc.via, "--offline"})
+			if err := cmd.Execute(); !errors.Is(err, kcerrors.ErrBlocked) {
+				t.Fatalf("expected blocked, got %v", err)
+			}
+			var receipt githubObservation
+			if err := json.Unmarshal(out.Bytes(), &receipt); err != nil {
+				t.Fatal(err)
+			}
+			if receipt.Git != tc.git || receipt.API.Status != tc.api || receipt.API.AccountVerified ||
+				receipt.GitIdentityVerified || receipt.WriteAuthorized {
+				t.Fatalf("offline observation was overstated: %s", out.String())
+			}
+		})
+	}
+}
+
+func TestGitHubProbeFailure(t *testing.T) {
+	for _, tc := range []struct {
+		tool         string
+		exit         int
+		stderr, want string
+	}{
+		{"gh", 4, "authentication required", "credential_unavailable"},
+		{"gh", 1, "gh: Bad credentials (HTTP 401)\n", "authentication_rejected"},
+		{"gh", 1, "gh: Resource forbidden (HTTP 403)", "api_refused"},
+		{"gh", 1, "gh: Too many requests (HTTP 429)", "rate_limited"},
+		{"gh", 1, "gh: Not found (HTTP 404)", "probe_failed"},
+		{"gh", 1, "dial tcp: lookup api.github.com: no such host", "transport_unavailable"},
+		{"git", 128, "fatal: could not read Username for destination: terminal prompts disabled", "credential_unavailable"},
+		{"git", 128, "fatal: unable to access destination: Could not resolve host: github.com", "transport_unavailable"},
+		{"git", 2, "", "head_unavailable"},
+		{"git", 128, "remote: Repository not found.", "probe_failed"},
+	} {
+		if got := githubProbeFailure(tc.tool, tc.exit, tc.stderr); got != tc.want {
+			t.Errorf("%s exit %d with %q: got %q, want %q", tc.tool, tc.exit, tc.stderr, got, tc.want)
+		}
+	}
+}
+
+func TestGitHubCheckProcessRefusal(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX executable fixtures")
+	}
+	dir := t.TempDir()
+	calls := filepath.Join(dir, "calls")
+	t.Setenv("PATH", dir)
+	t.Setenv("KC_TEST_CALLS", calls)
+	for name, contents := range map[string]string{
+		"gh":  "printf 'gh\\n' >> \"$KC_TEST_CALLS\"\nprintf 'gh: refused fixture-diagnostic-marker (HTTP 401)\\n' >&2\nexit 1\n",
+		"git": "printf 'git\\n' >> \"$KC_TEST_CALLS\"\nexit 1\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+contents), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := newGitHubCheckCmd(runGitHubProbe)
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&out)
+	cmd.SilenceErrors = true
+	cmd.SilenceUsage = true
+	cmd.SetArgs([]string{"sample-org/repo"})
+	if err := cmd.Execute(); !errors.Is(err, kcerrors.ErrBlocked) {
+		t.Fatalf("expected blocked, got %v", err)
+	}
+	gotCalls, err := os.ReadFile(calls)
+	if err != nil || string(gotCalls) != "gh\n" {
+		t.Fatalf("process calls = %q, err = %v", gotCalls, err)
+	}
+	var receipt githubObservation
+	if err := json.Unmarshal(out.Bytes(), &receipt); err != nil {
+		t.Fatal(err)
+	}
+	if receipt.Git != "held_after_api_failure" || receipt.API.Status != "authentication_rejected" ||
+		strings.Contains(out.String(), "fixture-diagnostic-marker") {
+		t.Fatalf("unexpected receipt: %s", out.String())
 	}
 }

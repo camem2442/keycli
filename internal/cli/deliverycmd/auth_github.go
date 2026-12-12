@@ -53,6 +53,7 @@ type githubProbeCommand func(context.Context, string, ...string) ([]byte, string
 
 func newGitHubCheckCmd(run githubProbeCommand) *cobra.Command {
 	var via, account string
+	var offline bool
 	cmd := &cobra.Command{
 		Use:   "github-check OWNER/REPOSITORY",
 		Short: "Check existing GitHub Git and API access without signing in",
@@ -75,12 +76,23 @@ func newGitHubCheckCmd(run githubProbeCommand) *cobra.Command {
 				Git: "not_requested", API: githubAPIObservation{Status: "not_requested"},
 			}
 			if via != "git" {
-				result.API = checkGitHubAPI(cmd.Context(), run, owner, name, account)
+				result.API.Status = "offline_no_probe"
+				if !offline {
+					result.API = checkGitHubAPI(cmd.Context(), run, owner, name, account)
+				}
 			}
 			if via != "api" {
-				if result.API.Status == "repository_mismatch" || (account != "" && result.API.Status != "repository_readable") {
+				switch {
+				case offline:
+					result.Git = "offline_no_probe"
+				case account != "" && result.API.Status != "repository_readable",
+					result.API.Status == "repository_mismatch":
 					result.Git = "held_for_api_binding"
-				} else {
+				case via == "both" && result.API.Status != "repository_readable" && result.API.Status != "tool_missing":
+					// The Git helper may be using the same gh credential. A
+					// failed or ambiguous API result cannot select a fallback.
+					result.Git = "held_after_api_failure"
+				default:
 					result.Git = checkGitHubGit(cmd.Context(), run, args[0])
 				}
 			}
@@ -96,6 +108,7 @@ func newGitHubCheckCmd(run githubProbeCommand) *cobra.Command {
 			return nil
 		},
 	}
+	cmd.Flags().BoolVar(&offline, "offline", false, "Report requested checks as unavailable without running Git or gh")
 	cmd.Flags().StringVar(&via, "via", "both", "Check existing git, api, or both paths")
 	cmd.Flags().StringVar(&account, "account", "", "Require this API login (does not identify the Git credential)")
 	return cmd
@@ -131,7 +144,8 @@ func checkGitHubAPI(ctx context.Context, run githubProbeCommand, owner, name, ac
 	}
 
 	var response struct {
-		Data struct {
+		Errors []json.RawMessage
+		Data   struct {
 			Viewer     struct{ Login string }
 			Repository *struct {
 				NameWithOwner    string
@@ -149,7 +163,7 @@ func checkGitHubAPI(ctx context.Context, run githubProbeCommand, owner, name, ac
 
 	result := githubAPIObservation{Status: "repository_unverified", AccountVerified: account != ""}
 	repo := response.Data.Repository
-	if status != "" || repo == nil || repo.IsPrivate == nil {
+	if status != "" || len(response.Errors) != 0 || repo == nil || repo.IsPrivate == nil {
 		return result
 	}
 	if !strings.EqualFold(repo.NameWithOwner, owner+"/"+name) {
@@ -184,31 +198,64 @@ func runGitHubProbe(ctx context.Context, tool string, args ...string) ([]byte, s
 		return nil, "tool_missing"
 	}
 	var exitError *exec.ExitError
-	if tool == "git" && errors.As(err, &exitError) && exitError.ExitCode() == 2 && args[0] == "-c" {
-		return nil, "head_unavailable"
+	if !errors.As(err, &exitError) {
+		return nil, "probe_failed"
 	}
+	if tool == "git" && args[0] == "ls-remote" {
+		return nil, "probe_failed"
+	}
+	status := githubProbeFailure(tool, exitError.ExitCode(), stderr.String())
+	if status != "probe_failed" {
+		return nil, status
+	}
+	return output, status
+}
+
+// Classify narrow diagnostics and discard everything else. For example, a
+// failed lookup is not evidence that a private repository was deleted.
+func githubProbeFailure(tool string, exit int, stderr string) string {
 	if tool == "gh" {
-		match := ghHTTPStatus.FindStringSubmatch(stderr.String())
+		match := ghHTTPStatus.FindStringSubmatch(stderr)
 		if len(match) != 0 {
 			switch match[1] {
 			case "401":
-				return nil, "authentication_rejected"
+				return "authentication_rejected"
 			case "403":
-				return nil, "api_refused"
+				return "api_refused"
 			case "429":
-				return nil, "rate_limited"
+				return "rate_limited"
 			}
 		}
+		if exit == 4 {
+			return "credential_unavailable"
+		}
 	}
-	return output, "probe_failed"
+	if tool == "git" {
+		if exit == 2 {
+			return "head_unavailable"
+		}
+		if strings.Contains(stderr, "terminal prompts disabled") &&
+			strings.Contains(stderr, "could not read Username") {
+			return "credential_unavailable"
+		}
+	}
+	for _, signal := range []string{
+		"Could not resolve host:", "Could not resolve proxy:", "Failed to connect to ",
+		": no such host", ": network is unreachable", ": connection refused",
+	} {
+		if strings.Contains(stderr, signal) {
+			return "transport_unavailable"
+		}
+	}
+	return "probe_failed"
 }
 
 func githubProbeEnv(environment []string) []string {
-	env := make([]string, 0, len(environment)+4)
+	env := make([]string, 0, len(environment)+8)
 	for _, entry := range environment {
 		key, _, _ := strings.Cut(entry, "=")
 		switch strings.ToUpper(key) {
-		case "GH_DEBUG", "DEBUG", "GH_PROMPT_DISABLED", "GH_NO_UPDATE_NOTIFIER", "GH_NO_EXTENSION_UPDATE_NOTIFIER",
+		case "LC_ALL", "GH_DEBUG", "DEBUG", "GH_PROMPT_DISABLED", "GH_NO_UPDATE_NOTIFIER", "GH_NO_EXTENSION_UPDATE_NOTIFIER",
 			"GIT_CURL_VERBOSE", "GIT_ASKPASS", "SSH_ASKPASS", "GIT_TERMINAL_PROMPT":
 			continue
 		}
@@ -217,6 +264,6 @@ func githubProbeEnv(environment []string) []string {
 		}
 		env = append(env, entry)
 	}
-	return append(env, "GIT_TERMINAL_PROMPT=0", "GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1", "GH_NO_EXTENSION_UPDATE_NOTIFIER=1",
+	return append(env, "LC_ALL=C", "GIT_TERMINAL_PROMPT=0", "GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1", "GH_NO_EXTENSION_UPDATE_NOTIFIER=1",
 		"GIT_TRACE2=0", "GIT_TRACE2_EVENT=0", "GIT_TRACE2_PERF=0")
 }
