@@ -262,3 +262,75 @@ func TestGitHubCheckRequiredPrivate(t *testing.T) {
 		})
 	}
 }
+
+func TestGitHubCheckInstallationScope(t *testing.T) {
+	const onlyRepo = `{"id":42,"full_name":"sample-org/repo","private":true}`
+	for _, tc := range []struct {
+		name, response, failure, want string
+		err                           error
+	}{
+		{"single exact private repository", `{"total_count":1,"repositories":[` + onlyRepo + `]}`, "", "repository_readable", nil},
+		{"overbroad token", `{"total_count":3,"repositories":[` + onlyRepo + `]}`, "", "installation_scope_mismatch", kcerrors.ErrDenied},
+		{"contradictory count", `{"total_count":1,"repositories":[` + onlyRepo + "," + onlyRepo + `]}`, "", "installation_scope_mismatch", kcerrors.ErrDenied},
+		{"incorrect repository ID", `{"total_count":1,"repositories":[{"id":41,"full_name":"sample-org/repo","private":true}]}`, "", "repository_mismatch", kcerrors.ErrDenied},
+		{"public repository", `{"total_count":1,"repositories":[{"id":42,"full_name":"sample-org/repo","private":false}]}`, "", "visibility_mismatch", kcerrors.ErrDenied},
+		{"unknown scope", `{"repositories":[` + onlyRepo + `]}`, "", "installation_scope_unverified", kcerrors.ErrBlocked},
+		{"revoked or expired credential", "", "authentication_rejected", "authentication_rejected", kcerrors.ErrBlocked},
+		{"missing credential", "", "credential_unavailable", "credential_unavailable", kcerrors.ErrBlocked},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls int
+			cmd := newGitHubCheckCmd(func(_ context.Context, tool string, args ...string) ([]byte, string) {
+				calls++
+				want := []string{"api", "--hostname", "github.com", "--method", "GET", "installation/repositories?per_page=2"}
+				if tool != "gh" || !reflect.DeepEqual(args, want) {
+					t.Fatalf("unexpected invocation %s %q", tool, args)
+				}
+				return []byte(tc.response), tc.failure
+			})
+			var receiptOut bytes.Buffer
+			cmd.SetOut(&receiptOut)
+			cmd.SilenceErrors = true
+			cmd.SilenceUsage = true
+			cmd.SetArgs([]string{"sample-org/repo", "--via", "api", "--installation-repository-id", "42"})
+			if err := cmd.Execute(); !errors.Is(err, tc.err) || calls != 1 {
+				t.Fatalf("err=%v calls=%d", err, calls)
+			}
+			var receipt githubObservation
+			if err := json.Unmarshal(receiptOut.Bytes(), &receipt); err != nil {
+				t.Fatal(err)
+			}
+			if receipt.API.Status != tc.want || receipt.API.AccountVerified || receipt.WriteAuthorized {
+				t.Fatalf("unexpected receipt %s", receiptOut.String())
+			}
+			if tc.err == nil && (receipt.API.InstallationRepositoryID != 42 || receipt.API.Private == nil || !*receipt.API.Private) {
+				t.Fatalf("installation scope missing: %s", receiptOut.String())
+			}
+		})
+	}
+}
+
+func TestGitHubExpectedHead(t *testing.T) {
+	sha := strings.Repeat("a", 40)
+	for _, tc := range []struct {
+		name, expected, evidence, want string
+	}{
+		{"matched", sha, sha + "\tHEAD\n", "head_readable"},
+		{"drift", strings.Repeat("b", 40), sha + "\tHEAD\n", "head_mismatch"},
+		{"malformed", sha, sha + "\trefs/heads/main\n", "head_unverified"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			run := func(_ context.Context, _ string, args ...string) ([]byte, string) {
+				if args[0] == "ls-remote" {
+					return []byte("https://github.com/sample-org/repo.git\n"), ""
+				}
+				return []byte(tc.evidence), ""
+			}
+			status, got := checkGitHubGit(context.Background(), run, "sample-org/repo", tc.expected)
+			if status != tc.want || (tc.want == "head_unverified" && got != "") ||
+				(tc.want != "head_unverified" && got != sha) {
+				t.Fatalf("git=%s head=%q", status, got)
+			}
+		})
+	}
+}

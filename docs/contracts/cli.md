@@ -44,7 +44,7 @@ Name resolution: the alias table (`github` = `gh` = `GITHUB_TOKEN` = `GH_TOKEN`)
 | `kc rules [--target cursor\|claude\|codex\|agents] [--write PATH]` | Print or insert rules blocks for agents (`<!-- kc-rules-begin/end -->`) |
 | `kc doctor [--json]` | Backend, config, identity source (`KC_KEY`/`receiver.key`/`kc.age`), PATH `kc` conflicts, keychain, clipboard, git helper (values not printed). JSON `kc_age` is `env`/`file`/`keychain`/`missing`/`locked`/`blocked`, and `identity_path` only when it is file |
 | `kc delivery plan --profile NAME [--config PATH] [--json]` | Offline plan for GitHub Actions WIF, Cloudflare inactive versions and OCI WIF. [settings and output](../guides/delivery-plan.md) |
-| `kc auth github-check OWNER/REPOSITORY [--via git\|api\|both] [--account LOGIN] [--require-private] [--offline]` | Checks existing GitHub HTTPS Git and API read paths independently. Emits versioned JSON with exact API account matching when an account is supplied. Performs no login or write. [guide](../guides/vm-github-access.md) |
+| `kc auth github-check OWNER/REPOSITORY [--via git\|api\|both] [--account LOGIN] [--require-private] [--installation-repository-id ID] [--expect-head SHA] [--offline]` | Checks existing GitHub HTTPS Git and API read paths independently. Emits versioned JSON with exact API account matching when an account is supplied. Performs no login or write. [guide](../guides/vm-github-access.md) |
 | `kc auth probe --profile NAME --offline --claims PATH [--config PATH] [--json]` | Compares GitHub Actions WIF synthetic claims locally. [input format](../guides/delivery-plan.md#github-actions-wif-synthetic-claim-check) |
 | `kc auth wif-check --registration PATH --registration-sha256 SHA256` | Runs one OpenAI model lookup on a registered GitHub Actions or OCI host and prints a metadata receipt. [host registration and execution](../guides/wif-host-check.md) |
 | `kc push cursor\|gh\|cloudflare [NAME...] [--repos …] [--worker W --worker-env E --wrangler-config PATH]` | Registers directly as platform secrets ([transfer contract](transfer.md)) |
@@ -111,6 +111,13 @@ secret = "cursor_api_key"
 username = "x-access-token"
 command = "origin auth token"   # inject the secret as env, run; stdout (trimmed) is the password
 ```
+
+- Optional `repository = "OWNER/REPOSITORY"` on an explicit GitHub mapping
+  requires the exact `https://github.com/OWNER/REPOSITORY.git` credential
+  path (set `credential.useHttpPath=true` for the Git invocation). Missing
+  or different repository paths, protocols and hosts are denied before
+  resolving the secret. Empty or omitted `repository` retains the legacy
+  host mapping. Provider credential permissions still control read/write.
 
 - `secret` is read through the normal resolver path, so the **audit and policy middleware apply as-is**.
 - `command` runs with `sh -c`, and the secret is passed only as the environment variable created by `resolve.EnvNames(secret)` (argv forbidden). Only stdout is used as the password and stderr is not forwarded. 60-second timeout.

@@ -20,6 +20,7 @@ import (
 var (
 	githubLogin  = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?$`)
 	githubRepo   = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,100}$`)
+	githubSHA    = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
 	githubHead   = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})\tHEAD\n?$`)
 	ghHTTPStatus = regexp.MustCompile(`\(HTTP (401|403|429)\)\s*$`)
 )
@@ -32,10 +33,11 @@ const githubAccessQuery = `query($owner: String!, $name: String!) {
 }`
 
 type githubAPIObservation struct {
-	Status           string `json:"status"`
-	AccountVerified  bool   `json:"account_verified"`
-	Private          *bool  `json:"private,omitempty"`
-	ViewerPermission string `json:"viewer_permission,omitempty"`
+	Status                   string `json:"status"`
+	AccountVerified          bool   `json:"account_verified"`
+	InstallationRepositoryID int64  `json:"installation_repository_id,omitempty"`
+	Private                  *bool  `json:"private,omitempty"`
+	ViewerPermission         string `json:"viewer_permission,omitempty"`
 }
 
 type githubObservation struct {
@@ -45,6 +47,7 @@ type githubObservation struct {
 	Architecture        string               `json:"architecture"`
 	Git                 string               `json:"git"`
 	GitIdentityVerified bool                 `json:"git_identity_verified"`
+	GitHead             string               `json:"git_head,omitempty"`
 	API                 githubAPIObservation `json:"api"`
 	WriteAuthorized     bool                 `json:"write_authorized"`
 }
@@ -52,7 +55,8 @@ type githubObservation struct {
 type githubProbeCommand func(context.Context, string, ...string) ([]byte, string)
 
 func newGitHubCheckCmd(run githubProbeCommand) *cobra.Command {
-	var via, account string
+	var via, account, expectedHead string
+	var installationRepositoryID int64
 	var offline, requirePrivate bool
 	cmd := &cobra.Command{
 		Use:   "github-check OWNER/REPOSITORY",
@@ -75,13 +79,25 @@ func newGitHubCheckCmd(run githubProbeCommand) *cobra.Command {
 				return fmt.Errorf("%w: --require-private requires an API check", kcerrors.ErrUsage)
 			}
 
+			installation := cmd.Flags().Changed("installation-repository-id")
+			if installation && (installationRepositoryID <= 0 || via == "git" || account != "") {
+				return fmt.Errorf("%w: --installation-repository-id requires a positive ID, an API check, and no --account", kcerrors.ErrUsage)
+			}
+			if cmd.Flags().Changed("expect-head") && (via == "api" || !githubSHA.MatchString(expectedHead)) {
+				return fmt.Errorf("%w: --expect-head requires a lowercase Git commit ID and a Git check", kcerrors.ErrUsage)
+			}
+
 			result := githubObservation{
 				Version: 1, Repository: args[0], OS: runtime.GOOS, Architecture: runtime.GOARCH,
 				Git: "not_requested", API: githubAPIObservation{Status: "not_requested"},
 			}
 			if via != "git" {
 				result.API.Status = "offline_no_probe"
-				if !offline {
+				switch {
+				case offline:
+				case installation:
+					result.API = checkGitHubInstallation(cmd.Context(), run, args[0], installationRepositoryID)
+				default:
 					result.API = checkGitHubAPI(cmd.Context(), run, owner, name, account, requirePrivate)
 				}
 			}
@@ -89,7 +105,7 @@ func newGitHubCheckCmd(run githubProbeCommand) *cobra.Command {
 				switch {
 				case offline:
 					result.Git = "offline_no_probe"
-				case (account != "" || requirePrivate) && result.API.Status != "repository_readable",
+				case (account != "" || requirePrivate || installation) && result.API.Status != "repository_readable",
 					githubBindingMismatch(result.API.Status):
 					result.Git = "held_for_api_binding"
 				case via == "both" && result.API.Status != "repository_readable" && result.API.Status != "tool_missing":
@@ -97,13 +113,13 @@ func newGitHubCheckCmd(run githubProbeCommand) *cobra.Command {
 					// failed or ambiguous API result cannot select a fallback.
 					result.Git = "held_after_api_failure"
 				default:
-					result.Git = checkGitHubGit(cmd.Context(), run, args[0])
+					result.Git, result.GitHead = checkGitHubGit(cmd.Context(), run, args[0], expectedHead)
 				}
 			}
 			if err := json.NewEncoder(cmd.OutOrStdout()).Encode(result); err != nil {
 				return err
 			}
-			if githubBindingMismatch(result.API.Status) {
+			if githubBindingMismatch(result.API.Status) || result.Git == "head_mismatch" {
 				return kcerrors.ErrDenied
 			}
 			if (via != "api" && result.Git != "head_readable") || (via != "git" && result.API.Status != "repository_readable") {
@@ -112,6 +128,8 @@ func newGitHubCheckCmd(run githubProbeCommand) *cobra.Command {
 			return nil
 		},
 	}
+	cmd.Flags().Int64Var(&installationRepositoryID, "installation-repository-id", 0, "Check that an existing GitHub App installation token sees exactly this private repository ID")
+	cmd.Flags().StringVar(&expectedHead, "expect-head", "", "Require the Git repository's default HEAD at this commit")
 	cmd.Flags().BoolVar(&requirePrivate, "require-private", false, "Require the API to confirm that the requested repository is private")
 	cmd.Flags().BoolVar(&offline, "offline", false, "Report requested checks as unavailable without running Git or gh")
 	cmd.Flags().StringVar(&via, "via", "both", "Check existing git, api, or both paths")
@@ -121,33 +139,76 @@ func newGitHubCheckCmd(run githubProbeCommand) *cobra.Command {
 
 func githubBindingMismatch(status string) bool {
 	switch status {
-	case "account_mismatch", "repository_mismatch", "visibility_mismatch":
+	case "account_mismatch", "repository_mismatch", "visibility_mismatch", "installation_scope_mismatch":
 		return true
 	default:
 		return false
 	}
 }
 
-func checkGitHubGit(ctx context.Context, run githubProbeCommand, repository string) string {
+func checkGitHubGit(ctx context.Context, run githubProbeCommand, repository, expectedHead string) (string, string) {
 	target := "https://github.com/" + repository + ".git"
 	resolved, status := run(ctx, "git", "ls-remote", "--get-url", "--", target)
 	if status != "" {
-		return status
+		return status, ""
 	}
 	if strings.TrimSpace(string(resolved)) != target {
-		return "url_rewrite_refused"
+		return "url_rewrite_refused", ""
 	}
 	head, status := run(ctx, "git",
 		"-c", "protocol.allow=never", "-c", "protocol.https.allow=always",
 		"-c", "credential.interactive=false", "-c", "core.askPass=", "-c", "http.followRedirects=false",
 		"ls-remote", "--exit-code", "--", target, "HEAD")
 	if status != "" {
-		return status
+		return status, ""
 	}
 	if !githubHead.Match(head) {
-		return "head_unverified"
+		return "head_unverified", ""
 	}
-	return "head_readable"
+	sha, _, _ := strings.Cut(string(head), "\t")
+	if expectedHead != "" && expectedHead != sha {
+		return "head_mismatch", sha
+	}
+	return "head_readable", sha
+}
+
+// This REST endpoint checks an installation token's repository visibility.
+// It does not return the app/installation ID or the grant's permissions.
+func checkGitHubInstallation(ctx context.Context, run githubProbeCommand, repository string, id int64) githubAPIObservation {
+	out, status := run(ctx, "gh", "api", "--hostname", "github.com", "--method", "GET",
+		"installation/repositories?per_page=2")
+	if status != "" {
+		return githubAPIObservation{Status: status}
+	}
+
+	var snapshot struct {
+		TotalCount   *int `json:"total_count"`
+		Repositories []struct {
+			ID       int64  `json:"id"`
+			FullName string `json:"full_name"`
+			Private  *bool  `json:"private"`
+		} `json:"repositories"`
+	}
+
+	if err := json.Unmarshal(out, &snapshot); err != nil || snapshot.TotalCount == nil || snapshot.Repositories == nil {
+		return githubAPIObservation{Status: "installation_scope_unverified"}
+	}
+	if *snapshot.TotalCount != 1 || len(snapshot.Repositories) != 1 {
+		return githubAPIObservation{Status: "installation_scope_mismatch"}
+	}
+	repo := snapshot.Repositories[0]
+	if repo.ID != id || !strings.EqualFold(repo.FullName, repository) {
+		return githubAPIObservation{Status: "repository_mismatch"}
+	}
+	if repo.Private == nil {
+		return githubAPIObservation{Status: "installation_scope_unverified"}
+	}
+	if !*repo.Private {
+		return githubAPIObservation{Status: "visibility_mismatch", Private: repo.Private}
+	}
+	return githubAPIObservation{
+		Status: "repository_readable", Private: repo.Private, InstallationRepositoryID: id,
+	}
 }
 
 func checkGitHubAPI(ctx context.Context, run githubProbeCommand, owner, name, account string, requirePrivate bool) githubAPIObservation {

@@ -100,6 +100,9 @@ type GitHostSpec struct {
 	Username string `toml:"username"`
 	Command  string `toml:"command"`
 
+	// Repository restricts a GitHub HTTPS credential to OWNER/REPOSITORY.
+	Repository string `toml:"repository"`
+
 	// Implicit marks the built-in github.com fallback that exists without a
 	// [git."github.com"] section. Only explicit mappings are enforced: an
 	// implicit mapping stays silent when its secret is missing.

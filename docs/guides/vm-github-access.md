@@ -80,3 +80,54 @@ or send a Git write. Normal configured Git helpers retain their own credential
 cache behavior. Browser login, API access and Git access are separate. To end
 access, revoke the credential or session through its issuer and repeat only
 the corresponding read check to confirm the effect.
+
+
+## Private repository with a scoped credential
+
+Use a private KeyCLI profile dedicated to the approved environment. When
+GitHub supplies a single-repository read credential locally, the existing
+env backend or an already approved local store can supply it to KeyCLI.
+For an existing GitHub App installation token use a mapping of this form:
+
+```toml
+[git."github.com"]
+secret = "github"
+username = "x-access-token"
+repository = "OWNER/REPOSITORY"
+```
+
+Use a per-command Git helper and path selection. This allows a trusted
+checkout to keep its own global helper configuration.
+
+```sh
+git -c credential.helper= -c 'credential.helper=!kc git-credential' \
+  -c credential.useHttpPath=true -c credential.interactive=false \
+  -c http.followRedirects=false ls-remote --exit-code -- \
+  https://github.com/OWNER/REPOSITORY.git refs/heads/main
+```
+
+The product's default HEAD probe can also require a commit with
+`--expect-head SHA`. It emits the observed `git_head` when readable and
+reports `head_mismatch` with exit 5 when the expected commit differs.
+Default HEAD is a distinct observation from an explicitly named branch.
+
+For App API access use an existing installation token in the same trusted
+environment. `kc exec --require --only github -- kc auth github-check
+OWNER/REPOSITORY --via api --installation-repository-id ID` forwards only the
+selected KeyCLI entry. The standard GitHub aliases include `GH_TOKEN`.
+The installation check uses the read-only installation repository list.
+It requires exactly one visible repository matching the expected name and
+numeric ID, and requires private visibility. A broader scope is refused.
+The result proves observed visibility. Confirm the specific App installation,
+permitted operations, expiry and issuer separately. User actor `--account`
+is intentionally unavailable in this installation mode. A user credential
+uses the regular account and private visibility check instead.
+
+If an existing token is rejected, stop and resolve it through its approved
+issuer. Where a trusted issuer exists, minting a new short-lived,
+repository-only installation token is a separate authorized operation.
+A rejected observation does not distinguish expiration from revocation.
+GitHub can revoke an installation token at `DELETE /installation/token`.
+For a user token, remove it in GitHub settings and remove the corresponding
+local entry or delivery configuration. KeyCLI does not call issuance or
+revocation endpoints from this diagnostic.
