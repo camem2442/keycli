@@ -280,12 +280,7 @@ func observeForInventory(cmd *cobra.Command, a *app.App, host, account string, s
 		return login.Session{State: login.SessionUnknown, Site: host, Account: account, Reason: "cdp_unresolved"}, err
 	}
 	session, err := login.Observe(ctx, login.Options{
-		Site: login.Site{
-			Host:         host,
-			Account:      account,
-			Origin:       s.Origin,
-			SessionHosts: s.SessionHosts,
-		},
+		Site:      approvalSite(host, account, s),
 		CDPURL:    target,
 		AllowHTTP: allowHTTP,
 	})

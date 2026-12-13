@@ -673,7 +673,7 @@ func newLoginStatusCmd(a *app.App) *cobra.Command {
 				}
 			}
 			session, err := login.Observe(ctx, login.Options{
-				Site:      login.Site{Host: host, Origin: site.Origin},
+				Site:      approvalSite(host, account, site),
 				CDPURL:    target,
 				AllowHTTP: allowHTTP,
 			})
@@ -799,4 +799,16 @@ func printLoginPlan(cmd *cobra.Command, site login.Site, username string, waitOT
 		otp = "yes"
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "dry_run %s credential=%s username=%t otp=%s\n", site.Host, site.Credential, username != "", otp)
+}
+
+// approvalSite builds the observation target for one approval. It carries every
+// field a read-only check needs: the origin to verify, the extra session hosts
+// the human approved, and the account label for the result.
+func approvalSite(host, account string, site config.LoginSite) login.Site {
+	return login.Site{
+		Host:         host,
+		Account:      account,
+		Origin:       site.Origin,
+		SessionHosts: site.SessionHosts,
+	}
 }
