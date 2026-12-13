@@ -96,6 +96,11 @@ func TestNeedsActionNamesTheHumanStepFirst(t *testing.T) {
 	if got := NeedsAction(StateSignedIn, ""); len(got) != 0 {
 		t.Fatalf("a signed-in row asked for action: %v", got)
 	}
+	// An observation (login.status/mfa_prompt) carries no reason. The action
+	// must still read as a sentence and not end at a colon.
+	if got := NeedsAction(StateBlocked, ""); len(got) == 0 || strings.HasSuffix(got[0], ":") {
+		t.Fatalf("blocked without a reason produced %v", got)
+	}
 }
 
 func TestEventAgeDoesNotInventAnAge(t *testing.T) {

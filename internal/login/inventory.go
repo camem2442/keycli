@@ -152,6 +152,11 @@ func NeedsAction(state string, reason string) []string {
 		case ReasonNoPassword:
 			return []string{"no password field was found; check the approved origin and page"}
 		default:
+			if strings.TrimSpace(reason) == "" {
+				// An observation event (login.status) carries the page state,
+				// not a reason. Saying "a human is needed: " trailed off.
+				return []string{"the page still shows a sign-in step; finish it in the browser and observe again"}
+			}
 			return []string{"a human is needed: " + reason}
 		}
 	case StateExpired, StateStale:
