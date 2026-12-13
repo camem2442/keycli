@@ -154,8 +154,10 @@ func NeedsAction(state string, reason string) []string {
 		default:
 			if strings.TrimSpace(reason) == "" {
 				// An observation event (login.status) carries the page state,
-				// not a reason. Saying "a human is needed: " trailed off.
-				return []string{"the page still shows a sign-in step; finish it in the browser and observe again"}
+				// not a reason. Inventory reports the last recorded observation,
+				// not the page in front of the reader, so the sentence must not
+				// claim what is on screen now.
+				return []string{"the last observation showed a sign-in step; finish it in the browser and observe again"}
 			}
 			return []string{"a human is needed: " + reason}
 		}
