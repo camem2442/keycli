@@ -184,3 +184,25 @@ func TestInventoryLiveProbeNeedsOneSite(t *testing.T) {
 		t.Fatalf("--cdp without --site exit=%d stderr=%q", code, errOut)
 	}
 }
+
+func TestApprovalSiteCarriesEveryObservationField(t *testing.T) {
+	// `kc login status` forgot to pass the approved session hosts, so a provider
+	// that moves the signed-in page to another domain still reported
+	// origin_mismatch even though the approval named that host.
+	auto := true
+	approval := config.LoginSite{
+		Origin:       "https://login.example.test",
+		SessionHosts: []string{"console.example.test"},
+		Auto:         &auto,
+	}
+	got := approvalSite("example.test", "work", approval)
+	if got.Host != "example.test" || got.Account != "work" {
+		t.Fatalf("site identity lost: %+v", got)
+	}
+	if got.Origin != approval.Origin {
+		t.Fatalf("origin = %q, want %q", got.Origin, approval.Origin)
+	}
+	if len(got.SessionHosts) != 1 || got.SessionHosts[0] != "console.example.test" {
+		t.Fatalf("session hosts = %v, want the approved host", got.SessionHosts)
+	}
+}
