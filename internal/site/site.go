@@ -9,13 +9,11 @@ import (
 	"golang.org/x/net/publicsuffix"
 )
 
-// NormalizeHost validates a site key for the login allowlist.
-//
-// A site key is a registrable domain (eTLD+1), not a URL, subdomain or IP.
-// Approving the registrable domain lets subdomains such as www.example.com
-// match without approving unrelated lookalikes. IDN/punycode hosts are
-// rejected: a human cannot compare them reliably in a terminal.
-func NormalizeHost(raw string) (string, error) {
+// NormalizeHostName validates one hostname and returns it lowercased. Unlike
+// NormalizeHost it accepts a subdomain: a provider may serve the signed-in
+// session from a different host (Google moves to myaccount.google.com after
+// sign-in), and the approval may name that host explicitly.
+func NormalizeHostName(raw string) (string, error) {
 	host := strings.ToLower(strings.TrimSpace(raw))
 	host = strings.TrimSuffix(host, ".")
 	if host == "" {
@@ -49,6 +47,23 @@ func NormalizeHost(raw string) (string, error) {
 	if !strings.Contains(host, ".") {
 		return "", fmt.Errorf("site host %q is not a registrable domain", raw)
 	}
+	return host, nil
+}
+
+// NormalizeHost validates a site key for the login allowlist.
+//
+// A site key is a registrable domain (eTLD+1), not a URL, subdomain or IP.
+// Approving the registrable domain lets subdomains such as www.example.com
+// match without approving unrelated lookalikes. IDN/punycode hosts are
+// rejected: a human cannot compare them reliably in a terminal.
+func NormalizeHost(raw string) (string, error) {
+	host, err := NormalizeHostName(raw)
+	if err != nil {
+		return "", err
+	}
+	if isLocalhost(host) {
+		return host, nil
+	}
 	etld, err := publicsuffix.EffectiveTLDPlusOne(host)
 	if err != nil {
 		return "", fmt.Errorf("site host %q is not a registrable domain: %v", raw, err)
@@ -57,6 +72,20 @@ func NormalizeHost(raw string) (string, error) {
 		return "", fmt.Errorf("site host %q is not a registrable domain; approve %q instead", raw, etld)
 	}
 	return host, nil
+}
+
+// SameRegistrableDomain reports whether two hosts share an eTLD+1. localhost
+// only matches itself.
+func SameRegistrableDomain(a, b string) bool {
+	a = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(a), "."))
+	b = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(b), "."))
+	if a == "" || b == "" {
+		return false
+	}
+	if isLocalhost(a) || isLocalhost(b) {
+		return a == b
+	}
+	return sameRegistrableDomain(a, b) || a == b
 }
 
 // MatchOrigin verifies that the browser's actual origin belongs to an approved
@@ -92,6 +121,47 @@ func MatchOrigin(siteHost, origin string, allowHTTP bool) error {
 		}
 	}
 	return nil
+}
+
+// MatchSessionOrigin verifies an origin that only a read-only session
+// observation may use. It accepts the exact approved origin, any host in the
+// approved registrable domain (a provider often moves the signed-in page to a
+// sibling host, such as myaccount.google.com), or a host the human listed
+// explicitly for cross-domain single sign-on. It never permits typing.
+func MatchSessionOrigin(siteHost, approved string, extra []string, actual string, allowHTTP bool) (string, error) {
+	if approved != "" && MatchApprovedOrigin(siteHost, approved, actual) == nil {
+		return "", nil
+	}
+	if MatchOrigin(siteHost, actual, allowHTTP) == nil {
+		return originHostOf(actual), nil
+	}
+	if u, err := NormalizeOrigin(actual); err == nil {
+		parsed, perr := url.Parse(u)
+		if perr == nil {
+			host := strings.ToLower(parsed.Hostname())
+			for _, allowed := range extra {
+				if host != strings.ToLower(strings.TrimSpace(allowed)) {
+					continue
+				}
+				if parsed.Scheme != "https" && !(allowHTTP && parsed.Scheme == "http" && isLocalhost(siteHost)) {
+					return "", fmt.Errorf("browser URL is not https")
+				}
+				return host, nil
+			}
+		}
+	}
+	if approved != "" {
+		return "", MatchApprovedOrigin(siteHost, approved, actual)
+	}
+	return "", MatchOrigin(siteHost, actual, allowHTTP)
+}
+
+func originHostOf(origin string) string {
+	u, err := url.Parse(origin)
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(u.Hostname())
 }
 
 func isLocalhost(host string) bool {

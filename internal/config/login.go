@@ -20,6 +20,12 @@ type LoginSite struct {
 	// field. Google's picker is such a page: the code field only appears after
 	// the approved method is chosen. Empty means no extra clicks.
 	OTPAfter []string `toml:"otp_after,omitempty"`
+	// SessionHosts names extra hosts where the signed-in session may be
+	// observed after login, when the provider moves to a different registrable
+	// domain (single sign-on). Observations are read-only: `kc login status`
+	// reports the page state and never types into it. Empty means only the
+	// approved origin and its registrable domain may be observed.
+	SessionHosts []string `toml:"session_hosts,omitempty"`
 	// Auto keeps the entry usable without another human prompt. Nil defaults
 	// to true; an explicit false makes every run ask again.
 	Auto *bool `toml:"auto,omitempty"`

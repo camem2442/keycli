@@ -32,6 +32,7 @@ approved_at = "2026-12-05T00:00:00Z"
 auto = true                 # if false, human approval is required on every run
 otp_path = ["More options", "Authenticator app"]  # optional: 2-step method click order
 otp_after = ["Get a verification code"]    # optional: method picker after the password
+session_hosts = ["myaccount.google.com"]   # optional: read-only session check elsewhere
 ```
 
 - `otp_path` accepts only the **exact text of visible controls** (up to 5 steps,
@@ -49,6 +50,12 @@ otp_after = ["Get a verification code"]    # optional: method picker after the p
   field (Google's selection page). It runs once, only on a page with no
   password, identifier or code field. Without it such a page ends as
   `filled:login_unconfirmed` because nothing can be entered.
+
+- `session_hosts` lists extra hosts where a **read-only** session check may read
+  the page, for a provider that moves the signed-in page to another
+  registrable domain (single sign-on). The approved registrable domain is
+  always allowed. This never permits typing or submitting: `kc login` still
+  requires the exact approved origin.
 
 - If a site has multiple accounts, use `HOST#ACCOUNT` as the key. `ACCOUNT` is a
   label used only inside keycli (1-40 chars, letters, digits and `. _ - @ +`) and
@@ -203,8 +210,61 @@ not an empty status: `page_not_ready` (no document within the wait),
 (the target is not the approved origin). Exit is non-zero, so a caller that
 gates on `unknown` does not record a login failure for an unreadable tab.
 
-Origin verification is the same as `kc login`, and a site not in the allowlist is
-`needs_approval` (exit 3). This command performs no input, click or submission.
+Origin verification is wider than `kc login` on purpose. The exact approved
+origin, any host in the approved registrable domain (`accounts.google.com` ->
+`myaccount.google.com`, an Oracle IDCS host -> `cloud.oracle.com`) and an
+explicitly approved `session_hosts` entry are all accepted. `--json` carries
+`observed_host` when the state was read somewhere other than the approved
+origin, so a caller never assumes the approved origin. A site not in the
+allowlist is `needs_approval` (exit 3). This command performs no input, click or
+submission.
+
+## Approval inventory (`kc login sites --check`, `kc login inventory`)
+
+Two read-only commands answer "what is approved, what is still stored, and what
+happened last". Neither prints a value or page text, and neither contacts the
+network.
+
+`kc login sites --check` resolves every entry name an approval points at
+(`credential`, and the `otp` entry) against the local store and reports
+references that no longer exist. Without `--check` it does not read the store.
+
+| issue kind | meaning |
+|---|---|
+| `credential_missing` | the approved credential name is not in the store |
+| `credential_not_set` | the approval names no credential |
+| `otp_missing` | `otp` is approved but that entry is not in the store |
+| `otp_after_without_otp` | click order approved with no code entry |
+| `origin_not_set` | no origin recorded (re-approve with `--force`) |
+
+Exit is 0 when every reference resolves and 3 (`blocked`) when any issue exists,
+including with `--json`. The JSON form adds `otp_name`, `otp_after`,
+`session_hosts`, `credential_state`, `otp_state` and a top-level `issues` array;
+existing fields are unchanged, so `v` stays 1.
+
+`kc login inventory` joins approvals, stored entries and the newest event in
+`~/.kc/login.log` into one row per site. States describe what was **recorded**,
+not a live session:
+
+| state | meaning |
+|---|---|
+| `signed_in` | the last recorded run confirmed a session (`ok` or an observation with `signed_in`) |
+| `unconfirmed` | the form was filled and submitted, no verdict was visible |
+| `expired` | the last observation saw the login form (`signed_out`) |
+| `blocked` | the last run needed a human (CAPTCHA, passkey, missing seed, opaque frame, late code step) |
+| `rejected` | the site rejected the stored credential |
+| `failed` | the run failed before a verdict |
+| `stale` | a session claim older than `--stale-after` (default 168h) |
+| `no_history` | no event recorded for that site |
+
+A broken approval reference forces `blocked`, because the recorded outcome
+cannot be acted on until the entry exists again. `needs` names the next action
+and never recommends an unattended retry for a human-only step.
+
+`--cdp` performs one observation for exactly one `--site` (and optional
+`--account`) and records it as a `login.status` event. The row then carries
+`live` with the state, reason and `observed_host`. `--check` exits 3 when any row
+has a `needs` entry.
 
 ## Output and exit codes
 

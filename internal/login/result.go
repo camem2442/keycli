@@ -89,6 +89,9 @@ type Site struct {
 	// picker that appears after the password: the code field only exists once
 	// the method is chosen.
 	OTPAfter []string
+	// SessionHosts are extra hosts where a read-only session observation may
+	// read the page, for providers that move to another registrable domain.
+	SessionHosts []string
 }
 
 // OTPName returns the entry that holds the TOTP seed for this site.

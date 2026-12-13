@@ -221,13 +221,13 @@ func newLoginCmd(a *app.App) *cobra.Command {
 	cmd.Flags().DurationVar(&otpWait, "otp-wait", 6*time.Second, "How long to wait for a second-step code field")
 	cmd.Flags().DurationVar(&outcomeWait, "outcome-wait", 2*time.Second, "How long to look for a post-submit verdict")
 
-	cmd.AddCommand(newLoginApproveCmd(a), newLoginRevokeCmd(a), newLoginSitesCmd(a), newLoginStatusCmd(a))
+	cmd.AddCommand(newLoginApproveCmd(a), newLoginRevokeCmd(a), newLoginSitesCmd(a), newLoginStatusCmd(a), newLoginInventoryCmd(a))
 	return cmd
 }
 
 func newLoginApproveCmd(a *app.App) *cobra.Command {
 	var credential, otp, origin, username, account string
-	var otpPath, otpAfter []string
+	var otpPath, otpAfter, sessionHosts []string
 	var noAuto, yes, allowHTTP, force bool
 	cmd := &cobra.Command{
 		Use:   "approve HOST",
@@ -265,6 +265,19 @@ func newLoginApproveCmd(a *app.App) *cobra.Command {
 					return fmt.Errorf("--otp-after step %d must be 1-80 characters: %w", i+1, kcerrors.ErrUsage)
 				}
 			}
+			if len(sessionHosts) > 5 {
+				return fmt.Errorf("--session-host accepts at most 5 hosts: %w", kcerrors.ErrUsage)
+			}
+			for i := range sessionHosts {
+				normalized, verr := login.NormalizeHostName(sessionHosts[i])
+				if verr != nil {
+					return fmt.Errorf("--session-host: %v: %w", verr, kcerrors.ErrUsage)
+				}
+				if normalized == host {
+					return fmt.Errorf("--session-host %s is the approved site itself: %w", normalized, kcerrors.ErrUsage)
+				}
+				sessionHosts[i] = normalized
+			}
 			var saved config.LoginSite
 			if err := a.UpdateConfig(func(c *config.Config) error {
 				if c.Login == nil {
@@ -298,14 +311,15 @@ func newLoginApproveCmd(a *app.App) *cobra.Command {
 					auto = !noAuto
 				}
 				entry := config.LoginSite{
-					Credential: wantCredential,
-					OTP:        strings.TrimSpace(otp),
-					Origin:     useOrigin,
-					Username:   strings.TrimSpace(username),
-					ApprovedAt: time.Now().UTC().Format(time.RFC3339),
-					Auto:       &auto,
-					OTPPath:    otpPath,
-					OTPAfter:   otpAfter,
+					Credential:   wantCredential,
+					OTP:          strings.TrimSpace(otp),
+					Origin:       useOrigin,
+					Username:     strings.TrimSpace(username),
+					ApprovedAt:   time.Now().UTC().Format(time.RFC3339),
+					Auto:         &auto,
+					OTPPath:      otpPath,
+					OTPAfter:     otpAfter,
+					SessionHosts: sessionHosts,
 				}
 				if exists {
 					// Flags that were not passed keep the existing approval instead
@@ -321,6 +335,9 @@ func newLoginApproveCmd(a *app.App) *cobra.Command {
 					}
 					if !cmd.Flags().Changed("otp-after") {
 						entry.OTPAfter = existing.OTPAfter
+					}
+					if !cmd.Flags().Changed("session-host") {
+						entry.SessionHosts = existing.SessionHosts
 					}
 				}
 				c.Login[key] = entry
@@ -363,6 +380,7 @@ func newLoginApproveCmd(a *app.App) *cobra.Command {
 	cmd.Flags().StringVar(&username, "username", "", "Username to fill (default from login metadata)")
 	cmd.Flags().StringArrayVar(&otpPath, "otp-path", nil, "Visible control text to click, in order, to reveal the code field")
 	cmd.Flags().StringArrayVar(&otpAfter, "otp-after", nil, "Visible control text to click, in order, after the password when a method picker hides the code field")
+	cmd.Flags().StringArrayVar(&sessionHosts, "session-host", nil, "Extra host where a read-only session check may read the signed-in page")
 	cmd.Flags().BoolVar(&noAuto, "no-auto", false, "Ask for a human approval on every fill")
 	cmd.Flags().BoolVar(&yes, "yes", false, "Approve without a terminal prompt (for the user's scripts)")
 	cmd.Flags().BoolVar(&force, "force", false, "Change an existing approval (including its origin)")
@@ -411,18 +429,93 @@ func newLoginRevokeCmd(a *app.App) *cobra.Command {
 	return cmd
 }
 
+// siteIssue is one broken reference in an approval. It names the entry that
+// cannot be resolved, never a value.
+type siteIssue struct {
+	Site string `json:"site"`
+	Kind string `json:"kind"`
+	Name string `json:"name,omitempty"`
+}
+
+// approvalIssues checks that every entry an approval names still exists in the
+// store. A dangling reference is otherwise only discovered after a password was
+// already submitted, as otp_missing or a resolver error.
+func approvalIssues(ctx context.Context, a *app.App) (map[string][]siteIssue, error) {
+	// List reads names only and skips network backends, so an approval check
+	// stays offline. StoredItems would need a metadata-capable backend and
+	// silently reports every name as missing otherwise.
+	items, err := a.Resolver.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	stored := make(map[string]bool, len(items))
+	for _, it := range items {
+		stored[strings.ToLower(it.Name)] = true
+	}
+	has := func(name string) bool {
+		return stored[strings.ToLower(a.Resolver.CanonicalName(name))]
+	}
+	issues := map[string][]siteIssue{}
+	for key, site := range a.Config.Login {
+		var list []siteIssue
+		if strings.TrimSpace(site.Credential) == "" {
+			list = append(list, siteIssue{Site: key, Kind: "credential_not_set"})
+		} else if !has(site.Credential) {
+			list = append(list, siteIssue{Site: key, Kind: "credential_missing", Name: site.Credential})
+		}
+		otpName := loginOTPEntryName(a, login.Site{Credential: site.Credential, OTP: site.OTP})
+		if site.OTP != "" && !has(otpName) {
+			list = append(list, siteIssue{Site: key, Kind: "otp_missing", Name: otpName})
+		}
+		if len(site.OTPAfter) > 0 && site.OTP == "" {
+			list = append(list, siteIssue{Site: key, Kind: "otp_after_without_otp"})
+		}
+		if site.Origin == "" {
+			list = append(list, siteIssue{Site: key, Kind: "origin_not_set"})
+		}
+		if len(list) > 0 {
+			issues[key] = list
+		}
+	}
+	return issues, nil
+}
+
 func newLoginSitesCmd(a *app.App) *cobra.Command {
-	var asJSON bool
+	var asJSON, check bool
 	cmd := &cobra.Command{
 		Use:   "sites",
 		Short: "List approved login sites (never values)",
-		Args:  cobra.NoArgs,
+		Long: "List the sites a human approved, with the stored entry names they\n" +
+			"point at. --check also resolves each name against the store and reports\n" +
+			"references that no longer exist. It prints no values.",
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			hosts := make([]string, 0, len(a.Config.Login))
 			for host := range a.Config.Login {
 				hosts = append(hosts, host)
 			}
 			sort.Strings(hosts)
+
+			var issues map[string][]siteIssue
+			if check {
+				var err error
+				issues, err = approvalIssues(cmd.Context(), a)
+				if err != nil {
+					return err
+				}
+			}
+			stateOf := func(site string, name, kind string) string {
+				if !check {
+					return ""
+				}
+				for _, it := range issues[site] {
+					if it.Kind == kind {
+						return "missing"
+					}
+				}
+				return "ok"
+			}
+
 			if asJSON {
 				type siteJSON struct {
 					Host       string   `json:"host"`
@@ -430,19 +523,26 @@ func newLoginSitesCmd(a *app.App) *cobra.Command {
 					Credential string   `json:"credential"`
 					Origin     string   `json:"origin,omitempty"`
 					OTP        bool     `json:"otp"`
+					OTPName    string   `json:"otp_name,omitempty"`
 					Username   bool     `json:"username"`
 					Auto       bool     `json:"auto"`
 					ApprovedAt string   `json:"approved_at,omitempty"`
 					OTPPath    []string `json:"otp_path,omitempty"`
+					OTPAfter   []string `json:"otp_after,omitempty"`
+					Session    []string `json:"session_hosts,omitempty"`
+					// CredentialState and OTPState are present only with --check.
+					CredentialState string `json:"credential_state,omitempty"`
+					OTPState        string `json:"otp_state,omitempty"`
 				}
 				payload := struct {
-					V     int        `json:"v"`
-					Sites []siteJSON `json:"sites"`
+					V      int         `json:"v"`
+					Sites  []siteJSON  `json:"sites"`
+					Issues []siteIssue `json:"issues,omitempty"`
 				}{V: 1, Sites: []siteJSON{}}
 				for _, key := range hosts {
 					host, account := login.SplitApprovalKey(key)
 					s := a.Config.Login[key]
-					payload.Sites = append(payload.Sites, siteJSON{
+					row := siteJSON{
 						Host:       host,
 						Account:    account,
 						Credential: s.Credential,
@@ -452,29 +552,85 @@ func newLoginSitesCmd(a *app.App) *cobra.Command {
 						Auto:       s.AutoEnabled(),
 						ApprovedAt: s.ApprovedAt,
 						OTPPath:    s.OTPPath,
-					})
+						OTPAfter:   s.OTPAfter,
+						Session:    s.SessionHosts,
+					}
+					if s.OTP != "" {
+						row.OTPName = loginOTPEntryName(a, login.Site{Credential: s.Credential, OTP: s.OTP})
+					}
+					if check {
+						row.CredentialState = stateOf(key, s.Credential, "credential_missing")
+						if s.OTP != "" {
+							row.OTPState = stateOf(key, row.OTPName, "otp_missing")
+						} else {
+							row.OTPState = "none"
+						}
+					}
+					payload.Sites = append(payload.Sites, row)
+				}
+				for _, key := range sortedIssueSites(issues) {
+					payload.Issues = append(payload.Issues, issues[key]...)
 				}
 				enc := json.NewEncoder(cmd.OutOrStdout())
 				enc.SetIndent("", "  ")
-				return enc.Encode(payload)
+				if err := enc.Encode(payload); err != nil {
+					return err
+				}
+			} else {
+				if len(hosts) == 0 {
+					fmt.Fprintln(cmd.OutOrStdout(), "no approved login sites")
+					return nil
+				}
+				for _, key := range hosts {
+					s := a.Config.Login[key]
+					auto := "auto"
+					if !s.AutoEnabled() {
+						auto = "ask"
+					}
+					line := fmt.Sprintf("%s  credential=%s", key, s.Credential)
+					if check {
+						line += " (" + stateOf(key, s.Credential, "credential_missing") + ")"
+						if s.OTP != "" {
+							line += fmt.Sprintf("  otp=%s (%s)", loginOTPEntryName(a, login.Site{Credential: s.Credential, OTP: s.OTP}), stateOf(key, s.OTP, "otp_missing"))
+						}
+					}
+					line += fmt.Sprintf("  origin=%s  %s", s.Origin, auto)
+					fmt.Fprintln(cmd.OutOrStdout(), line)
+				}
 			}
-			if len(hosts) == 0 {
-				fmt.Fprintln(cmd.OutOrStdout(), "no approved login sites")
+
+			if !check {
 				return nil
 			}
-			for _, key := range hosts {
-				s := a.Config.Login[key]
-				auto := "auto"
-				if !s.AutoEnabled() {
-					auto = "ask"
-				}
-				fmt.Fprintf(cmd.OutOrStdout(), "%s  credential=%s  origin=%s  %s\n", key, s.Credential, s.Origin, auto)
+			total := 0
+			for _, list := range issues {
+				total += len(list)
 			}
-			return nil
+			if total == 0 {
+				return nil
+			}
+			for _, key := range sortedIssueSites(issues) {
+				for _, it := range issues[key] {
+					if !asJSON {
+						fmt.Fprintf(cmd.OutOrStdout(), "issue %s: %s %s\n", it.Site, it.Kind, it.Name)
+					}
+				}
+			}
+			return fmt.Errorf("%d approval reference(s) cannot be resolved; fix them or revoke the site: %w", total, kcerrors.ErrBlocked)
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Print a versioned JSON list")
+	cmd.Flags().BoolVar(&check, "check", false, "Resolve each approved entry name against the store")
 	return cmd
+}
+
+func sortedIssueSites(issues map[string][]siteIssue) []string {
+	keys := make([]string, 0, len(issues))
+	for key := range issues {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 func newLoginStatusCmd(a *app.App) *cobra.Command {
@@ -550,21 +706,30 @@ func newLoginStatusCmd(a *app.App) *cobra.Command {
 func printSession(cmd *cobra.Command, s login.Session, asJSON bool) {
 	if asJSON {
 		payload := struct {
-			V      int    `json:"v"`
-			Status string `json:"status"`
-			Site   string `json:"site,omitempty"`
-			Reason string `json:"reason,omitempty"`
-		}{V: 1, Status: string(s.State), Site: s.Site, Reason: s.Reason}
+			V            int    `json:"v"`
+			Status       string `json:"status"`
+			Site         string `json:"site,omitempty"`
+			Account      string `json:"account,omitempty"`
+			Reason       string `json:"reason,omitempty"`
+			ObservedHost string `json:"observed_host,omitempty"`
+		}{V: 1, Status: string(s.State), Site: s.Site, Account: s.Account, Reason: s.Reason, ObservedHost: s.ObservedHost}
 		enc := json.NewEncoder(cmd.OutOrStdout())
 		enc.SetIndent("", "  ")
 		_ = enc.Encode(payload)
 		return
 	}
+	where := s.Site
+	if s.Account != "" {
+		where += "#" + s.Account
+	}
+	if s.ObservedHost != "" {
+		where += " observed=" + s.ObservedHost
+	}
 	if s.Reason != "" {
-		fmt.Fprintf(cmd.OutOrStdout(), "%s %s (%s)\n", s.State, s.Site, s.Reason)
+		fmt.Fprintf(cmd.OutOrStdout(), "%s %s (%s)\n", s.State, where, s.Reason)
 		return
 	}
-	fmt.Fprintf(cmd.OutOrStdout(), "%s %s\n", s.State, s.Site)
+	fmt.Fprintf(cmd.OutOrStdout(), "%s %s\n", s.State, where)
 }
 
 func printLoginResult(cmd *cobra.Command, res login.Result, asJSON bool) {
