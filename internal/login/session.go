@@ -36,6 +36,10 @@ type Session struct {
 	// Reason names why a state could not be read (page_not_ready,
 	// target_detached, origin_mismatch). It is empty for a real observation.
 	Reason string `json:"reason,omitempty"`
+	// ObservedHost names the host the state was read from when it is not the
+	// approved origin (Google signs in on accounts.google.com and lands on
+	// myaccount.google.com). Empty means the approved origin itself.
+	ObservedHost string `json:"observed_host,omitempty"`
 }
 
 // Observe reads the approved page without touching the credential store. It
@@ -47,7 +51,7 @@ func Observe(ctx context.Context, opt Options) (Session, error) {
 	if opt.FieldWait <= 0 {
 		opt.FieldWait = 2 * time.Second
 	}
-	res := Session{Site: opt.Site.Host}
+	res := Session{Site: opt.Site.Host, Account: opt.Site.Account}
 	if _, err := NormalizeHost(opt.Site.Host); err != nil {
 		return res, err
 	}
@@ -68,10 +72,12 @@ func Observe(ctx context.Context, opt Options) (Session, error) {
 		}
 		return res, err
 	}
-	if err := verifyOrigin(opt, origin); err != nil {
+	observed, err := MatchSessionOrigin(opt.Site.Host, opt.Site.Origin, opt.Site.SessionHosts, origin, opt.AllowHTTP)
+	if err != nil {
 		res.State, res.Reason = SessionUnknown, "origin_mismatch"
 		return res, err
 	}
+	res.ObservedHost = observed
 	fields, err := detect(ctx, client)
 	if err != nil {
 		return res, err
