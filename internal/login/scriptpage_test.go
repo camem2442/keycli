@@ -66,7 +66,7 @@ func TestFrameScriptWalksFrames(t *testing.T) {
 	// Compile every page script as well: a syntax error would also be caught
 	// at runtime by the same try/catch and look like "no fields".
 	compile := []string{
-		exprLocation, exprDetect, exprOutcome, exprSubmit,
+		exprLocation, exprDetect, exprOutcome, exprSessionOutcome, exprSubmit,
 		exprFocusUsername, exprFocusPassword, exprFocusOTP,
 		exprChangeUsername, exprChangePassword, exprChangeOTP,
 		clickLabelExpr("More options"),
@@ -310,11 +310,16 @@ globalThis.document = doc;
 // runOutcomeScript executes exprOutcome against a stub page built from body.
 func runOutcomeScript(t *testing.T, body string) (session, errored bool) {
 	t.Helper()
+	return runOutcomeExpression(t, exprOutcome, body)
+}
+
+func runOutcomeExpression(t *testing.T, expr, body string) (session, errored bool) {
+	t.Helper()
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Skip("node is not installed")
 	}
-	quoted, err := json.Marshal(exprOutcome)
+	quoted, err := json.Marshal(expr)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -327,14 +332,71 @@ func runOutcomeScript(t *testing.T, body string) (session, errored bool) {
 	if err != nil {
 		t.Fatalf("node failed: %v", err)
 	}
-	var got struct {
-		Error   bool `json:"error"`
-		Session bool `json:"session"`
+	var got map[string]bool
+	if err := json.Unmarshal(out, &got); err != nil || len(got) != 2 {
+		t.Fatal("page outcome must contain only two boolean flags")
 	}
-	if err := json.Unmarshal(out, &got); err != nil {
-		t.Fatalf("unexpected node output: %s", out)
+	session, hasSession := got["session"]
+	errored, hasError := got["error"]
+	if !hasSession || !hasError {
+		t.Fatal("page outcome must contain the session and error flags")
 	}
-	return got.Session, got.Error
+	return session, errored
+}
+
+func TestObserveGitHubSessionMarkers(t *testing.T) {
+	const page = `
+function makeDoc(classes, headContent) {
+  return {
+    body: {classList: {contains: (name) => classes.split(' ').includes(name)},
+      innerText: 'You are signed in'},
+    querySelector: (sel) => sel === 'head meta[name="user-login"]' && headContent !== null
+      ? {getAttribute: (name) => name === 'content' ? headContent : null} : null,
+    querySelectorAll: () => [],
+  };
+}
+globalThis.location = new URL('https://github.com/');
+globalThis.window = {top: null};
+window.top = window;
+globalThis.document = makeDoc('logged-in', 'synthetic-account');
+`
+	cases := []struct {
+		name    string
+		setup   string
+		session bool
+	}{
+		{name: "home", session: true},
+		{name: "settings", setup: "location = new URL('/settings/profile', location);", session: true},
+		{name: "subdomain", setup: "location = new URL('https://gist.github.com/');"},
+		{name: "other origin", setup: "location = new URL('https://github.com.example.test/');"},
+		{name: "other port", setup: "location = new URL('https://github.com:8443/');"},
+		{name: "HTTP", setup: "location = new URL('http://github.com/');"},
+		{name: "iframe context", setup: "window.top = {};"},
+		{name: "same-origin iframe only", setup: `
+const child = document;
+document = makeDoc('', null);
+document.querySelectorAll = (sel) => sel === 'iframe,frame' ? [{contentDocument: child}] : [];
+`},
+		{name: "conflicting classes", setup: "document = makeDoc('logged-in logged-out', 'synthetic-account');"},
+		{name: "no logged-in class", setup: "document = makeDoc('', 'synthetic-account');"},
+		{name: "missing head meta", setup: "document = makeDoc('logged-in', null);"},
+		{name: "blank content", setup: "document = makeDoc('logged-in', ' \\t ');"},
+		{name: "banner text only", setup: "document = makeDoc('', null);"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			session, errored := runOutcomeExpression(t, exprSessionOutcome, page+tc.setup)
+			if errored || session != tc.session {
+				t.Errorf("session = %t, error = %t, want session = %t and no error", session, errored, tc.session)
+			}
+			if tc.session {
+				session, errored := runOutcomeScript(t, page+tc.setup)
+				if session || errored {
+					t.Errorf("post-submit session = %t, error = %t, want both false", session, errored)
+				}
+			}
+		})
+	}
 }
 
 // TestOutcomeFindsHiddenLogoutForm covers GitHub's dashboard: the sign-out

@@ -225,11 +225,9 @@ const (
     cross: crossFrame() && !user && !pass && !otp };
 })()`
 
-	// exprOutcome reports what the page shows after a submit. It reads visible
-	// alert text inside the page but returns only booleans: no text, URL or
-	// value leaves the browser.
-	exprOutcome = `/*KC_LOGIN_OUTCOME*/ (() => {
-` + jsFrames + `
+	// jsOutcomeMarkers checks visible errors and generic session markers.
+	// The expressions return only booleans.
+	jsOutcomeMarkers = jsFrames + `
   let error = false;
   for (let i = 0; i < DOCS.length && !error; i++) {
     let nodes = [];
@@ -268,8 +266,25 @@ const (
       if (/(log\s*out|sign\s*out|logout|signout)/i.test(ref)) { session = true; break; }
     }
   }
-  return { error: error, session: session };
+`
+	jsOutcomeResult = `  return { error: error, session: session };
 })()`
+
+	exprOutcome = `/*KC_LOGIN_OUTCOME*/ (() => {
+` + jsOutcomeMarkers + jsOutcomeResult
+
+	// GitHub can omit sign-out controls on signed-in pages. Only session
+	// observation uses the top document's class and account metadata together.
+	exprSessionOutcome = `/*KC_LOGIN_OUTCOME*/ (() => {
+` + jsOutcomeMarkers + `
+  if (!session && window === window.top && location.origin === 'https://github.com') {
+    const body = document.body;
+    if (body && body.classList.contains('logged-in') && !body.classList.contains('logged-out')) {
+      const meta = document.querySelector('head meta[name="user-login"]');
+      session = !!(meta && (meta.getAttribute('content') || '').trim());
+    }
+  }
+` + jsOutcomeResult
 
 	// exprSubmit clicks the login form's submit control (or requests a form
 	// submit) so a form inside a same-origin frame is submitted even when a key

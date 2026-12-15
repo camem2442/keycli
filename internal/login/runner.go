@@ -478,7 +478,7 @@ func waitOutcome(ctx context.Context, c *cdp, opt Options, res Result, before st
 				res.Status, res.Reason = StatusNeedsUser, ReasonPasskey
 				return res
 			}
-			obs, oerr := observePage(ctx, c)
+			obs, oerr := observePage(ctx, c, exprOutcome)
 			if oerr == nil {
 				if obs.Error {
 					// A challenge widget can be injected right after the failure
@@ -669,8 +669,8 @@ func detect(ctx context.Context, c *cdp) (pageFields, error) {
 	return pageFields{}, last
 }
 
-func observePage(ctx context.Context, c *cdp) (pageOutcome, error) {
-	raw, err := callRaw(ctx, c, exprOutcome)
+func observePage(ctx context.Context, c *cdp, expr string) (pageOutcome, error) {
+	raw, err := callRaw(ctx, c, expr)
 	if err != nil {
 		return pageOutcome{}, err
 	}

@@ -98,7 +98,7 @@ func Observe(ctx context.Context, opt Options) (Session, error) {
 		res.State = SessionMFAPrompt
 		return res, nil
 	}
-	outcome, err := observePage(ctx, client)
+	outcome, err := observePage(ctx, client, exprSessionOutcome)
 	if err != nil {
 		return res, err
 	}
