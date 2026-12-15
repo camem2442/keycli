@@ -2,6 +2,7 @@ package login
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -24,7 +25,8 @@ const (
 	SessionCaptcha SessionState = "captcha"
 	// SessionNeedsApproval means the site is not in the login allowlist.
 	SessionNeedsApproval SessionState = "needs_approval"
-	// SessionUnknown means the page showed neither a form nor a session marker.
+	// SessionUnknown means the page was unreadable or showed neither a form
+	// nor a session marker.
 	SessionUnknown SessionState = "unknown"
 )
 
@@ -55,22 +57,22 @@ func Observe(ctx context.Context, opt Options) (Session, error) {
 	if _, err := NormalizeHost(opt.Site.Host); err != nil {
 		return res, err
 	}
-	client, err := dialCDP(ctx, opt.CDPURL)
-	if err != nil {
-		return res, err
-	}
-	defer client.Close()
-
-	origin, err := waitForDocument(ctx, client, opt.PageWait)
-	if err != nil {
-		// Nothing could be read, which is not the same as an observed
-		// `unknown`: name the cause so a caller can gate instead of treating
-		// an unreadable page as a failed login.
+	unreadable := func(err error) (Session, error) {
 		res.State, res.Reason = SessionUnknown, "page_not_ready"
 		if errors.Is(err, cdpclient.ErrTargetClosed) {
 			res.Reason = "target_detached"
 		}
 		return res, err
+	}
+	client, err := dialCDP(ctx, opt.CDPURL)
+	if err != nil {
+		return unreadable(err)
+	}
+	defer client.Close()
+
+	origin, err := waitForDocument(ctx, client, opt.PageWait)
+	if err != nil {
+		return unreadable(err)
 	}
 	observed, err := MatchSessionOrigin(opt.Site.Host, opt.Site.Origin, opt.Site.SessionHosts, origin, opt.AllowHTTP)
 	if err != nil {
@@ -80,7 +82,7 @@ func Observe(ctx context.Context, opt Options) (Session, error) {
 	res.ObservedHost = observed
 	fields, err := detect(ctx, client)
 	if err != nil {
-		return res, err
+		return unreadable(err)
 	}
 	fields = waitForFields(ctx, client, fields, opt.FieldWait)
 	switch {
@@ -98,11 +100,11 @@ func Observe(ctx context.Context, opt Options) (Session, error) {
 		res.State = SessionMFAPrompt
 		return res, nil
 	}
-	outcome, err := observePage(ctx, client, exprSessionOutcome)
+	signedIn, err := readSessionVerdict(ctx, client)
 	if err != nil {
-		return res, err
+		return unreadable(err)
 	}
-	if outcome.Session {
+	if signedIn {
 		res.State = SessionSignedIn
 		return res, nil
 	}
@@ -113,4 +115,18 @@ func Observe(ctx context.Context, opt Options) (Session, error) {
 	}
 	res.State = SessionUnknown
 	return res, nil
+}
+
+func readSessionVerdict(ctx context.Context, client *cdp) (bool, error) {
+	raw, err := callRaw(ctx, client, exprSessionOutcome)
+	if err != nil {
+		return false, err
+	}
+	var verdict struct {
+		Session *bool `json:"session"`
+	}
+	if err := json.Unmarshal(raw, &verdict); err != nil || verdict.Session == nil {
+		return false, errors.New("page outcome was not understood")
+	}
+	return *verdict.Session, nil
 }

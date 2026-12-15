@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -866,7 +867,6 @@ func TestObserveReportsSessionStates(t *testing.T) {
 			},
 			SessionSignedIn,
 		},
-		{"unknown", &fakePage{first: fields(false, false, false, false, false)}, SessionUnknown},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -883,6 +883,89 @@ func TestObserveReportsSessionStates(t *testing.T) {
 				t.Fatalf("state = %q, want %q", got.State, tc.want)
 			}
 		})
+	}
+}
+
+func TestObserveReportsWebSocketRejection(t *testing.T) {
+	var requested atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requested.Store(true)
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	t.Cleanup(srv.Close)
+	url := "ws" + strings.TrimPrefix(srv.URL, "http") + "/devtools/page/TEST"
+	got, err := Observe(context.Background(), Options{
+		Site:   Site{Host: "github.com", Account: "demo"},
+		CDPURL: url,
+	})
+	if !requested.Load() {
+		t.Fatal("the loopback server did not receive a handshake request")
+	}
+	want := Session{State: SessionUnknown, Reason: "page_not_ready", Site: "github.com", Account: "demo"}
+	if err == nil || got != want {
+		t.Fatalf("Observe = %+v, %v; want %+v and an error", got, err, want)
+	}
+}
+
+func TestObserveReportsPersistentDetectFailure(t *testing.T) {
+	url := startFakePage(t, &fakePage{detectFails: 3})
+	got, err := Observe(context.Background(), Options{
+		Site:   Site{Host: "github.com"},
+		CDPURL: url,
+	})
+	if err == nil || got.State != SessionUnknown || got.Reason != "page_not_ready" {
+		t.Fatalf("Observe = %+v, %v; want unknown/page_not_ready and an error", got, err)
+	}
+}
+
+func TestObserveReportsMalformedOutcome(t *testing.T) {
+	cases := []struct {
+		name    string
+		outcome map[string]any
+	}{
+		{"null_outcome", nil},
+		{"missing_session", map[string]any{}},
+		{"null_session", map[string]any{"session": nil}},
+		{"wrong_type", map[string]any{"session": "invalid"}},
+	}
+	want := Session{
+		State: SessionUnknown, Reason: "page_not_ready", Site: "github.com", Account: "demo",
+		ObservedHost: "gist.github.com",
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			url := startFakePage(t, &fakePage{
+				origin:   "https://gist.github.com/",
+				first:    fields(true, false, false, false, false),
+				wantExpr: exprSessionOutcome,
+				outcome:  tc.outcome,
+			})
+			got, err := Observe(context.Background(), Options{
+				Site:   Site{Host: "github.com", Origin: "https://github.com", Account: "demo"},
+				CDPURL: url,
+			})
+			if err == nil || got != want {
+				t.Fatalf("Observe = %+v, %v; want %+v and an error", got, err, want)
+			}
+		})
+	}
+}
+
+func TestObserveReportsUnknownWithoutReason(t *testing.T) {
+	noFields := fields(false, false, false, false, false)
+	url := startFakePage(t, &fakePage{
+		first:       noFields,
+		afterSubmit: noFields,
+		wantExpr:    exprSessionOutcome,
+		outcome:     map[string]any{"session": false},
+	})
+	got, err := Observe(context.Background(), Options{
+		Site:      Site{Host: "github.com"},
+		CDPURL:    url,
+		FieldWait: time.Millisecond,
+	})
+	if err != nil || got.State != SessionUnknown || got.Reason != "" {
+		t.Fatalf("Observe = %+v, %v; want unknown with no reason or error", got, err)
 	}
 }
 

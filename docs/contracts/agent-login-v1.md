@@ -210,11 +210,17 @@ and lack `logged-out`, and its head must contain nonblank `user-login` metadata.
 Only the boolean verdict leaves the page. This check does not identify an
 account or confirm a login submission.
 
-A page that cannot be read at all is `unknown` with a `reason` naming the cause,
-not an empty status: `page_not_ready` (no document within the wait),
-`target_detached` (tab closed, crashed or has no document) or `origin_mismatch`
-(the target is not the approved origin). Exit is non-zero, so a caller that
-gates on `unknown` does not record a login failure for an unreadable tab.
+When the session state cannot be read, `kc login status` reports `unknown` with
+a `reason` and exits non-zero.
+
+- `page_not_ready` covers failures to connect to the page target, obtain a
+  document within the wait, or read the page's fields or session indicators.
+- `target_detached` means CDP reported that the page target closed, crashed or
+  detached.
+- `origin_mismatch` means the target's origin failed the session origin check.
+
+A successful `unknown` observation has no `reason` and exits zero. Callers can
+use the exit status to avoid recording an unreadable tab as a login failure.
 
 Origin verification is wider than `kc login` on purpose. The exact approved
 origin, any host in the approved registrable domain (`accounts.google.com` ->
