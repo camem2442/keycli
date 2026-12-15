@@ -28,6 +28,7 @@ type fakePage struct {
 	detached    bool
 	cross       bool
 	outcome     map[string]any
+	wantExpr    string
 	first       map[string]any
 	afterSubmit map[string]any
 	detects     []map[string]any
@@ -109,6 +110,9 @@ func (f *fakePage) handler(t *testing.T) http.HandlerFunc {
 						value = "https://github.com/login"
 					}
 				case strings.Contains(p.Expression, "KC_LOGIN_OUTCOME"):
+					if f.wantExpr != "" && p.Expression != f.wantExpr {
+						t.Error("unexpected session marker script for this operation")
+					}
 					f.mu.Lock()
 					value = f.outcome
 					f.mu.Unlock()
@@ -746,6 +750,7 @@ func TestRunFillsPasswordOnlyForm(t *testing.T) {
 
 func TestRunReportsSignedInAfterSubmit(t *testing.T) {
 	page := &fakePage{
+		wantExpr:    exprOutcome,
 		origin:      "https://github.com/login",
 		afterOrigin: "https://github.com/dashboard",
 		first:       fields(true, true, false, false, false),
@@ -855,8 +860,9 @@ func TestObserveReportsSessionStates(t *testing.T) {
 		{
 			"signed in",
 			&fakePage{
-				first:   fields(false, false, false, false, false),
-				outcome: map[string]any{"error": false, "session": true},
+				wantExpr: exprSessionOutcome,
+				first:    fields(false, false, false, false, false),
+				outcome:  map[string]any{"error": false, "session": true},
 			},
 			SessionSignedIn,
 		},

@@ -204,6 +204,12 @@ reports what the page currently shows.
 | `captcha` | CAPTCHA is shown |
 | `unknown` | neither a form nor a session indicator (including cross-origin iframes) |
 
+On `https://github.com`, the top document can also indicate a signed-in
+session without a sign-out control. Its body must have the `logged-in` class
+and lack `logged-out`, and its head must contain nonblank `user-login` metadata.
+Only the boolean verdict leaves the page. This check does not identify an
+account or confirm a login submission.
+
 A page that cannot be read at all is `unknown` with a `reason` naming the cause,
 not an empty status: `page_not_ready` (no document within the wait),
 `target_detached` (tab closed, crashed or has no document) or `origin_mismatch`
