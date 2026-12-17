@@ -18,6 +18,7 @@ status: proposed
 - Leakage caused by prompt injection.
 - Values reaching the model context or logs of a client that explicitly enabled MCP `get_secret`. The default `kc mcp` exposes metadata only, and `--allow-secret-values` is an opt-in by the server owner. This is not process isolation for the same UID.
 - Items allowed for `/usr/bin/security` can be read by every process of the same user.
+- A launcher that materializes a secret as a file (for example a HostLink SSH key under [secret file delivery v1](secret-file-delivery-v1.md)) owns that file's permissions, lifetime, and cleanup; `kc exec` gives no file-mode or cleanup guarantee and the value remains in the child environment during the run.
 
 ## So keep these
 

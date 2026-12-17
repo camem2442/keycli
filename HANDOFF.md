@@ -1,5 +1,18 @@
 # HANDOFF — keycli (`kc`)
 
+## 2026-12-17 — HostLink SSH private-key file delivery contract
+
+- [Secret file delivery v1](docs/contracts/secret-file-delivery-v1.md) records the
+  existing integration: `kc exec --only NAME --require` injects the value into
+  the launcher environment; the operation-owned launcher creates the 0600 file
+  (umask 077, no symlink/overwrite, `printf '%s\n'` for OpenSSH's final newline)
+  and removes it after the child exits; HostLink only pins the SHA-256 of the
+  bytes written. `kc set` strips one trailing newline.
+- No new `kc` command, secret store, auth manager, or file-write guarantee was
+  added. KeyCLI does not write HostLink key files or configure sshd/keys/scopes.
+- Verification: `bash verify.sh --suite docs` **PASS**. Source/docs only; no
+  real-device HostLink acceptance.
+
 ## 2026-12-10 — Remote derivation broker (`kc serve` / `kc derive`)
 
 - New surface for "use a local secret from another host without moving it":
