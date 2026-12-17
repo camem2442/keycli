@@ -8,6 +8,7 @@
 | External backend plugin protocol | [contracts/plugin-protocol.md](contracts/plugin-protocol.md) |
 | Mac → cloud transfer | [contracts/transfer.md](contracts/transfer.md) |
 | Security model and limits | [contracts/security-model.md](contracts/security-model.md) |
+| Secret file delivery to HostLink | [contracts/secret-file-delivery-v1.md](contracts/secret-file-delivery-v1.md) |
 | Why we decided this way | [decisions/0001-design-choices.md](decisions/0001-design-choices.md) · [0006 OpenCode execution modes](decisions/0006-opencode-execution-modes.md) · [0007 store bytes](decisions/0007-file-store-opaque-bytes.md) · [0008 atomic writes](decisions/0008-atomic-state-writes.md) · [0009 derived name policy](decisions/0009-derived-secret-policy.md) |
 | Architecture audit (2026-12-05) | [reviews/2026-12-05-architecture-audit.md](reviews/2026-12-05-architecture-audit.md) |
 | **Current roadmap, PR audit, G1–G6** | [planning/keycli-current-roadmap-2026-11-16.md](planning/keycli-current-roadmap-2026-11-16.md) |
