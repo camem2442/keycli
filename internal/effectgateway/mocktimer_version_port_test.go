@@ -1,0 +1,549 @@
+package effectgateway
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/camem2442/keycli/internal/hostbridge"
+	"github.com/camem2442/keycli/internal/target/cloudflare"
+)
+
+const (
+	portPrevID      = "11111111-1111-4111-8111-111111111111"
+	portCandidateID = "22222222-2222-4222-8222-222222222222"
+	portUnrelatedID = "44444444-4444-4444-8444-444444444444"
+)
+
+func mockTimerPortPlan(t *testing.T) []byte {
+	t.Helper()
+	raw, err := json.Marshal(map[string]any{
+		"schema": "mocktimer-worker-version-plan/v1", "accountId": mockTimerVersionAccount,
+		"workerName": mockTimerVersionWorker, "head": strings.Repeat("a", 40),
+		"previous": strings.Repeat("b", 40), "sourceFingerprint": strings.Repeat("c", 64),
+		"previousFingerprint": strings.Repeat("d", 64),
+		"artifactsSha256":     strings.Repeat("e", 64), "configSha256": strings.Repeat("f", 64),
+		"previousArtifactsSha256": strings.Repeat("a", 64), "previousVersionId": portPrevID,
+		"operationId": "mt-fixture", "tag": strings.Repeat("a", 12),
+		"message":         strings.Repeat("c", 12) + " artifacts:" + strings.Repeat("e", 12),
+		"previousTag":     strings.Repeat("b", 12),
+		"previousMessage": strings.Repeat("d", 12) + " artifacts:" + strings.Repeat("a", 12),
+		"trafficPercent":  100, "deployAuthorized": false,
+		"planDigest": "171818d52b56a8d91ae3ddabe01a5f13dc1edf91aa02e3119ef3f669e337d539",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+type fakeMockTimerRead struct {
+	root                           string
+	uploadMarker, deployMarker     string
+	previousID, candidateID        string
+	unrelatedID                    string
+	previousTag, previousMessage   string
+	candidateTag, candidateMessage string
+	artifactCalls                  []string
+	observeOverride                func(context.Context, string, string) (cloudflare.DeploymentSnapshot, error)
+	getOverride                    func(context.Context, string, string, string) (cloudflare.VersionMetadata, error)
+	artifactOverride               func(context.Context, string, string) (cloudflare.WorkerArtifactEvidence, error)
+}
+
+func (f *fakeMockTimerRead) Observe(ctx context.Context, accountID, worker string) (cloudflare.DeploymentSnapshot, error) {
+	if f.observeOverride != nil {
+		return f.observeOverride(ctx, accountID, worker)
+	}
+	if accountID != mockTimerVersionAccount || worker != mockTimerVersionWorker {
+		return cloudflare.DeploymentSnapshot{}, errors.New("unexpected target")
+	}
+	active := f.previousID
+	latest := []string{f.unrelatedID, f.previousID}
+	if _, err := os.Stat(f.uploadMarker); err == nil {
+		latest = append(latest, f.candidateID)
+	}
+	if _, err := os.Stat(f.deployMarker); err == nil {
+		active = f.candidateID
+	}
+	return cloudflare.DeploymentSnapshot{
+		AccountID: accountID, Worker: worker, DeploymentID: "99999999-9999-4999-8999-999999999999",
+		Versions:         []cloudflare.VersionPercentage{{VersionID: active, Percentage: 100}},
+		LatestVersionIDs: latest,
+	}, nil
+}
+
+func (f *fakeMockTimerRead) GetVersion(ctx context.Context, accountID, worker, versionID string) (cloudflare.VersionMetadata, error) {
+	if f.getOverride != nil {
+		return f.getOverride(ctx, accountID, worker, versionID)
+	}
+	if accountID != mockTimerVersionAccount || worker != mockTimerVersionWorker {
+		return cloudflare.VersionMetadata{}, errors.New("unexpected target")
+	}
+	switch versionID {
+	case f.previousID:
+		return cloudflare.VersionMetadata{ID: versionID, Tag: f.previousTag, Message: f.previousMessage,
+			BindingNames: []string{"API_TOKEN"}}, nil
+	case f.candidateID:
+		return cloudflare.VersionMetadata{ID: versionID, Tag: f.candidateTag, Message: f.candidateMessage}, nil
+	case f.unrelatedID:
+		return cloudflare.VersionMetadata{ID: versionID, Tag: strings.Repeat("0", 12), Message: "other-version"}, nil
+	default:
+		return cloudflare.VersionMetadata{}, errors.New("unknown version")
+	}
+}
+
+func (f *fakeMockTimerRead) validArtifact(ctx context.Context, worker, versionID string) (cloudflare.WorkerArtifactEvidence, error) {
+	metadata, err := f.GetVersion(ctx, mockTimerVersionAccount, worker, versionID)
+	if err != nil {
+		return cloudflare.WorkerArtifactEvidence{}, err
+	}
+	snapshot, err := f.Observe(ctx, mockTimerVersionAccount, worker)
+	if err != nil || len(snapshot.Versions) != 1 {
+		return cloudflare.WorkerArtifactEvidence{}, errors.New("deployment unavailable")
+	}
+	return cloudflare.WorkerArtifactEvidence{
+		AccountID: mockTimerVersionAccount, Worker: worker, VersionID: versionID,
+		DeploymentID: snapshot.DeploymentID, ActiveVersionID: strings.ToLower(snapshot.Versions[0].VersionID),
+		MainModule: "index.js", ModuleInventorySHA256: strings.Repeat("9", 64),
+		Tag: metadata.Tag, Message: metadata.Message,
+		TagPresent: metadata.Tag != "", MessagePresent: metadata.Message != "",
+	}, nil
+}
+
+func (f *fakeMockTimerRead) ObserveMockTimerArtifact(ctx context.Context, worker, versionID string) (cloudflare.WorkerArtifactEvidence, error) {
+	if f.artifactOverride != nil {
+		return f.artifactOverride(ctx, worker, versionID)
+	}
+	f.artifactCalls = append(f.artifactCalls, versionID)
+	return f.validArtifact(ctx, worker, versionID)
+}
+
+type fakeMockTimerVerifier struct {
+	previousID, candidateID                    string
+	previousArtifacts, candidateArtifacts, cfg string
+	calls                                      []string
+	fail                                       bool
+	badDigest                                  bool
+	unverified                                 bool
+}
+
+func (f *fakeMockTimerVerifier) VerifyVersion(_ context.Context, metadata cloudflare.VersionMetadata, artifact cloudflare.WorkerArtifactEvidence) (string, string, bool, error) {
+	f.calls = append(f.calls, metadata.ID)
+	if f.fail {
+		return "", "", false, errors.New("verification unavailable")
+	}
+	if f.unverified {
+		return "", "", false, nil
+	}
+	switch metadata.ID {
+	case f.previousID:
+		if artifact.VersionID != f.previousID || artifact.Tag != metadata.Tag || artifact.Message != metadata.Message {
+			return "", "", false, errors.New("artifact metadata mismatch")
+		}
+		if f.badDigest {
+			return "not-a-digest", f.cfg, true, nil
+		}
+		return f.previousArtifacts, f.cfg, true, nil
+	case f.candidateID:
+		if artifact.VersionID != f.candidateID || artifact.Tag != metadata.Tag || artifact.Message != metadata.Message {
+			return "", "", false, errors.New("artifact metadata mismatch")
+		}
+		return f.candidateArtifacts, f.cfg, true, nil
+	default:
+		return "", "", false, errors.New("unexpected verification target")
+	}
+}
+
+type mockTimerPortEnv struct {
+	root                       string
+	options                    MockTimerVersionPortOptions
+	read                       *fakeMockTimerRead
+	verify                     *fakeMockTimerVerifier
+	uploadMarker, deployMarker string
+	argvPath                   string
+}
+
+func newMockTimerPortEnv(t *testing.T, uploadBody, deployBody string) *mockTimerPortEnv {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	uploadMarker := filepath.Join(root, "uploaded")
+	deployMarker := filepath.Join(root, "deployed")
+	argvPath := filepath.Join(root, "argv.txt")
+	exe := filepath.Join(root, "wrangler")
+	script := "#!/bin/sh\n" +
+		"if [ \"$1\" = \"versions\" ] && [ \"$2\" = \"upload\" ]; then\n" +
+		"  printf '%s\\n' \"$@\" > '" + argvPath + "'\n" +
+		"  : > '" + uploadMarker + "'\n" +
+		"  " + uploadBody + "\n" +
+		"  exit 0\n" +
+		"fi\n" +
+		"if [ \"$1\" = \"versions\" ] && [ \"$2\" = \"deploy\" ]; then\n" +
+		"  printf '%s\\n' \"$@\" > '" + argvPath + "'\n" +
+		"  : > '" + deployMarker + "'\n" +
+		"  " + deployBody + "\n" +
+		"  exit 0\n" +
+		"fi\n" +
+		"exit 9\n"
+	if err := os.WriteFile(exe, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	config := filepath.Join(root, "wrangler.json")
+	if err := os.WriteFile(config, []byte("{}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pin := fmt.Sprintf("%x", sha256.Sum256(raw))
+	env := []string{
+		"PATH=/usr/bin:/bin",
+		"CLOUDFLARE_ACCOUNT_ID=" + mockTimerVersionAccount,
+		"CLOUDFLARE_API_TOKEN=synthetic-token",
+	}
+	read := &fakeMockTimerRead{
+		root: root, uploadMarker: uploadMarker, deployMarker: deployMarker,
+		previousID: portPrevID, candidateID: portCandidateID, unrelatedID: portUnrelatedID,
+		previousTag:      strings.Repeat("b", 12),
+		previousMessage:  strings.Repeat("d", 12) + " artifacts:" + strings.Repeat("a", 12),
+		candidateTag:     strings.Repeat("a", 12),
+		candidateMessage: strings.Repeat("c", 12) + " artifacts:" + strings.Repeat("e", 12),
+	}
+	verify := &fakeMockTimerVerifier{
+		previousID: portPrevID, candidateID: portCandidateID,
+		previousArtifacts: strings.Repeat("a", 64), candidateArtifacts: strings.Repeat("e", 64),
+		cfg: strings.Repeat("f", 64),
+	}
+	return &mockTimerPortEnv{
+		root: root, uploadMarker: uploadMarker, deployMarker: deployMarker, argvPath: argvPath,
+		read: read, verify: verify,
+		options: MockTimerVersionPortOptions{
+			Read: read, Verify: verify, WranglerPath: exe, ConfigPath: config,
+			WorkDirectory: root, Env: env, WranglerSHA256: pin,
+		},
+	}
+}
+
+func (e *mockTimerPortEnv) port(t *testing.T) *CloudflareMockTimerVersionPort {
+	t.Helper()
+	port, err := NewCloudflareMockTimerVersionPort(mockTimerPortPlan(t), e.options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return port
+}
+
+func TestCloudflareMockTimerVersionPortConstructorRequiresPinsAndTrustedInputs(t *testing.T) {
+	env := newMockTimerPortEnv(t, "exit 0", "exit 0")
+	raw := mockTimerPortPlan(t)
+	if _, err := NewCloudflareMockTimerVersionPort([]byte("{}"), env.options); err == nil {
+		t.Fatal("invalid plan accepted")
+	}
+	for name, mutate := range map[string]func(*MockTimerVersionPortOptions){
+		"nil read":   func(o *MockTimerVersionPortOptions) { o.Read = nil },
+		"nil verify": func(o *MockTimerVersionPortOptions) { o.Verify = nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			options := env.options
+			mutate(&options)
+			if _, err := NewCloudflareMockTimerVersionPort(raw, options); err == nil {
+				t.Fatal("incomplete options accepted")
+			}
+		})
+	}
+	if _, err := NewCloudflareMockTimerVersionPort(raw, env.options); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCloudflareMockTimerVersionPortObserveBindsVerifiedMetadataOnly(t *testing.T) {
+	env := newMockTimerPortEnv(t, "exit 0", "exit 0")
+	port := env.port(t)
+	raw := mockTimerPortPlan(t)
+	review, err := hostbridge.ReviewMockTimerVersionPlan(raw, hostbridge.MockTimerUpload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := port.Observe(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.AccountID != mockTimerVersionAccount || snapshot.WorkerName != mockTimerVersionWorker ||
+		snapshot.ActiveVersionID != portPrevID || snapshot.TrafficPercent != 100 || len(snapshot.Versions) != 2 ||
+		!versionSnapshotValid(snapshot) || !previousMatches(snapshot, review) {
+		t.Fatalf("unexpected snapshot: %+v", snapshot)
+	}
+	unrelated, ok := findVersion(snapshot, portUnrelatedID)
+	if !ok || unrelated.Tag != strings.Repeat("0", 12) || unrelated.ArtifactsSHA256 != "" || unrelated.ConfigSHA256 != "" {
+		t.Fatalf("unrelated version gained synthesized digests: %+v", unrelated)
+	}
+	if strings.Join(env.verify.calls, ",") != portPrevID || strings.Join(env.read.artifactCalls, ",") != portPrevID {
+		t.Fatalf("unexpected verification calls: %v %v", env.verify.calls, env.read.artifactCalls)
+	}
+
+	env.verify.calls = nil
+	env.read.artifactCalls = nil
+	if err := os.WriteFile(env.uploadMarker, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	afterUpload, err := port.Observe(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	candidate, ok := findVersion(afterUpload, portCandidateID)
+	if !ok || !candidateMatches(candidate, review) || len(afterUpload.Versions) != 3 {
+		t.Fatalf("candidate not bound after upload: %+v", candidate)
+	}
+	if strings.Join(env.verify.calls, ",") != strings.Join([]string{portPrevID, portCandidateID}, ",") {
+		t.Fatalf("unexpected verification calls: %v", env.verify.calls)
+	}
+	if err := os.WriteFile(env.deployMarker, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	afterDeploy, err := port.Observe(context.Background())
+	if err != nil || afterDeploy.ActiveVersionID != portCandidateID || !versionSnapshotValid(afterDeploy) {
+		t.Fatalf("unexpected active snapshot: %+v %v", afterDeploy, err)
+	}
+}
+
+func TestCloudflareMockTimerVersionPortObserveFailsClosed(t *testing.T) {
+	cases := map[string]func(*mockTimerPortEnv){
+		"wrong worker": func(e *mockTimerPortEnv) {
+			e.read.observeOverride = func(context.Context, string, string) (cloudflare.DeploymentSnapshot, error) {
+				return cloudflare.DeploymentSnapshot{AccountID: mockTimerVersionAccount, Worker: "mocktimer-r4-rehearsal",
+					Versions:         []cloudflare.VersionPercentage{{VersionID: portPrevID, Percentage: 100}},
+					LatestVersionIDs: []string{portPrevID}}, nil
+			}
+		},
+		"mixed traffic": func(e *mockTimerPortEnv) {
+			e.read.observeOverride = func(context.Context, string, string) (cloudflare.DeploymentSnapshot, error) {
+				return cloudflare.DeploymentSnapshot{AccountID: mockTimerVersionAccount, Worker: mockTimerVersionWorker,
+					Versions: []cloudflare.VersionPercentage{{VersionID: portPrevID, Percentage: 50},
+						{VersionID: portCandidateID, Percentage: 50}},
+					LatestVersionIDs: []string{portPrevID, portCandidateID}}, nil
+			}
+		},
+		"active missing from inventory": func(e *mockTimerPortEnv) {
+			e.read.observeOverride = func(context.Context, string, string) (cloudflare.DeploymentSnapshot, error) {
+				return cloudflare.DeploymentSnapshot{AccountID: mockTimerVersionAccount, Worker: mockTimerVersionWorker,
+					Versions:         []cloudflare.VersionPercentage{{VersionID: portPrevID, Percentage: 100}},
+					LatestVersionIDs: []string{portUnrelatedID}}, nil
+			}
+		},
+		"version identity mismatch": func(e *mockTimerPortEnv) {
+			e.read.getOverride = func(context.Context, string, string, string) (cloudflare.VersionMetadata, error) {
+				return cloudflare.VersionMetadata{ID: portCandidateID, Tag: strings.Repeat("b", 12)}, nil
+			}
+		},
+		"artifact annotation mismatch": func(e *mockTimerPortEnv) {
+			e.read.artifactOverride = func(_ context.Context, worker, versionID string) (cloudflare.WorkerArtifactEvidence, error) {
+				return cloudflare.WorkerArtifactEvidence{AccountID: mockTimerVersionAccount, Worker: worker,
+					VersionID: versionID, Tag: strings.Repeat("b", 12), Message: "different"}, nil
+			}
+		},
+		"artifact deployment drift": func(e *mockTimerPortEnv) {
+			e.read.artifactOverride = func(ctx context.Context, worker, versionID string) (cloudflare.WorkerArtifactEvidence, error) {
+				artifact, err := e.read.validArtifact(ctx, worker, versionID)
+				artifact.DeploymentID = "55555555-5555-4555-8555-555555555555"
+				return artifact, err
+			}
+		},
+		"artifact active drift": func(e *mockTimerPortEnv) {
+			e.read.artifactOverride = func(ctx context.Context, worker, versionID string) (cloudflare.WorkerArtifactEvidence, error) {
+				artifact, err := e.read.validArtifact(ctx, worker, versionID)
+				artifact.ActiveVersionID = portCandidateID
+				return artifact, err
+			}
+		},
+		"artifact account mismatch": func(e *mockTimerPortEnv) {
+			e.read.artifactOverride = func(ctx context.Context, worker, versionID string) (cloudflare.WorkerArtifactEvidence, error) {
+				artifact, err := e.read.validArtifact(ctx, worker, versionID)
+				artifact.AccountID = strings.Repeat("f", 32)
+				return artifact, err
+			}
+		},
+		"artifact worker mismatch": func(e *mockTimerPortEnv) {
+			e.read.artifactOverride = func(ctx context.Context, worker, versionID string) (cloudflare.WorkerArtifactEvidence, error) {
+				artifact, err := e.read.validArtifact(ctx, worker, versionID)
+				artifact.Worker = "mocktimer-r4-rehearsal"
+				return artifact, err
+			}
+		},
+		"artifact annotations absent": func(e *mockTimerPortEnv) {
+			e.read.artifactOverride = func(ctx context.Context, worker, versionID string) (cloudflare.WorkerArtifactEvidence, error) {
+				artifact, err := e.read.validArtifact(ctx, worker, versionID)
+				artifact.TagPresent, artifact.MessagePresent = false, false
+				return artifact, err
+			}
+		},
+		"artifact module digest malformed": func(e *mockTimerPortEnv) {
+			e.read.artifactOverride = func(ctx context.Context, worker, versionID string) (cloudflare.WorkerArtifactEvidence, error) {
+				artifact, err := e.read.validArtifact(ctx, worker, versionID)
+				artifact.ModuleInventorySHA256 = "not-a-digest"
+				return artifact, err
+			}
+		},
+		"verifier failure":          func(e *mockTimerPortEnv) { e.verify.fail = true },
+		"malformed verified digest": func(e *mockTimerPortEnv) { e.verify.badDigest = true },
+	}
+	for name, prepare := range cases {
+		t.Run(name, func(t *testing.T) {
+			env := newMockTimerPortEnv(t, "exit 0", "exit 0")
+			prepare(env)
+			port := env.port(t)
+			if _, err := port.Observe(context.Background()); err == nil {
+				t.Fatal("invalid provider evidence accepted")
+			}
+		})
+	}
+	env := newMockTimerPortEnv(t, "exit 0", "exit 0")
+	env.verify.unverified = true
+	port := env.port(t)
+	snapshot, err := port.Observe(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := findVersion(snapshot, portPrevID); !ok || v.ArtifactsSHA256 != "" || v.ConfigSHA256 != "" {
+		t.Fatalf("unverified version gained digests: %+v", v)
+	}
+}
+
+func TestCloudflareMockTimerVersionPortPinnedWriteGuard(t *testing.T) {
+	env := newMockTimerPortEnv(t, "exit 0", "exit 0")
+	port := env.port(t)
+	guardCalls := 0
+	err := port.UploadInactive(context.Background(), func(ctx context.Context) error {
+		guardCalls++
+		if _, hasDeadline := ctx.Deadline(); !hasDeadline {
+			t.Fatal("start guard context is not bounded")
+		}
+		if _, statErr := os.Stat(env.uploadMarker); !os.IsNotExist(statErr) {
+			t.Fatal("upload process started before guard")
+		}
+		return nil
+	})
+	if err != nil || guardCalls != 1 {
+		t.Fatalf("upload: guards=%d err=%v", guardCalls, err)
+	}
+	argv, err := os.ReadFile(env.argvPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	review, err := hostbridge.ReviewMockTimerVersionPlan(mockTimerPortPlan(t), hostbridge.MockTimerUpload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantUpload := strings.Join([]string{"versions", "upload", "--config", env.options.ConfigPath,
+		"--tag", review.Tag, "--message", review.Message}, "\n") + "\n"
+	if string(argv) != wantUpload {
+		t.Fatalf("upload argv mismatch: %q", argv)
+	}
+	guardCalls = 0
+	if err := port.ActivateExact(context.Background(), portCandidateID, func(ctx context.Context) error {
+		guardCalls++
+		if _, statErr := os.Stat(env.deployMarker); !os.IsNotExist(statErr) {
+			t.Fatal("deploy process started before guard")
+		}
+		return nil
+	}); err != nil || guardCalls != 1 {
+		t.Fatalf("deploy: guards=%d err=%v", guardCalls, err)
+	}
+	argv, err = os.ReadFile(env.argvPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantDeploy := strings.Join([]string{"versions", "deploy", portCandidateID + "@100%", "--yes", "--config", env.options.ConfigPath}, "\n") + "\n"
+	if string(argv) != wantDeploy {
+		t.Fatalf("deploy argv mismatch: %q", argv)
+	}
+}
+
+func TestCloudflareMockTimerVersionPortGuardAndOutcomeMapping(t *testing.T) {
+	sentinel := errors.New("guard unavailable")
+	env := newMockTimerPortEnv(t, "exit 0", "exit 0")
+	port := env.port(t)
+	if err := port.UploadInactive(context.Background(), func(context.Context) error { return sentinel }); !errors.Is(err, sentinel) {
+		t.Fatalf("guard error lost: %v", err)
+	}
+	if _, err := os.Stat(env.uploadMarker); !os.IsNotExist(err) {
+		t.Fatal("process started after denied guard")
+	}
+	var rejection fenceRejection
+	if err := port.UploadInactive(context.Background(), func(context.Context) error { return fenceRejection("DENIED") }); !errors.As(err, &rejection) || rejection != "DENIED" {
+		t.Fatalf("fence rejection lost: %v", err)
+	}
+	if err := port.ActivateExact(context.Background(), portCandidateID, func(context.Context) error { return sentinel }); !errors.Is(err, sentinel) {
+		t.Fatalf("deploy guard error lost: %v", err)
+	}
+
+	bad := newMockTimerPortEnv(t, "exit 0", "exit 0")
+	bad.options.ConfigPath = filepath.Join(bad.root, "missing.json")
+	badPort := bad.port(t)
+	guardCalls := 0
+	if err := badPort.UploadInactive(context.Background(), func(context.Context) error { guardCalls++; return nil }); !errors.Is(err, ErrMockTimerVersionNotAttempted) || guardCalls != 0 {
+		t.Fatalf("invalid pin did not map to no attempt: %v guards=%d", err, guardCalls)
+	}
+
+	unknown := newMockTimerPortEnv(t, "exit 1", "exit 0")
+	unknownPort := unknown.port(t)
+	if err := unknownPort.UploadInactive(context.Background(), func(context.Context) error { return nil }); err == nil || errors.Is(err, ErrMockTimerVersionNotAttempted) {
+		t.Fatalf("failed provider process must be unknown effect: %v", err)
+	}
+	unknownDeploy := newMockTimerPortEnv(t, "exit 0", "exit 1")
+	unknownDeployPort := unknownDeploy.port(t)
+	if err := unknownDeployPort.ActivateExact(context.Background(), portCandidateID, func(context.Context) error { return nil }); err == nil || errors.Is(err, ErrMockTimerVersionNotAttempted) {
+		t.Fatalf("failed deploy process must be unknown effect: %v", err)
+	}
+}
+
+func TestCloudflareMockTimerVersionPortThroughRealGateway(t *testing.T) {
+	env := newMockTimerPortEnv(t, "exit 0", "exit 0")
+	raw := mockTimerPortPlan(t)
+	port := env.port(t)
+	executor, err := NewMockTimerVersionExecutor(raw, testGrant, strings.Repeat("4", 64), port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := newHarness(t)
+	h.gw.Provider = nil
+	h.gw.MockTimerVersions = executor
+	request := func(operation string, binding hostbridge.MockTimerBindingReview, grant string) Request {
+		q := testRequest()
+		if operation == hostbridge.MockTimerUpload {
+			q.Action = hostbridge.ActionStage
+		} else {
+			q.Action = hostbridge.ActionIssue
+		}
+		q.Operation = operation
+		q.MutationID = binding.MutationID
+		q.TargetDigest = binding.TargetDigest
+		q.PlanDigest = binding.PlanDigest
+		q.GrantDigest = grant
+		return q
+	}
+	upload := request(hostbridge.MockTimerUpload, executor.upload, executor.uploadGrant)
+	activate := request(hostbridge.MockTimerActivate, executor.activation, executor.activationGrant)
+	receipt, err := h.gw.Submit(context.Background(), Sign(upload, []byte(testKey)))
+	if err != nil || receipt.Status != StatusApplied || receipt.ProviderCalls != 1 {
+		t.Fatalf("upload: %+v %v", receipt, err)
+	}
+	if _, err := os.Stat(env.deployMarker); !os.IsNotExist(err) {
+		t.Fatal("upload activated traffic")
+	}
+	receipt, err = h.gw.Submit(context.Background(), Sign(activate, []byte(testKey)))
+	if err != nil || receipt.Status != StatusApplied || receipt.ProviderCalls != 1 {
+		t.Fatalf("activate: %+v %v", receipt, err)
+	}
+	if _, err := os.Stat(env.deployMarker); err != nil {
+		t.Fatalf("deploy marker missing: %v", err)
+	}
+}
