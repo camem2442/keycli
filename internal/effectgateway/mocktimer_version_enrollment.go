@@ -50,7 +50,6 @@ func ValidateMockTimerVersionEnrollment(plan []byte, uploadGrant, activationGran
 	}
 	if authority.Registry == nil || authority.Admitter == nil ||
 		!journal.ValidDigest(uploadGrant) || !journal.ValidDigest(activationGrant) ||
-		uploadGrant == activationGrant ||
 		up.PlanDigest != ac.PlanDigest || up.ResourceDigest != ac.ResourceDigest ||
 		up.TargetDigest == ac.TargetDigest || up.MutationID == ac.MutationID ||
 		up.CanRegister || up.AuthorizesExecution || ac.CanRegister || ac.AuthorizesExecution {
