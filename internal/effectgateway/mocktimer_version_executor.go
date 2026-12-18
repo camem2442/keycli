@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"regexp"
 	"strings"
 
@@ -29,13 +30,21 @@ type MockTimerVersionSnapshot struct {
 	Versions              []MockTimerVersionMetadata
 }
 
+// ErrMockTimerVersionNotAttempted lets a port report a pre-start refusal
+// (invalid pin, denied mandatory guard or invalid local request) as no effect.
+// Any other port error remains an unknown provider outcome.
+var ErrMockTimerVersionNotAttempted = errors.New("mocktimer worker version effect not attempted")
+
 // MockTimerVersionPort is host-owned, fixed to one Worker and one exact build.
 // No arbitrary command, account, token or artifact path enters from a Request.
+// The start guard is the Gateway's execution fence; the port must call it as
+// the mandatory last host callback immediately before starting a provider
+// process, and must not start the process when it returns an error.
 // A real port is NOT enrolled by this source; current tests use fixture ports.
 type MockTimerVersionPort interface {
 	Observe(context.Context) (MockTimerVersionSnapshot, error)
-	UploadInactive(context.Context) error
-	ActivateExact(context.Context, string) error
+	UploadInactive(context.Context, func(context.Context) error) error
+	ActivateExact(context.Context, string, func(context.Context) error) error
 }
 
 // MockTimerVersionExecutor participates in Gateway.Submit's signed claim,
@@ -151,8 +160,16 @@ func (e *MockTimerVersionExecutor) execute(ctx context.Context, req Request, sto
 		if err := fence(ctx); err != nil {
 			return journal.Observation{}, false, err
 		}
-		if err := e.port.UploadInactive(ctx); err != nil {
-			return unknown()
+		if err := e.port.UploadInactive(ctx, fence); err != nil {
+			var rejection fenceRejection
+			switch {
+			case errors.Is(err, ErrMockTimerVersionNotAttempted):
+				return no("MOCKTIMER_UPLOAD_NOT_ATTEMPTED")
+			case errors.As(err, &rejection):
+				return journal.Observation{}, false, err
+			default:
+				return unknown()
+			}
 		}
 		after, err := e.port.Observe(ctx)
 		if err != nil || !previousMatches(after, p) {
@@ -194,8 +211,16 @@ func (e *MockTimerVersionExecutor) execute(ctx context.Context, req Request, sto
 	if err := fence(ctx); err != nil {
 		return journal.Observation{}, false, err
 	}
-	if err := e.port.ActivateExact(ctx, v.ID); err != nil {
-		return unknown()
+	if err := e.port.ActivateExact(ctx, v.ID, fence); err != nil {
+		var rejection fenceRejection
+		switch {
+		case errors.Is(err, ErrMockTimerVersionNotAttempted):
+			return no("MOCKTIMER_ACTIVATION_NOT_ATTEMPTED")
+		case errors.As(err, &rejection):
+			return journal.Observation{}, false, err
+		default:
+			return unknown()
+		}
 	}
 	after, err := e.port.Observe(ctx)
 	if err != nil || !versionSnapshotValid(after) || after.ActiveVersionID != v.ID {
