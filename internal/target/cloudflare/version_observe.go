@@ -40,6 +40,7 @@ type DeploymentSnapshot struct {
 type VersionMetadata struct {
 	ID           string
 	Tag          string
+	Message      string
 	BindingNames []string
 }
 
@@ -138,8 +139,8 @@ func validWeights(versions []VersionPercentage) bool {
 	return total >= 99.999999 && total <= 100.000001
 }
 
-// GetVersion reads a specific version's optional tag and binding names. This is not
-// proof that a secret value equals the requested source value.
+// GetVersion reads a specific version's optional tag, message and binding names.
+// This is not proof that a secret value equals the requested source value.
 func (o *VersionRESTObserver) GetVersion(ctx context.Context, accountID, worker, versionID string) (VersionMetadata, error) {
 	if o == nil || o.client == nil || !stageAccount.MatchString(accountID) || !stageWorker.MatchString(worker) || !versionUUID.MatchString(versionID) {
 		return VersionMetadata{}, errors.New("invalid version lookup target")
@@ -186,7 +187,8 @@ func (o *VersionRESTObserver) GetVersion(ctx context.Context, accountID, worker,
 		}
 	}
 	slices.Sort(names)
-	return VersionMetadata{ID: strings.ToLower(result.ID), Tag: tagged.Annotations["workers/tag"], BindingNames: names}, nil
+	return VersionMetadata{ID: strings.ToLower(result.ID), Tag: tagged.Annotations["workers/tag"],
+		Message: tagged.Annotations["workers/message"], BindingNames: names}, nil
 }
 
 func (o *VersionRESTObserver) get(ctx context.Context, path string, dst any) error {
