@@ -77,10 +77,11 @@ func TestLocalAuthorityRejectsUnregisteredWriterIntent(t *testing.T) {
 		"double hashed target": func(r *Request) {
 			r.TargetDigest = hostbridge.TargetDigest(reg.Provider, reg.ProviderOperation, r.TargetDigest)
 		},
-		"other plan":     func(r *Request) { r.PlanDigest = strings.Repeat("c", 64) },
-		"other grant":    func(r *Request) { r.GrantDigest = strings.Repeat("c", 64) },
-		"other session":  func(r *Request) { r.Session = "other" },
-		"other mutation": func(r *Request) { r.MutationID = "other" },
+		"other operation": func(r *Request) { r.Operation = "activate-worker-artifact-version" },
+		"other plan":      func(r *Request) { r.PlanDigest = strings.Repeat("c", 64) },
+		"other grant":     func(r *Request) { r.GrantDigest = strings.Repeat("c", 64) },
+		"other session":   func(r *Request) { r.Session = "other" },
+		"other mutation":  func(r *Request) { r.MutationID = "other" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			altered := req
@@ -97,6 +98,24 @@ type fixtureWireRequest struct {
 	RequestID string `json:"request_id"`
 	Method    string `json:"method"`
 	hostbridge.AuthorityBinding
+}
+
+func TestLocalAuthorityBindsExplicitProviderOperation(t *testing.T) {
+	reg, req := authorityRegistration()
+	a := localFixtureAuthority(t, filepath.Join(t.TempDir(), "absent.sock"), uint32(os.Geteuid()), reg, nil)
+	if bound, err := a.Bind(context.Background(), req); err != nil || bound == nil {
+		t.Fatalf("matching operation rejected: %v %v", bound, err)
+	}
+	wrong := req
+	wrong.Operation = hostbridge.MockTimerUpload
+	if bound, err := a.Bind(context.Background(), wrong); bound != nil || !errors.Is(err, hostbridge.ErrBindingMismatch) {
+		t.Fatalf("mismatched operation accepted: %v %v", bound, err)
+	}
+	omitted := req
+	omitted.Operation = ""
+	if bound, err := a.Bind(context.Background(), omitted); err != nil || bound == nil {
+		t.Fatalf("registered operational request without explicit operation rejected: %v %v", bound, err)
+	}
 }
 
 func runLocalAuthorityFixture(listener *net.UnixListener, want hostbridge.AuthorityBinding, mode string) error {

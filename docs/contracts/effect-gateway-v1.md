@@ -179,8 +179,11 @@ Each registration contains the following fields.
 | `provider`, `provider_operation`, `canonical_target` | Host-owned inputs used to compute the writer's target digest |
 | `resource_digest`, `plan_digest`, `grant_digest` | Host-supplied 64-character lowercase hex bindings |
 
-A writer cannot supply the socket, registry, or raw canonical target. All
-Authority calls use the same per-submission binding. The Go client sends
+A writer cannot supply the socket, registry, or raw canonical target. When a
+non-operational signed request carries a concrete `operation` field, LocalAuthority
+requires it to equal the registered `provider_operation`; an omitted field keeps
+the operational envelope contract. All Authority calls use the same
+per-submission binding. The Go client sends
 `preview_admission` before journal dispatch. By default it sends
 `preview_execution` inside the journal callback. These v1 methods evaluate authority without reserving
 a mutation, spending budget, or dispatching an effect. In advisory mode the
