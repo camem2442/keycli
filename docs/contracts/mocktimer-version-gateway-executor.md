@@ -6,6 +6,14 @@ The host-owned port receives the Gateway execution fence as its mandatory last s
 
 Outstanding: a real pinned Rehearsal provider port and verified independent byte evidence; Product-loader enrollment, guarded IPC admission and common resource enrollment in the bound journal; cross-host single writer, actual source CI, separate operating Grant. No operating mode opened. The fixture now uses the real action classes (upload=`stage`, activation=`issue`) and rejects an activation that tries to reuse the upload stage class.
 
+## Real port composition (source only, non-operational)
+
+`internal/effectgateway/mocktimer_version_port.go` composes a real `CloudflareMockTimerVersionPort` from the existing read observer, the pinned write primitives and a host-owned `MockTimerVersionEvidenceVerifier`:
+
+- `Observe` requires one current deployment at 100% traffic, reads each version's exact tag/message through `GetVersion`, and runs `ObserveMockTimerArtifact` plus the verifier only for the pinned previous version and versions carrying the planned target tag. Unrelated versions retain provider annotations but no synthesized digests. Any provider/identity/verifier inconsistency fails closed; verified=false leaves a version unbound.
+- `UploadInactive` and `ActivateExact` invoke the pinned upload/deploy primitives with the plan's tag/message or exact observed version ID, preserve the Gateway fence error as a no-effect rejection, map pre-start refusal to `ErrMockTimerVersionNotAttempted`, and map a started-but-failed process to unknown effect.
+- The host verifier must supply full artifact/config SHA-256 digests from protected original custody; this source does not implement that custody or fabricate hashes from annotations or module digests. No Product loader enrollment, guarded IPC admission, cross-host fence or operating mode is opened by this composition. The end-to-end source test uses a fake verifier and a synthetic wrangler executable, not a live Cloudflare mutation.
+
 ## Pinned provider write primitives (source only)
 
 `internal/target/cloudflare/version_artifact_write.go` provides `UploadPinnedWorkerVersion` and `DeployPinnedWorkerVersion`. They mirror the fixed MockTimer `versionCommandArgs` shape exactly (`wrangler versions upload --config ... --tag ... --message ...` and `wrangler versions deploy <id>@100% --yes --config ...`), require a pinned Wrangler SHA-256 and a mandatory host start guard, accept only the two pinned MockTimer Worker names and account, the plan's 12-hex tag/artifact message or a lowercase version UUID, inherit no ambient environment, discard provider output, and reuse the `NOT_ATTEMPTED` / `UNKNOWN_EFFECT` / `ACKNOWLEDGED_UNVERIFIED` result vocabulary. They do not authorize, journal, identify the returned version, verify resulting bytes/config or wire the Gateway port or Product loader. The real port, independent byte/config evidence, Product enrollment and cross-host fence remain outstanding.
