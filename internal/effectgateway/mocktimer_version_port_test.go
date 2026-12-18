@@ -98,16 +98,12 @@ func (f *fakeMockTimerRead) GetVersion(ctx context.Context, accountID, worker, v
 	}
 }
 
-func (f *fakeMockTimerRead) ObserveMockTimerArtifact(ctx context.Context, worker, versionID string) (cloudflare.WorkerArtifactEvidence, error) {
-	if f.artifactOverride != nil {
-		return f.artifactOverride(ctx, worker, versionID)
-	}
-	f.artifactCalls = append(f.artifactCalls, versionID)
+func (f *fakeMockTimerRead) validArtifact(ctx context.Context, worker, versionID string) (cloudflare.WorkerArtifactEvidence, error) {
 	metadata, err := f.GetVersion(ctx, mockTimerVersionAccount, worker, versionID)
 	if err != nil {
 		return cloudflare.WorkerArtifactEvidence{}, err
 	}
-	snapshot, err := f.Observe(context.Background(), mockTimerVersionAccount, worker)
+	snapshot, err := f.Observe(ctx, mockTimerVersionAccount, worker)
 	if err != nil || len(snapshot.Versions) != 1 {
 		return cloudflare.WorkerArtifactEvidence{}, errors.New("deployment unavailable")
 	}
@@ -118,6 +114,14 @@ func (f *fakeMockTimerRead) ObserveMockTimerArtifact(ctx context.Context, worker
 		Tag: metadata.Tag, Message: metadata.Message,
 		TagPresent: metadata.Tag != "", MessagePresent: metadata.Message != "",
 	}, nil
+}
+
+func (f *fakeMockTimerRead) ObserveMockTimerArtifact(ctx context.Context, worker, versionID string) (cloudflare.WorkerArtifactEvidence, error) {
+	if f.artifactOverride != nil {
+		return f.artifactOverride(ctx, worker, versionID)
+	}
+	f.artifactCalls = append(f.artifactCalls, versionID)
+	return f.validArtifact(ctx, worker, versionID)
 }
 
 type fakeMockTimerVerifier struct {
@@ -348,14 +352,44 @@ func TestCloudflareMockTimerVersionPortObserveFailsClosed(t *testing.T) {
 		},
 		"artifact deployment drift": func(e *mockTimerPortEnv) {
 			e.read.artifactOverride = func(ctx context.Context, worker, versionID string) (cloudflare.WorkerArtifactEvidence, error) {
-				metadata, err := e.read.GetVersion(ctx, mockTimerVersionAccount, worker, versionID)
-				if err != nil {
-					return cloudflare.WorkerArtifactEvidence{}, err
-				}
-				return cloudflare.WorkerArtifactEvidence{AccountID: mockTimerVersionAccount, Worker: worker,
-					VersionID: versionID, DeploymentID: "55555555-5555-4555-8555-555555555555",
-					ActiveVersionID: portPrevID, ModuleInventorySHA256: strings.Repeat("9", 64),
-					Tag: metadata.Tag, Message: metadata.Message, TagPresent: true, MessagePresent: true}, nil
+				artifact, err := e.read.validArtifact(ctx, worker, versionID)
+				artifact.DeploymentID = "55555555-5555-4555-8555-555555555555"
+				return artifact, err
+			}
+		},
+		"artifact active drift": func(e *mockTimerPortEnv) {
+			e.read.artifactOverride = func(ctx context.Context, worker, versionID string) (cloudflare.WorkerArtifactEvidence, error) {
+				artifact, err := e.read.validArtifact(ctx, worker, versionID)
+				artifact.ActiveVersionID = portCandidateID
+				return artifact, err
+			}
+		},
+		"artifact account mismatch": func(e *mockTimerPortEnv) {
+			e.read.artifactOverride = func(ctx context.Context, worker, versionID string) (cloudflare.WorkerArtifactEvidence, error) {
+				artifact, err := e.read.validArtifact(ctx, worker, versionID)
+				artifact.AccountID = strings.Repeat("f", 32)
+				return artifact, err
+			}
+		},
+		"artifact worker mismatch": func(e *mockTimerPortEnv) {
+			e.read.artifactOverride = func(ctx context.Context, worker, versionID string) (cloudflare.WorkerArtifactEvidence, error) {
+				artifact, err := e.read.validArtifact(ctx, worker, versionID)
+				artifact.Worker = "mocktimer-r4-rehearsal"
+				return artifact, err
+			}
+		},
+		"artifact annotations absent": func(e *mockTimerPortEnv) {
+			e.read.artifactOverride = func(ctx context.Context, worker, versionID string) (cloudflare.WorkerArtifactEvidence, error) {
+				artifact, err := e.read.validArtifact(ctx, worker, versionID)
+				artifact.TagPresent, artifact.MessagePresent = false, false
+				return artifact, err
+			}
+		},
+		"artifact module digest malformed": func(e *mockTimerPortEnv) {
+			e.read.artifactOverride = func(ctx context.Context, worker, versionID string) (cloudflare.WorkerArtifactEvidence, error) {
+				artifact, err := e.read.validArtifact(ctx, worker, versionID)
+				artifact.ModuleInventorySHA256 = "not-a-digest"
+				return artifact, err
 			}
 		},
 		"verifier failure":          func(e *mockTimerPortEnv) { e.verify.fail = true },
@@ -463,6 +497,11 @@ func TestCloudflareMockTimerVersionPortGuardAndOutcomeMapping(t *testing.T) {
 	unknownPort := unknown.port(t)
 	if err := unknownPort.UploadInactive(context.Background(), func(context.Context) error { return nil }); err == nil || errors.Is(err, ErrMockTimerVersionNotAttempted) {
 		t.Fatalf("failed provider process must be unknown effect: %v", err)
+	}
+	unknownDeploy := newMockTimerPortEnv(t, "exit 0", "exit 1")
+	unknownDeployPort := unknownDeploy.port(t)
+	if err := unknownDeployPort.ActivateExact(context.Background(), portCandidateID, func(context.Context) error { return nil }); err == nil || errors.Is(err, ErrMockTimerVersionNotAttempted) {
+		t.Fatalf("failed deploy process must be unknown effect: %v", err)
 	}
 }
 
