@@ -55,6 +55,7 @@ func (a LocalAuthority) Bind(ctx context.Context, req Request) (BoundAuthority, 
 	if err != nil || !mutating || req.GoalID != id.GoalID || req.MutationID != id.MutationID ||
 		req.Generation != id.WriterGeneration || req.Owner != id.WriterOwner ||
 		req.Session != id.WriterSession || req.Provider != reg.Provider || req.Action != action ||
+		(req.Operation != "" && req.Operation != reg.ProviderOperation) ||
 		reg.CanonicalTarget == "" || strings.ContainsRune(reg.CanonicalTarget, 0) {
 		return nil, hostbridge.ErrBindingMismatch
 	}
