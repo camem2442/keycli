@@ -107,8 +107,13 @@ func (f *fakeMockTimerRead) ObserveMockTimerArtifact(ctx context.Context, worker
 	if err != nil {
 		return cloudflare.WorkerArtifactEvidence{}, err
 	}
+	snapshot, err := f.Observe(context.Background(), mockTimerVersionAccount, worker)
+	if err != nil || len(snapshot.Versions) != 1 {
+		return cloudflare.WorkerArtifactEvidence{}, errors.New("deployment unavailable")
+	}
 	return cloudflare.WorkerArtifactEvidence{
 		AccountID: mockTimerVersionAccount, Worker: worker, VersionID: versionID,
+		DeploymentID: snapshot.DeploymentID, ActiveVersionID: strings.ToLower(snapshot.Versions[0].VersionID),
 		MainModule: "index.js", ModuleInventorySHA256: strings.Repeat("9", 64),
 		Tag: metadata.Tag, Message: metadata.Message,
 		TagPresent: metadata.Tag != "", MessagePresent: metadata.Message != "",
@@ -339,6 +344,18 @@ func TestCloudflareMockTimerVersionPortObserveFailsClosed(t *testing.T) {
 			e.read.artifactOverride = func(_ context.Context, worker, versionID string) (cloudflare.WorkerArtifactEvidence, error) {
 				return cloudflare.WorkerArtifactEvidence{AccountID: mockTimerVersionAccount, Worker: worker,
 					VersionID: versionID, Tag: strings.Repeat("b", 12), Message: "different"}, nil
+			}
+		},
+		"artifact deployment drift": func(e *mockTimerPortEnv) {
+			e.read.artifactOverride = func(ctx context.Context, worker, versionID string) (cloudflare.WorkerArtifactEvidence, error) {
+				metadata, err := e.read.GetVersion(ctx, mockTimerVersionAccount, worker, versionID)
+				if err != nil {
+					return cloudflare.WorkerArtifactEvidence{}, err
+				}
+				return cloudflare.WorkerArtifactEvidence{AccountID: mockTimerVersionAccount, Worker: worker,
+					VersionID: versionID, DeploymentID: "55555555-5555-4555-8555-555555555555",
+					ActiveVersionID: portPrevID, ModuleInventorySHA256: strings.Repeat("9", 64),
+					Tag: metadata.Tag, Message: metadata.Message, TagPresent: true, MessagePresent: true}, nil
 			}
 		},
 		"verifier failure":          func(e *mockTimerPortEnv) { e.verify.fail = true },

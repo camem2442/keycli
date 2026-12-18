@@ -125,6 +125,7 @@ func (p *CloudflareMockTimerVersionPort) Observe(ctx context.Context) (MockTimer
 			artifact, err := p.read.ObserveMockTimerArtifact(ctx, mockTimerVersionWorker, id)
 			if err != nil || artifact.AccountID != mockTimerVersionAccount || artifact.Worker != mockTimerVersionWorker ||
 				artifact.VersionID != id || artifact.Tag != metadata.Tag || artifact.Message != metadata.Message ||
+				artifact.DeploymentID != snapshot.DeploymentID || artifact.ActiveVersionID != active ||
 				!artifact.TagPresent || !artifact.MessagePresent || !journal.ValidDigest(artifact.ModuleInventorySHA256) {
 				return MockTimerVersionSnapshot{}, errMockTimerVersionPort
 			}
