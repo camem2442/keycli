@@ -84,6 +84,24 @@ func MatchOriginalWorkerModules(observed WorkerArtifactEvidence, expected []Work
 	return err == nil && err2 == nil && a == observed.ModuleInventorySHA256 && a == b
 }
 
+// ValidateOriginalWorkerModules checks the structural validity of a host-held
+// original module manifest and requires mainModule to name one of its entries.
+// It does not verify bytes, custody or provider authority.
+func ValidateOriginalWorkerModules(mainModule string, modules []WorkerModuleEvidence) error {
+	if !validArtifactModuleName(mainModule) {
+		return errArtifactRead
+	}
+	if _, err := moduleInventoryDigest(modules); err != nil {
+		return err
+	}
+	for _, module := range modules {
+		if module.Name == mainModule {
+			return nil
+		}
+	}
+	return errArtifactRead
+}
+
 // ObserveMockTimerArtifact reads the real immutable Worker Version endpoint
 // with include=modules, bracketed by existing deployment/inventory reads.
 // Both Production and R4 targets are hard-coded. It does not implement the
