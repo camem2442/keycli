@@ -6,6 +6,10 @@ The host-owned port must independently observe verified version bytes/config (an
 
 Outstanding: a real pinned Rehearsal provider port and verified independent byte evidence; Product-loader enrollment, guarded IPC admission and common resource enrollment in the bound journal; cross-host single writer, actual source CI, separate operating Grant. No operating mode opened. The fixture now uses the real action classes (upload=`stage`, activation=`issue`) and rejects an activation that tries to reuse the upload stage class.
 
+## Pinned provider write primitives (source only)
+
+`internal/target/cloudflare/version_artifact_write.go` provides `UploadPinnedWorkerVersion` and `DeployPinnedWorkerVersion`. They mirror the fixed MockTimer `versionCommandArgs` shape exactly (`wrangler versions upload --config ... --tag ... --message ...` and `wrangler versions deploy <id>@100% --yes --config ...`), require a pinned Wrangler SHA-256 and a mandatory host start guard, accept only the two pinned MockTimer Worker names and account, the plan's 12-hex tag/artifact message or a lowercase version UUID, inherit no ambient environment, discard provider output, and reuse the `NOT_ATTEMPTED` / `UNKNOWN_EFFECT` / `ACKNOWLEDGED_UNVERIFIED` result vocabulary. They do not authorize, journal, identify the returned version, verify resulting bytes/config or wire the Gateway port or Product loader. The real port, independent byte/config evidence, Product enrollment and cross-host fence remain outstanding.
+
 ## Actual Cloudflare read-side connection (R4)
 
 The existing VersionRESTObserver now has a product-scoped immutable code readback method. It uses the already trusted GET transport and exact account/Production or R4 Worker pins, requests the specified version with include=modules, bounds the response independently of small metadata reads, hashes actual decoded module bytes, drops source bytes and secret-bearing response fields, and reobserves the active deployment and version inventory. Compare against a trusted original Worker bundle module manifest with MatchOriginalWorkerModules. This is not a full dist/config receipt and does not issue an execution decision.
