@@ -125,6 +125,8 @@ type operationClass struct {
 var operationTable = map[string]operationClass{
 	"cloudflare/create-account-token":                   {ActionIssue, true},
 	"cloudflare/stage-inactive-worker-version-secret":   {ActionStage, true},
+	"cloudflare/store-runtime-release-revision":         {ActionStage, true},
+	"cloudflare/activate-runtime-release-revision":      {ActionIssue, true},
 	"cloudflare/delete-exact-account-token":             {ActionRevoke, true},
 	"github/delete-exact-repository-secret":             {ActionRevoke, true},
 	"github/stage-repository-generation-secret":         {ActionStage, true},
