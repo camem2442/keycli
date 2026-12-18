@@ -157,9 +157,9 @@ func (e *MockTimerVersionExecutor) execute(ctx context.Context, req Request, sto
 		if len(before.Versions) >= 100 {
 			return no("MOCKTIMER_VERSION_INVENTORY_FULL")
 		}
-		if err := fence(ctx); err != nil {
-			return journal.Observation{}, false, err
-		}
+		// The port invokes the execution fence as its mandatory last callback
+		// immediately before starting the provider process. Verifying twice
+		// would consume the one-shot execution claim before the process start.
 		if err := e.port.UploadInactive(ctx, fence); err != nil {
 			var rejection fenceRejection
 			switch {
@@ -208,9 +208,8 @@ func (e *MockTimerVersionExecutor) execute(ctx context.Context, req Request, sto
 		return no("MOCKTIMER_STAGED_IDENTITY_UNVERIFIED")
 	}
 	v := candidates[0]
-	if err := fence(ctx); err != nil {
-		return journal.Observation{}, false, err
-	}
+	// As with upload, only the port's mandatory pre-start guard consumes the
+	// execution fence; the claim is one-shot in the guarded authority.
 	if err := e.port.ActivateExact(ctx, v.ID, fence); err != nil {
 		var rejection fenceRejection
 		switch {

@@ -151,6 +151,20 @@ func TestMockTimerUnknownUploadCannotActivate(t *testing.T) {
 		t.Fatalf("activation: %+v %v %v", r, err, f.calls)
 	}
 }
+func TestMockTimerPortGuardConsumesOneShotFenceOncePerAction(t *testing.T) {
+	h, _, _, upload, activate := mockTimerFixture(t)
+	verified := 0
+	h.bridge.after = func(int32) { verified++ }
+	r, err := h.gw.Submit(context.Background(), Sign(upload, []byte(testKey)))
+	if err != nil || r.Status != StatusApplied || verified != 1 {
+		t.Fatalf("upload: receipt=%+v err=%v fence verifications=%d", r, err, verified)
+	}
+	r, err = h.gw.Submit(context.Background(), Sign(activate, []byte(testKey)))
+	if err != nil || r.Status != StatusApplied || verified != 2 {
+		t.Fatalf("activation: receipt=%+v err=%v fence verifications=%d", r, err, verified)
+	}
+}
+
 func TestMockTimerWrongGrantAndUnacknowledgedStageCannotDispatch(t *testing.T) {
 	h, _, f, upload, activate := mockTimerFixture(t)
 	wrong := upload
