@@ -40,6 +40,7 @@ type WorkerArtifactEvidence struct {
 	DeploymentID, ActiveVersionID     string
 	MainModule, ModuleInventorySHA256 string
 	Modules                           []WorkerModuleEvidence
+	Tag, Message                      string
 	TagPresent, MessagePresent        bool
 	StaticAssetInventoryVerified      bool
 	FullConfigVerified                bool
@@ -147,6 +148,7 @@ func (o *VersionRESTObserver) ObserveMockTimerArtifact(ctx context.Context, work
 	return WorkerArtifactEvidence{AccountID: mockTimerArtifactAccount, Worker: worker, VersionID: id,
 		DeploymentID: before.DeploymentID, ActiveVersionID: strings.ToLower(before.Versions[0].VersionID),
 		MainModule: raw.MainModule, ModuleInventorySHA256: digest, Modules: modules,
+		Tag: raw.Annotations["workers/tag"], Message: raw.Annotations["workers/message"],
 		TagPresent: raw.Annotations["workers/tag"] != "", MessagePresent: raw.Annotations["workers/message"] != "",
 		StaticAssetInventoryVerified: false, FullConfigVerified: false, ProviderToArtifactBindingVerified: false}, nil
 }

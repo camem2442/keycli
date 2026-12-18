@@ -45,7 +45,7 @@ func artifactObserverFixture(t *testing.T, scenario string) *VersionRESTObserver
 			if scenario == "duplicate" {
 				entry += "," + entry
 			}
-			return response(200, "{\"success\":true,\"result\":{\"id\":\""+id+"\",\"main_module\":\"index.js\",\"modules\":["+entry+"]}}"), nil
+			return response(200, "{\"success\":true,\"result\":{\"id\":\""+id+"\",\"main_module\":\"index.js\",\"annotations\":{\"workers/tag\":\"kc-fixture1\",\"workers/message\":\"cafebabe1234 artifacts:abcdef123456\"},\"modules\":["+entry+"]}}"), nil
 		default:
 			t.Fatal("unexpected endpoint")
 			return nil, nil
@@ -66,6 +66,8 @@ func TestMockTimerArtifactReadsExactVersionCodeWithoutFullProof(t *testing.T) {
 	sum := sha256.Sum256([]byte("abc"))
 	want := []WorkerModuleEvidence{{"index.js", "application/javascript+module", 3, hex.EncodeToString(sum[:])}}
 	if v.VersionID != newFixture || v.ActiveVersionID != prevFixture || !MatchOriginalWorkerModules(v, want) ||
+		v.Tag != "kc-fixture1" || v.Message != "cafebabe1234 artifacts:abcdef123456" ||
+		!v.TagPresent || !v.MessagePresent ||
 		v.ProviderToArtifactBindingVerified || v.StaticAssetInventoryVerified || v.FullConfigVerified {
 		t.Fatalf("unexpected evidence: %+v", v)
 	}

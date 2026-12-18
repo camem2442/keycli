@@ -49,7 +49,7 @@ func fixtureObserver(t *testing.T, fail string) *VersionRESTObserver {
 			if fail == "beta-no-tag" {
 				return response(200, `{"success":true,"result":{"id":"`+newFixture+`"}}`), nil
 			}
-			return response(200, `{"success":true,"result":{"id":"`+newFixture+`","annotations":{"workers/tag":"kc-test1"}}}`), nil
+			return response(200, `{"success":true,"result":{"id":"`+newFixture+`","annotations":{"workers/tag":"kc-test1","workers/message":"fixture1 artifacts:abcdef123456"}}}`), nil
 		case strings.Contains(req.URL.Path, "/workers/scripts/") && strings.Contains(req.URL.Path, "/versions/"):
 			return response(200, `{"success":true,"result":{"id":"`+newFixture+`","metadata":{"source":"wrangler"},"resources":{"bindings":[{"name":"OPENAI_API_KEY","type":"secret_text"}]}}}`), nil
 		default:
@@ -69,7 +69,9 @@ func TestVersionObserveReadsDeploymentAndVersion(t *testing.T) {
 		t.Fatalf("invalid observed state: %+v %v", s, e)
 	}
 	v, e := o.GetVersion(context.Background(), accountFixture, "fixture-worker", newFixture)
-	if e != nil || v.ID != newFixture || v.Tag != "kc-test1" || len(v.BindingNames) != 1 || v.BindingNames[0] != "OPENAI_API_KEY" {
+	if e != nil || v.ID != newFixture || v.Tag != "kc-test1" ||
+		v.Message != "fixture1 artifacts:abcdef123456" ||
+		len(v.BindingNames) != 1 || v.BindingNames[0] != "OPENAI_API_KEY" {
 		t.Fatalf("invalid version: %+v %v", v, e)
 	}
 }
