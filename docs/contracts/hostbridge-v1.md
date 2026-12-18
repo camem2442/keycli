@@ -34,7 +34,7 @@ err  → the provider call is refused before any effect
 
 | Rule | Behaviour |
 |---|---|
-| Fixed operation table | only `cloudflare/create-account-token`, `cloudflare/delete-exact-account-token`, `github/delete-exact-repository-secret`, `oracle/stage-pending-vault-version`, `oracle/schedule-deprecated-vault-version-deletion`; anything else → `ErrUnknownOperation`, admitter not called |
+| Fixed operation table | exactly the entries in `internal/hostbridge/contract.go` `operationTable` (including `cloudflare/create-account-token`, `cloudflare/delete-exact-account-token`, `cloudflare/upload-worker-artifact-version`, `cloudflare/activate-worker-artifact-version`, `github/delete-exact-repository-secret`, `oracle/stage-pending-vault-version`, `oracle/schedule-deprecated-vault-version-deletion`); anything else → `ErrUnknownOperation`, admitter not called |
 | Host-owned identity | `GoalID`, `Repository`, `HeadSHA`, `BaseSHA`, `OperationID`, `WriterGeneration`, `HostIdentity`, `Paths`, `BudgetCost`, isolation fields come from `Bridge.Identity`, never from CLI/model text |
 | Binding | the decision's `Bound` request must match every field; `TargetDigest` is derived from the real `provider/operation/target` tuple |
 | Freshness | `ExpiresAt` must be after now and at most `MaxAdmissionLifetime` (10m) ahead |
