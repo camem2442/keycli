@@ -69,6 +69,18 @@ func TestMockTimerVersionEnrollmentMatchesPlanAndSharedResource(t *testing.T) {
 		got.UploadOperationID != "mt-upload-registration" || got.ActivationOperationID != "mt-activate-registration" {
 		t.Fatalf("unexpected enrollment review: %+v", got)
 	}
+	// One Grant document may authorize both operations; its digest is shared.
+	sharedRegistry := make(hostRegistry, len(registry))
+	for key, reg := range registry {
+		reg.GrantDigest = upGrant
+		sharedRegistry[key] = reg
+	}
+	shared, err := ValidateMockTimerVersionEnrollment(raw, upGrant, upGrant,
+		mockTimerEnrollmentAuthority(sharedRegistry, new(hostbridge.LocalAdmitter)))
+	if err != nil || shared.UploadGrantDigest != upGrant || shared.ActivationGrantDigest != upGrant ||
+		shared.UploadMutationID != got.UploadMutationID || shared.ActivationMutationID != got.ActivationMutationID {
+		t.Fatalf("shared Grant review rejected: %+v %v", shared, err)
+	}
 	// An unrelated registration on another resource is ignored.
 	other := registry[registrationKey{testGoal, "mt-fixture-upload"}]
 	other.Identity.MutationID = "unrelated"
@@ -93,7 +105,6 @@ func TestMockTimerVersionEnrollmentRejectsUnsafeAuthorityConfig(t *testing.T) {
 	}{
 		"no registry":          {admitter: true, noRegistry: true},
 		"no admitter":          {admitter: false, registry: func(hostRegistry) {}},
-		"same grants":          {admitter: true, registry: func(hostRegistry) {}, upGrant: upGrant, acGrant: upGrant},
 		"invalid upload grant": {admitter: true, registry: func(hostRegistry) {}, upGrant: "bad"},
 		"missing activation":   {admitter: true, registry: func(r hostRegistry) { delete(r, registrationKey{testGoal, ac.Identity.MutationID}) }},
 		"duplicate mutation": {admitter: true, registry: func(r hostRegistry) {
