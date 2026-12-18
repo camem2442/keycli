@@ -25,6 +25,17 @@ func DecodePrivateConfig(raw []byte, fields map[string]any) bool {
 	return utf8.Valid(raw) && decodeAuthorityObject(raw, fields, nil)
 }
 
+// ReadPrivateConfigOptional reads a bounded, owner-only configuration with
+// exact required fields and typed optional fields. Optional keys, when present,
+// must decode to non-null values of their Go type.
+func ReadPrivateConfigOptional(path string, required, optional map[string]any) error {
+	raw, err := ReadPrivateFile(path, maxAuthorityConfig)
+	if err != nil || !utf8.Valid(raw) || !decodeAuthorityObject(raw, required, optional) {
+		return errAuthorityConfig
+	}
+	return nil
+}
+
 // CheckPrivateClaims checks the protected database path before it is passed to
 // the read-only SQLite adapter.
 func CheckPrivateClaims(path string) error {

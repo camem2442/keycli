@@ -6,12 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
 
 	"github.com/camem2442/keycli/internal/authoritybinding"
 	"github.com/camem2442/keycli/internal/effectgateway"
+	"github.com/camem2442/keycli/internal/hostbridge"
 	"github.com/camem2442/keycli/internal/rotation"
 	"github.com/camem2442/keycli/internal/rotation/provideridentity"
 	"github.com/camem2442/keycli/internal/rotation/providerlifecycle"
@@ -31,33 +33,97 @@ type productOperation struct {
 
 type operationKey struct{ goal, mutation string }
 
+// MockTimerVersionPortFactory is supplied by the trusted host runtime. It
+// builds the pinned version port from host-owned read/verify/credential/pin
+// dependencies for one exact protected plan. It receives no request data.
+type MockTimerVersionPortFactory func(plan []byte) (effectgateway.MockTimerVersionPort, error)
+
+type productOptions struct {
+	mockTimerVersionPort MockTimerVersionPortFactory
+}
+
+// ProductOption configures host-owned product dependencies. Options never come
+// from a signed writer request or provider response.
+type ProductOption func(*productOptions)
+
+// WithMockTimerVersionPort enables MockTimer worker-version product enrollment
+// when the host supplies a pinned port factory. Without it the Product loader
+// continues to refuse those operations.
+func WithMockTimerVersionPort(factory MockTimerVersionPortFactory) ProductOption {
+	return func(options *productOptions) { options.mockTimerVersionPort = factory }
+}
+
 // Product dispatches the complete protected registry to typed provider
 // adapters. A configuration with unsupported registrations fails startup.
 type Product struct {
-	operations map[operationKey]productOperation
+	operations        map[operationKey]productOperation
+	mockTimerVersions *effectgateway.MockTimerVersionExecutor
+	mockTimerReview   effectgateway.MockTimerVersionEnrollmentReview
+	mockTimerEnrolled bool
 }
 
-func LoadProduct(path string, authority effectgateway.LocalAuthority) (Product, error) {
+// MockTimerVersions returns the enrolled typed executor, or nil when the product
+// has no MockTimer version operations. It does not authorize execution.
+func (p Product) MockTimerVersions() *effectgateway.MockTimerVersionExecutor {
+	return p.mockTimerVersions
+}
+
+// MockTimerVersionReview returns the validated loaded-registration review for
+// a MockTimer version product. Enrollment is not an execution grant.
+func (p Product) MockTimerVersionReview() (effectgateway.MockTimerVersionEnrollmentReview, bool) {
+	return p.mockTimerReview, p.mockTimerEnrolled
+}
+
+func LoadProduct(path string, authority effectgateway.LocalAuthority, options ...ProductOption) (Product, error) {
 	if err := effectgateway.AllowRealProvider("kc-gateway"); err != nil {
 		return Product{}, err
 	}
+	return loadProduct(path, authority, options...)
+}
+
+func loadProduct(path string, authority effectgateway.LocalAuthority, options ...ProductOption) (Product, error) {
+	var settings productOptions
+	for _, option := range options {
+		if option == nil {
+			return Product{}, errProductConfig
+		}
+		option(&settings)
+	}
 	var version int
-	var issuerFile, readerFile, storePath string
+	var issuerFile, readerFile, storePath *string
 	var operations []json.RawMessage
-	err := effectgateway.ReadPrivateConfig(path, map[string]any{
-		"v": &version, "issuer_file": &issuerFile, "reader_file": &readerFile,
-		"secret_store": &storePath, "operations": &operations,
+	var mockTimerRaw json.RawMessage
+	err := effectgateway.ReadPrivateConfigOptional(path, map[string]any{
+		"v": &version, "operations": &operations,
+	}, map[string]any{
+		"issuer_file": &issuerFile, "reader_file": &readerFile,
+		"secret_store": &storePath, "mocktimer_version": &mockTimerRaw,
 	})
 	registrations := authority.RegisteredOperations()
 	if err != nil || version != 1 || len(operations) == 0 || len(operations) != len(registrations) ||
 		authority.Admitter == nil || authority.Execution == nil {
 		return Product{}, errProductConfig
 	}
-	issuerToken, err := loadBearer(issuerFile)
+	hasMockTimer := false
+	for _, registration := range registrations {
+		if registration.ProviderOperation == hostbridge.MockTimerUpload ||
+			registration.ProviderOperation == hostbridge.MockTimerActivate {
+			hasMockTimer = true
+		}
+	}
+	if hasMockTimer {
+		return loadMockTimerVersionProduct(mockTimerRaw, operations, registrations,
+			authority, settings, issuerFile, readerFile, storePath)
+	}
+	if mockTimerRaw != nil || settings.mockTimerVersionPort != nil ||
+		issuerFile == nil || readerFile == nil || storePath == nil {
+		return Product{}, errProductConfig
+	}
+	issuerToken, err := loadBearer(*issuerFile)
 	if err != nil {
 		return Product{}, errProductConfig
 	}
-	readerToken, err := loadBearer(readerFile)
+	readerToken, err := loadBearer(*readerFile)
 	if err != nil || subtle.ConstantTimeCompare([]byte(issuerToken), []byte(readerToken)) == 1 {
 		return Product{}, errProductConfig
 	}
@@ -73,7 +139,7 @@ func LoadProduct(path string, authority effectgateway.LocalAuthority) (Product, 
 	if err != nil {
 		return Product{}, errProductConfig
 	}
-	sink, err := effectgateway.OpenPrivateIssueStore(storePath)
+	sink, err := effectgateway.OpenPrivateIssueStore(*storePath)
 	if err != nil {
 		return Product{}, errProductConfig
 	}
@@ -112,6 +178,76 @@ func LoadProduct(path string, authority effectgateway.LocalAuthority) (Product, 
 		product.operations[key] = entry
 	}
 	return product, nil
+}
+
+// loadMockTimerVersionProduct enrolls exactly the two MockTimer worker-version
+// registrations. The host supplies the pinned port factory; configuration
+// supplies the protected plan and grant digests; Authority supplies the loaded
+// registration snapshot and guarded execution fence. Mixed rotation operations
+// are refused because the Gateway cannot combine both typed paths.
+func loadMockTimerVersionProduct(raw json.RawMessage, operations []json.RawMessage,
+	registrations []effectgateway.RegisteredOperation, authority effectgateway.LocalAuthority,
+	settings productOptions, issuerFile, readerFile, storePath *string) (Product, error) {
+	if raw == nil || settings.mockTimerVersionPort == nil ||
+		issuerFile != nil || readerFile != nil || storePath != nil ||
+		len(registrations) != 2 || len(operations) != 2 {
+		return Product{}, errProductConfig
+	}
+	for _, registration := range registrations {
+		if registration.Provider != "cloudflare" ||
+			(registration.ProviderOperation != hostbridge.MockTimerUpload &&
+				registration.ProviderOperation != hostbridge.MockTimerActivate) {
+			return Product{}, errProductConfig
+		}
+	}
+	var planFile, uploadGrant, activationGrant string
+	if !effectgateway.DecodePrivateConfig(raw, map[string]any{
+		"plan_file": &planFile, "upload_grant_digest": &uploadGrant,
+		"activation_grant_digest": &activationGrant,
+	}) || !filepath.IsAbs(planFile) || filepath.Clean(planFile) != planFile {
+		return Product{}, errProductConfig
+	}
+	plan, err := effectgateway.ReadPrivateFile(planFile, 8192)
+	if err != nil {
+		return Product{}, errProductConfig
+	}
+	review, err := effectgateway.ValidateMockTimerVersionEnrollment(plan, uploadGrant, activationGrant, authority)
+	if err != nil {
+		return Product{}, errProductConfig
+	}
+	port, err := settings.mockTimerVersionPort(append([]byte(nil), plan...))
+	if err != nil || port == nil {
+		return Product{}, errProductConfig
+	}
+	executor, err := effectgateway.NewMockTimerVersionExecutor(plan, uploadGrant, activationGrant, port)
+	if err != nil {
+		return Product{}, errProductConfig
+	}
+	if !mockTimerVersionOperationsMatch(operations, review) {
+		return Product{}, errProductConfig
+	}
+	return Product{
+		mockTimerVersions: executor, mockTimerReview: review, mockTimerEnrolled: true,
+	}, nil
+}
+
+func mockTimerVersionOperationsMatch(operations []json.RawMessage, review effectgateway.MockTimerVersionEnrollmentReview) bool {
+	if len(operations) != 2 {
+		return false
+	}
+	seen := make(map[string]bool, 2)
+	for _, raw := range operations {
+		var goal, mutation string
+		if !effectgateway.DecodePrivateConfig(raw, map[string]any{
+			"goal_id": &goal, "mutation_id": &mutation,
+		}) || goal != review.GoalID ||
+			(mutation != review.UploadMutationID && mutation != review.ActivationMutationID) ||
+			seen[mutation] {
+			return false
+		}
+		seen[mutation] = true
+	}
+	return len(seen) == 2
 }
 
 func loadIssue(raw json.RawMessage, authority effectgateway.LocalAuthority, issuer providerlifecycle.Client,
