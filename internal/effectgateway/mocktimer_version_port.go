@@ -137,6 +137,26 @@ func (p *CloudflareMockTimerVersionPort) Observe(ctx context.Context) (MockTimer
 				if !journal.ValidDigest(artifacts) || !journal.ValidDigest(config) {
 					return MockTimerVersionSnapshot{}, errMockTimerVersionPort
 				}
+				// A verified result is role-bound: the previous version must
+				// return the plan's previous artifact digest and the candidate
+				// tag must return the planned candidate digest. Never accept an
+				// arbitrary host-verified digest for the observed role.
+				roleMatched := false
+				if id == p.previousID {
+					roleMatched = true
+					if artifacts != p.plan.PreviousArtifactsSHA256 || config != p.plan.ConfigSHA256 {
+						return MockTimerVersionSnapshot{}, errMockTimerVersionPort
+					}
+				}
+				if metadata.Tag == p.plan.Tag {
+					roleMatched = true
+					if artifacts != p.plan.ArtifactsSHA256 || config != p.plan.ConfigSHA256 {
+						return MockTimerVersionSnapshot{}, errMockTimerVersionPort
+					}
+				}
+				if !roleMatched {
+					return MockTimerVersionSnapshot{}, errMockTimerVersionPort
+				}
 				version.ArtifactsSHA256, version.ConfigSHA256 = artifacts, config
 			}
 		}
