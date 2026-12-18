@@ -7,13 +7,17 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/camem2442/keycli/internal/delivery/journal"
 	"github.com/camem2442/keycli/internal/hostbridge"
 )
 
 type mockTimerPortFixture struct {
-	snapshot   MockTimerVersionSnapshot
-	calls      []string
-	loseUpload bool
+	snapshot        MockTimerVersionSnapshot
+	calls           []string
+	guardCalls      int
+	denyGuardBefore string
+	refuseBefore    string
+	loseUpload      bool
 }
 
 func (f *mockTimerPortFixture) Observe(context.Context) (MockTimerVersionSnapshot, error) {
@@ -21,7 +25,17 @@ func (f *mockTimerPortFixture) Observe(context.Context) (MockTimerVersionSnapsho
 	out.Versions = append([]MockTimerVersionMetadata(nil), out.Versions...)
 	return out, nil
 }
-func (f *mockTimerPortFixture) UploadInactive(context.Context) error {
+func (f *mockTimerPortFixture) UploadInactive(ctx context.Context, guard func(context.Context) error) error {
+	if f.refuseBefore == "upload" {
+		return ErrMockTimerVersionNotAttempted
+	}
+	if f.denyGuardBefore == "upload" {
+		return fenceRejection("FIXTURE_FENCE_DENIED")
+	}
+	if err := guard(ctx); err != nil {
+		return err
+	}
+	f.guardCalls++
 	f.calls = append(f.calls, "upload")
 	f.snapshot.Versions = append(f.snapshot.Versions, MockTimerVersionMetadata{
 		ID: "22222222-2222-4222-8222-222222222222", Tag: strings.Repeat("a", 12),
@@ -32,7 +46,17 @@ func (f *mockTimerPortFixture) UploadInactive(context.Context) error {
 	}
 	return nil
 }
-func (f *mockTimerPortFixture) ActivateExact(_ context.Context, id string) error {
+func (f *mockTimerPortFixture) ActivateExact(ctx context.Context, id string, guard func(context.Context) error) error {
+	if f.refuseBefore == "activate" {
+		return ErrMockTimerVersionNotAttempted
+	}
+	if f.denyGuardBefore == "activate" {
+		return fenceRejection("FIXTURE_FENCE_DENIED")
+	}
+	if err := guard(ctx); err != nil {
+		return err
+	}
+	f.guardCalls++
 	f.calls = append(f.calls, "activate")
 	f.snapshot.ActiveVersionID = id
 	return nil
@@ -107,8 +131,8 @@ func TestMockTimerVersionExecutorUsesRealGatewayJournal(t *testing.T) {
 	if r := submit(activate); r.Status != StatusDuplicate || r.ProviderCalls != 0 {
 		t.Fatalf("duplicate: %+v", r)
 	}
-	if strings.Join(f.calls, ",") != "upload,activate" {
-		t.Fatal(f.calls)
+	if strings.Join(f.calls, ",") != "upload,activate" || f.guardCalls != 2 {
+		t.Fatal(f.calls, f.guardCalls)
 	}
 	h.gw.Operational = true
 	if _, err := h.gw.Submit(context.Background(), Sign(upload, []byte(testKey))); !errors.Is(err, ErrNotConfigured) {
@@ -163,5 +187,45 @@ func TestMockTimerWrongObservedWorkerCannotDispatch(t *testing.T) {
 	r, err := h.gw.Submit(context.Background(), Sign(upload, []byte(testKey)))
 	if err != nil || r.Status != StatusNoEffect || len(f.calls) != 0 {
 		t.Fatalf("wrong target: %+v %v", r, err)
+	}
+}
+
+func TestMockTimerPortStartGuardDenialStopsBeforeProviderAction(t *testing.T) {
+	h, _, f, upload, _ := mockTimerFixture(t)
+	f.denyGuardBefore = "upload"
+	r, err := h.gw.Submit(context.Background(), Sign(upload, []byte(testKey)))
+	if err != nil || r.Status != StatusNoEffect || r.ProviderCalls != 0 || len(f.calls) != 0 || f.guardCalls != 0 {
+		t.Fatalf("upload fence denial: %+v %v %v", r, err, f.calls)
+	}
+	record, statusErr := h.gw.Journal.Status(upload.MutationID)
+	if statusErr != nil || record.State != journal.ObservedNoEffect {
+		t.Fatalf("denied upload journal: %+v %v", record, statusErr)
+	}
+}
+
+func TestMockTimerPortPreStartRefusalIsNoEffect(t *testing.T) {
+	h, _, f, upload, _ := mockTimerFixture(t)
+	f.refuseBefore = "upload"
+	r, err := h.gw.Submit(context.Background(), Sign(upload, []byte(testKey)))
+	if err != nil || r.Status != StatusNoEffect || r.ProviderCalls != 0 || len(f.calls) != 0 {
+		t.Fatalf("upload refusal: %+v %v %v", r, err, f.calls)
+	}
+	record, statusErr := h.gw.Journal.Status(upload.MutationID)
+	if statusErr != nil || record.State != journal.ObservedNoEffect {
+		t.Fatalf("refused upload journal: %+v %v", record, statusErr)
+	}
+
+	h2, _, f2, upload2, activate2 := mockTimerFixture(t)
+	if r, err := h2.gw.Submit(context.Background(), Sign(upload2, []byte(testKey))); err != nil || r.Status != StatusApplied {
+		t.Fatalf("upload: %+v %v", r, err)
+	}
+	f2.refuseBefore = "activate"
+	r, err = h2.gw.Submit(context.Background(), Sign(activate2, []byte(testKey)))
+	if err != nil || r.Status != StatusNoEffect || r.ProviderCalls != 0 || strings.Join(f2.calls, ",") != "upload" {
+		t.Fatalf("activation refusal: %+v %v %v", r, err, f2.calls)
+	}
+	record, statusErr = h2.gw.Journal.Status(activate2.MutationID)
+	if statusErr != nil || record.State != journal.ObservedNoEffect {
+		t.Fatalf("refused activation journal: %+v %v", record, statusErr)
 	}
 }
