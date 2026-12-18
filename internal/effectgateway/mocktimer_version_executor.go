@@ -61,19 +61,21 @@ func NewMockTimerVersionExecutor(plan []byte, uploadGrant, activationGrant strin
 }
 
 func (e *MockTimerVersionExecutor) matches(req Request) bool {
-	if e == nil || e.port == nil || req.Provider != "cloudflare" || req.Action != hostbridge.ActionStage {
-		// "stage" is the existing synthetic action class. The real activation
-		// classification remains disabled; it must never inherit a secret grant.
+	if e == nil || e.port == nil || req.Provider != "cloudflare" {
 		return false
 	}
 	var expected hostbridge.MockTimerBindingReview
-	var grant string
+	var grant, action string
 	switch req.Operation {
 	case hostbridge.MockTimerUpload:
-		expected, grant = e.upload, e.uploadGrant
+		expected, grant, action = e.upload, e.uploadGrant, hostbridge.ActionStage
 	case hostbridge.MockTimerActivate:
-		expected, grant = e.activation, e.activationGrant
+		expected, grant, action = e.activation, e.activationGrant, hostbridge.ActionIssue
 	default:
+		return false
+	}
+	// Activation can never reuse the upload action or its secret-stage grant.
+	if req.Action != action {
 		return false
 	}
 	return req.MutationID == expected.MutationID && req.PlanDigest == expected.PlanDigest &&

@@ -1,8 +1,9 @@
 package hostbridge
 
 // Review-only wire contract shared with MockTimer and workspace-infra.
-// These operations deliberately remain absent from operationTable and the
-// production Product loader until the real provider adapter is accepted.
+// The upload and activation names are classified in operationTable, but the
+// production Product loader still refuses them until a real provider adapter,
+// common resource fuse and operating approval are accepted.
 import (
 	"bytes"
 	"crypto/sha256"

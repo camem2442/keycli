@@ -22,9 +22,9 @@ func TestMockTimerVersionPlanSharedVector(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, tc := range []struct{ operation, target, mutation string }{
-		{MockTimerUpload, "ce6893f9de3ed4bb0c5f6c8d2752a0055a6165931bfd617dc19357664f196a18", "mt-fixture-upload"},
-		{MockTimerActivate, "fffef1fb3413556f14c86a3949b6ff362d92f311b508ac20f241e038bcc01fb9", "mt-fixture-activate"},
+	for _, tc := range []struct{ operation, action, target, mutation string }{
+		{MockTimerUpload, ActionStage, "ce6893f9de3ed4bb0c5f6c8d2752a0055a6165931bfd617dc19357664f196a18", "mt-fixture-upload"},
+		{MockTimerActivate, ActionIssue, "fffef1fb3413556f14c86a3949b6ff362d92f311b508ac20f241e038bcc01fb9", "mt-fixture-activate"},
 	} {
 		got, err := ReviewMockTimerVersionPlan(raw, tc.operation)
 		if err != nil || got.TargetDigest != tc.target || got.MutationID != tc.mutation ||
@@ -32,8 +32,9 @@ func TestMockTimerVersionPlanSharedVector(t *testing.T) {
 			got.PlanDigest != p.PlanDigest || got.CanRegister || got.AuthorizesExecution {
 			t.Fatalf("review mismatch: %+v %v", got, err)
 		}
-		if _, _, err := ClassifyOperation("cloudflare", tc.operation); err == nil {
-			t.Fatal("review-only operation unexpectedly registered")
+		action, mutating, err := ClassifyOperation("cloudflare", tc.operation)
+		if err != nil || action != tc.action || !mutating {
+			t.Fatalf("classify %q = (%q, %v, %v), want (%q, true)", tc.operation, action, mutating, err, tc.action)
 		}
 	}
 	for _, bad := range []string{

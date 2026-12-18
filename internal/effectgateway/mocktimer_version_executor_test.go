@@ -65,7 +65,11 @@ func mockTimerFixture(t *testing.T) (*harness, *MockTimerVersionExecutor, *mockT
 	h.gw.MockTimerVersions = e
 	makeReq := func(op string, b hostbridge.MockTimerBindingReview, grant string) Request {
 		q := testRequest()
-		q.Action = hostbridge.ActionStage
+		if op == hostbridge.MockTimerUpload {
+			q.Action = hostbridge.ActionStage
+		} else {
+			q.Action = hostbridge.ActionIssue
+		}
 		q.Operation = op
 		q.MutationID = b.MutationID
 		q.TargetDigest = b.TargetDigest
@@ -133,6 +137,23 @@ func TestMockTimerWrongGrantAndUnacknowledgedStageCannotDispatch(t *testing.T) {
 	r, err := h.gw.Submit(context.Background(), Sign(activate, []byte(testKey)))
 	if err != nil || r.Status != StatusNoEffect || len(f.calls) != 0 {
 		t.Fatalf("early activation: %+v %v", r, err)
+	}
+}
+
+func TestMockTimerActivationRequiresItsOwnActionClass(t *testing.T) {
+	h, _, f, upload, activate := mockTimerFixture(t)
+	// An activation request cannot reuse the upload stage class or reach the port.
+	wrongAction := activate
+	wrongAction.Action = hostbridge.ActionStage
+	if _, err := h.gw.Submit(context.Background(), Sign(wrongAction, []byte(testKey))); !errors.Is(err, ErrAdmissionRejected) || len(f.calls) != 0 {
+		t.Fatalf("activation accepted upload action: %v %v", err, f.calls)
+	}
+	r, err := h.gw.Submit(context.Background(), Sign(upload, []byte(testKey)))
+	if err != nil || r.Status != StatusApplied || len(f.calls) != 1 {
+		t.Fatalf("upload: %+v %v %v", r, err, f.calls)
+	}
+	if r, err = h.gw.Submit(context.Background(), Sign(activate, []byte(testKey))); err != nil || r.Status != StatusApplied || strings.Join(f.calls, ",") != "upload,activate" {
+		t.Fatalf("activation: %+v %v %v", r, err, f.calls)
 	}
 }
 
