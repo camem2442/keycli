@@ -1,0 +1,238 @@
+package effectgateway
+
+// Protected host custody loading for MockTimer Worker version originals.
+// This binds an exact owner-only custody index to protected MockTimer build
+// receipts and module manifests, then returns the in-memory original verifier.
+// It performs no provider, credential or source-build I/O and opens no operating
+// path.
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/camem2442/keycli/internal/target/cloudflare"
+)
+
+const (
+	maxMockTimerCustodyConfig   = 64 << 10
+	maxMockTimerReceiptBytes    = 1 << 20
+	maxMockTimerModuleManifest  = 256 << 10
+	maxMockTimerCustodyOriginal = 16
+	maxMockTimerCustodyPath     = 4096
+	maxMockTimerModules         = 128
+)
+
+var (
+	errMockTimerVersionCustody = errors.New("MockTimer original custody unavailable or invalid")
+	mockTimerReceiptRevision   = regexp.MustCompile(`^[a-f0-9]{40}$`)
+	mockTimerReceiptDigest     = regexp.MustCompile(`^[a-f0-9]{64}$`)
+)
+
+// LoadOriginalMockTimerVersionVerifier reads a protected host-owned custody
+// index. Each entry binds the exact bytes of one owner-only MockTimer
+// production build receipt and one owner-only Worker module manifest. The
+// receipt files inventory digest is recomputed from the protected receipt; the
+// artifact/config digests and tag/message pair come only from that receipt.
+// Full deployment config bytes and provider-to-artifact binding remain separate
+// host custody obligations. Any missing, unsafe, inconsistent or duplicate
+// input fails closed before a verifier is returned.
+func LoadOriginalMockTimerVersionVerifier(path string) (MockTimerVersionEvidenceVerifier, error) {
+	rawConfig, err := ReadPrivateFile(path, maxMockTimerCustodyConfig)
+	if err != nil {
+		return nil, errMockTimerVersionCustody
+	}
+	var version int
+	var entries []json.RawMessage
+	if !utf8.Valid(rawConfig) || !decodeAuthorityObject(rawConfig, map[string]any{
+		"v": &version, "originals": &entries,
+	}, nil) || version != 1 || len(entries) == 0 || len(entries) > maxMockTimerCustodyOriginal {
+		return nil, errMockTimerVersionCustody
+	}
+	originals := make([]MockTimerVersionOriginal, 0, len(entries))
+	for _, raw := range entries {
+		original, err := loadMockTimerVersionOriginalCustody(raw)
+		if err != nil {
+			return nil, errMockTimerVersionCustody
+		}
+		originals = append(originals, original)
+	}
+	verifier, err := NewOriginalMockTimerVersionVerifier(originals)
+	if err != nil {
+		return nil, errMockTimerVersionCustody
+	}
+	return verifier, nil
+}
+
+func loadMockTimerVersionOriginalCustody(raw json.RawMessage) (MockTimerVersionOriginal, error) {
+	var result MockTimerVersionOriginal
+	var receiptFile, receiptSHA256, manifestFile, manifestSHA256 string
+	if !decodeAuthorityObject(raw, map[string]any{
+		"receipt_file": &receiptFile, "receipt_sha256": &receiptSHA256,
+		"module_manifest_file": &manifestFile, "module_manifest_sha256": &manifestSHA256,
+	}, nil) || !validMockTimerCustodyPath(receiptFile) || !validMockTimerCustodyPath(manifestFile) ||
+		receiptFile == manifestFile || !mockTimerReceiptDigest.MatchString(receiptSHA256) ||
+		!mockTimerReceiptDigest.MatchString(manifestSHA256) {
+		return result, errMockTimerVersionCustody
+	}
+
+	receiptRaw, err := ReadPrivateFile(receiptFile, maxMockTimerReceiptBytes)
+	if err != nil || sha256Hex(receiptRaw) != receiptSHA256 {
+		return result, errMockTimerVersionCustody
+	}
+	original, err := originalMockTimerVersionFromReceipt(receiptRaw)
+	if err != nil {
+		return result, errMockTimerVersionCustody
+	}
+	manifestRaw, err := ReadPrivateFile(manifestFile, maxMockTimerModuleManifest)
+	if err != nil || sha256Hex(manifestRaw) != manifestSHA256 {
+		return result, errMockTimerVersionCustody
+	}
+	mainModule, modules, err := decodeMockTimerModuleManifest(manifestRaw)
+	if err != nil {
+		return result, errMockTimerVersionCustody
+	}
+	original.MainModule, original.Modules = mainModule, modules
+	return original, nil
+}
+
+func validMockTimerCustodyPath(path string) bool {
+	return path != "" && len(path) <= maxMockTimerCustodyPath && filepath.IsAbs(path) &&
+		filepath.Clean(path) == path && !strings.ContainsRune(path, 0)
+}
+
+func sha256Hex(raw []byte) string {
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
+}
+
+func originalMockTimerVersionFromReceipt(raw []byte) (MockTimerVersionOriginal, error) {
+	var result MockTimerVersionOriginal
+	var kind, revision, fingerprint, artifacts, config string
+	var sourceDirty *bool
+	var filesRaw, sourceDateEpoch, priorRetention json.RawMessage
+	var profileSHA256, recoveryEntry, priorRetentionSHA256, buildEnvironment string
+	var preservedRecoveryEntries []string
+	if len(raw) == 0 || !utf8.Valid(raw) || !decodeAuthorityObject(raw, map[string]any{
+		"kind": &kind, "sourceRevision": &revision, "sourceFingerprint": &fingerprint,
+		"sourceDirty": &sourceDirty, "artifactsSha256": &artifacts, "configSha256": &config,
+		"files": &filesRaw,
+	}, map[string]any{
+		"sourceDateEpoch": &sourceDateEpoch, "profileSha256": &profileSHA256,
+		"recoveryEntry": &recoveryEntry, "preservedRecoveryEntries": &preservedRecoveryEntries,
+		"priorReleaseRetention": &priorRetention, "priorReleaseRetentionSha256": &priorRetentionSHA256,
+		"buildEnvironment": &buildEnvironment,
+	}) || kind != "members-production-build-v1" || sourceDirty == nil || *sourceDirty ||
+		!mockTimerReceiptRevision.MatchString(revision) || !mockTimerReceiptDigest.MatchString(fingerprint) ||
+		!mockTimerReceiptDigest.MatchString(artifacts) || !mockTimerReceiptDigest.MatchString(config) ||
+		verifyMockTimerReceiptFiles(filesRaw, artifacts) != nil {
+		return result, errMockTimerVersionCustody
+	}
+	return MockTimerVersionOriginal{
+		Tag: revision[:12], Message: fingerprint[:12] + " artifacts:" + artifacts[:12],
+		ArtifactsSHA256: artifacts, ConfigSHA256: config,
+	}, nil
+}
+
+// verifyMockTimerReceiptFiles reproduces MockTimer's compact
+// JSON.stringify(receipt.files) digest while preserving the key order stored in
+// the protected receipt. Keys are restricted to unescaped printable ASCII so
+// the Go projection and JavaScript serialization cannot diverge.
+func verifyMockTimerReceiptFiles(raw []byte, expected string) error {
+	if len(raw) == 0 {
+		return errMockTimerVersionCustody
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	start, err := decoder.Token()
+	if err != nil || start != json.Delim('{') {
+		return errMockTimerVersionCustody
+	}
+	hash := sha256.New()
+	_, _ = hash.Write([]byte("{"))
+	seen := make(map[string]bool)
+	first := true
+	for decoder.More() {
+		token, err := decoder.Token()
+		key, ok := token.(string)
+		if err != nil || !ok || seen[key] || !validMockTimerReceiptFilePath(key) {
+			return errMockTimerVersionCustody
+		}
+		seen[key] = true
+		var value string
+		var rawValue json.RawMessage
+		if decoder.Decode(&rawValue) != nil || bytes.Equal(rawValue, []byte("null")) ||
+			json.Unmarshal(rawValue, &value) != nil || !mockTimerReceiptDigest.MatchString(value) {
+			return errMockTimerVersionCustody
+		}
+		if !first {
+			_, _ = hash.Write([]byte(","))
+		}
+		first = false
+		_, _ = hash.Write([]byte(`"` + key + `":"` + value + `"`))
+	}
+	end, err := decoder.Token()
+	if err != nil || end != json.Delim('}') || len(seen) == 0 {
+		return errMockTimerVersionCustody
+	}
+	if _, err := decoder.Token(); err != io.EOF {
+		return errMockTimerVersionCustody
+	}
+	_, _ = hash.Write([]byte("}"))
+	if hex.EncodeToString(hash.Sum(nil)) != expected {
+		return errMockTimerVersionCustody
+	}
+	return nil
+}
+
+func validMockTimerReceiptFilePath(name string) bool {
+	if name == "" || len(name) > maxMockTimerCustodyPath || strings.HasPrefix(name, "/") ||
+		strings.ContainsRune(name, '\\') {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		if name[i] < 0x20 || name[i] > 0x7e || name[i] == '"' || name[i] == '\\' {
+			return false
+		}
+	}
+	for _, part := range strings.Split(name, "/") {
+		if part == "" || part == "." || part == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+func decodeMockTimerModuleManifest(raw []byte) (string, []cloudflare.WorkerModuleEvidence, error) {
+	var version int
+	var mainModule string
+	var entries []json.RawMessage
+	if len(raw) == 0 || !utf8.Valid(raw) || !decodeAuthorityObject(raw, map[string]any{
+		"v": &version, "main_module": &mainModule, "modules": &entries,
+	}, nil) || version != 1 || len(entries) == 0 || len(entries) > maxMockTimerModules {
+		return "", nil, errMockTimerVersionCustody
+	}
+	modules := make([]cloudflare.WorkerModuleEvidence, 0, len(entries))
+	for _, entry := range entries {
+		var name, contentType, digest string
+		var size int
+		if !decodeAuthorityObject(entry, map[string]any{
+			"name": &name, "content_type": &contentType, "size": &size, "sha256": &digest,
+		}, nil) {
+			return "", nil, errMockTimerVersionCustody
+		}
+		modules = append(modules, cloudflare.WorkerModuleEvidence{
+			Name: name, ContentType: contentType, Size: size, SHA256: digest,
+		})
+	}
+	if cloudflare.ValidateOriginalWorkerModules(mainModule, modules) != nil {
+		return "", nil, errMockTimerVersionCustody
+	}
+	return mainModule, modules, nil
+}

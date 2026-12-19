@@ -3,8 +3,8 @@ package effectgateway
 // Host-supplied original evidence verifier for the MockTimer Worker version
 // port. It compares provider-observed module bytes with protected original
 // module manifests and returns the host-attested full artifact/config digests.
-// It performs no filesystem, provider or credential I/O; the host runtime builds
-// MockTimerVersionOriginal values from its own protected custody.
+// This in-memory verifier performs no filesystem, provider or credential I/O;
+// LoadOriginalMockTimerVersionVerifier builds it from protected host custody.
 
 import (
 	"context"
