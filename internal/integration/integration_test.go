@@ -392,6 +392,27 @@ path = "` + filepath.Join(home, ".kc", "store.age") + `"
 	}
 }
 
+func TestExecRequireInjectsResolvedAlias(t *testing.T) {
+	home := t.TempDir()
+	configPath := filepath.Join(home, "config.toml")
+	configTOML := `
+order = ["env"]
+[backend.env]
+type = "env"
+[alias]
+sample = ["sample_alias"]
+`
+	if err := os.WriteFile(configPath, []byte(configTOML), 0600); err != nil {
+		t.Fatal(err)
+	}
+	env := []string{"HOME=" + home, "KC_CONFIG=" + configPath, "SAMPLE=fixture"}
+	code, stdout, stderr := runKCSplit(env, "", "exec", "--require", "--only", "sample_alias",
+		"--", "sh", "-c", `test "$SAMPLE_ALIAS" = fixture`)
+	if code != 0 || stdout != "" {
+		t.Fatalf("required alias injection failed: exit %d; stderr %q", code, stderr)
+	}
+}
+
 // TestExecRequireMissing covers V07-A1: --require --only must not start the child
 // when a named secret is missing.
 func TestExecRequireMissing(t *testing.T) {
@@ -1258,4 +1279,34 @@ func runKCSplit(extraEnv []string, stdin string, args ...string) (int, string, s
 		}
 	}
 	return code, stdout.String(), stderr.String()
+}
+
+func TestGitCredentialRepositoryScopeBeforeRead(t *testing.T) {
+	home := t.TempDir()
+	configPath := filepath.Join(home, "config.toml")
+	config := `
+order = ["env"]
+[backend.env]
+type = "env"
+[git."github.com"]
+secret = "scope_fixture"
+repository = "sample/repo"
+username = "x-access-token"
+`
+	if err := os.WriteFile(configPath, []byte(config), 0600); err != nil {
+		t.Fatal(err)
+	}
+	env := []string{"HOME=" + home, "KC_CONFIG=" + configPath, "SCOPE_FIXTURE=fixture"}
+	for _, path := range []string{"", "sample/other.git"} {
+		input := "protocol=https\nhost=github.com\npath=" + path + "\n\n"
+		code, stdout, _ := runKCSplit(env, input, "git-credential", "get")
+		if code != 5 || stdout != "" {
+			t.Fatalf("out-of-scope path %q: exit %d stdout %q", path, code, stdout)
+		}
+	}
+	input := "protocol=https\nhost=github.com\npath=sample/repo.git\n\n"
+	code, stdout, _ := runKCSplit(env, input, "git-credential", "get")
+	if code != 0 || !strings.Contains(stdout, "password=fixture\n") {
+		t.Fatalf("exact path: exit %d", code)
+	}
 }
