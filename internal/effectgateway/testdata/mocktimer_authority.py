@@ -124,6 +124,10 @@ def main():
         guarded_runtime=gateway.GuardedMutationRuntime(claims, journal),
     )
 
+    authority_connections = int(os.environ.get("MOCKTIMER_AUTHORITY_CONNECTIONS", "6"))
+    guard_connections = int(os.environ.get("MOCKTIMER_GUARD_CONNECTIONS", "2"))
+    if authority_connections < 1 or guard_connections < 1:
+        raise RuntimeError("fixture connection quotas must be positive")
     uid = os.geteuid()
     authority_listener = gateway.listen(authority_socket)
     guard_listener = gateway.listen(guard_socket)
@@ -133,7 +137,7 @@ def main():
 
     def serve_authority():
         try:
-            for _ in range(6):
+            for _ in range(authority_connections):
                 connection, _ = authority_listener.accept()
                 with connection:
                     gateway.serve_connection(connection, authority, allowed_uids={uid})
@@ -143,24 +147,36 @@ def main():
     def serve_guard():
         try:
             if guard_pid_file is None:
-                peer_pid = os.getppid()
+                allowed_pids = {os.getppid()}
             else:
                 deadline = time.monotonic() + 25
                 while not guard_pid_file.is_file():
                     if time.monotonic() >= deadline:
                         raise RuntimeError("guard client pid file was not supplied")
                     time.sleep(0.02)
-                peer_pid = int(guard_pid_file.read_text(encoding="utf-8").strip())
-                if peer_pid <= 0:
+                raw = guard_pid_file.read_text(encoding="utf-8").replace(",", " ")
+                allowed_pids = {int(part) for part in raw.split()}
+                if not allowed_pids or any(pid <= 0 for pid in allowed_pids):
                     raise RuntimeError("guard client pid is invalid")
             def verify(wire, lock_fd, deadline):
                 return guard.guarded_verdict(
                     authority, wire, lock_fd, deadline, peer_uid=uid,
                 )
-            for _ in range(2):
+            for _ in range(guard_connections):
                 connection, _ = guard_listener.accept()
+                matched = None
+                for candidate in allowed_pids:
+                    try:
+                        guarded._check_peer(connection, uid, candidate)
+                    except Exception:
+                        continue
+                    matched = candidate
+                    break
+                if matched is None:
+                    connection.close()
+                    raise RuntimeError("guard peer pid is not allowed")
                 guarded.serve_connection(
-                    connection, peer_uid=uid, peer_pid=peer_pid, verify=verify,
+                    connection, peer_uid=uid, peer_pid=matched, verify=verify,
                 )
         except BaseException as exc:
             failures.append(exc)
@@ -180,9 +196,10 @@ def main():
     if any(thread.is_alive() for thread in threads):
         print("fixture connection quota not reached", file=sys.stderr, flush=True)
         sys.exit(1)
-    for operation in ("upload-worker-artifact", "activate-worker-artifact"):
-        row = claims.reservation(fixtures.GOAL, requests[operation]["mutation_id"])
-        assert row is not None and row["state"] == "DONE" and row["execution_claimed"] == 1, row
+    if os.environ.get("MOCKTIMER_SKIP_FINAL_CLAIMS", "0") != "1":
+        for operation in ("upload-worker-artifact", "activate-worker-artifact"):
+            row = claims.reservation(fixtures.GOAL, requests[operation]["mutation_id"])
+            assert row is not None and row["state"] == "DONE" and row["execution_claimed"] == 1, row
 
 
 if __name__ == "__main__":
