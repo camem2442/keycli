@@ -113,3 +113,32 @@ func TestMockTimerDeployConfigSHA256RejectsUnsafeConfig(t *testing.T) {
 		})
 	}
 }
+
+func TestMockTimerProductionConfigIdentity(t *testing.T) {
+	raw := `{"name":"mocktimer-members-production","account_id":"a3f7ae5cc3a22033fa53964e935c413a","main":"/root/workers/index.ts","vars":{"ENVIRONMENT":"production"}}`
+	_, tree, err := mockTimerDeployConfigDigest([]byte(raw), "/root")
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity, err := mockTimerProductionConfigIdentity(tree)
+	if err != nil || identity.WorkerName != mockTimerVersionWorker ||
+		identity.AccountID != mockTimerVersionAccount || identity.Environment != "production" {
+		t.Fatalf("identity mismatch: %+v %v", identity, err)
+	}
+	for name, bad := range map[string]string{
+		"missing name":        `{"account_id":"a3f7ae5cc3a22033fa53964e935c413a","main":"/root/workers/index.ts","vars":{"ENVIRONMENT":"production"}}`,
+		"missing account":     `{"name":"mocktimer-members-production","main":"/root/workers/index.ts","vars":{"ENVIRONMENT":"production"}}`,
+		"missing vars":        `{"name":"mocktimer-members-production","account_id":"a3f7ae5cc3a22033fa53964e935c413a","main":"/root/workers/index.ts"}`,
+		"missing environment": `{"name":"mocktimer-members-production","account_id":"a3f7ae5cc3a22033fa53964e935c413a","main":"/root/workers/index.ts","vars":{}}`,
+		"non-string name":     `{"name":false,"account_id":"a3f7ae5cc3a22033fa53964e935c413a","main":"/root/workers/index.ts","vars":{"ENVIRONMENT":"production"}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, badTree, err := mockTimerDeployConfigDigest([]byte(bad), "/root")
+			if err == nil {
+				if identity, err := mockTimerProductionConfigIdentity(badTree); err == nil {
+					t.Fatalf("invalid config identity accepted: %+v", identity)
+				}
+			}
+		})
+	}
+}

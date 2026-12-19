@@ -34,21 +34,59 @@ type mockTimerConfigMember struct {
 	value *mockTimerConfigValue
 }
 
+type mockTimerConfigIdentity struct {
+	AccountID, WorkerName, Environment string
+}
+
 func mockTimerDeployConfigSHA256(raw []byte, configRoot string) (string, error) {
+	digest, _, err := mockTimerDeployConfigDigest(raw, configRoot)
+	return digest, err
+}
+
+func mockTimerDeployConfigDigest(raw []byte, configRoot string) (string, *mockTimerConfigValue, error) {
 	if len(raw) == 0 || !utf8.Valid(raw) || configRoot == "" || !filepath.IsAbs(configRoot) ||
 		filepath.Clean(configRoot) != configRoot || strings.ContainsAny(configRoot, "\\\x00") {
-		return "", errMockTimerConfigDigest
+		return "", nil, errMockTimerConfigDigest
 	}
 	root, err := parseMockTimerConfig(raw)
 	if err != nil || root.kind != 'o' {
-		return "", errMockTimerConfigDigest
+		return "", nil, errMockTimerConfigDigest
 	}
 	if err := normalizeMockTimerConfig(root, configRoot); err != nil {
-		return "", errMockTimerConfigDigest
+		return "", nil, errMockTimerConfigDigest
 	}
 	var b strings.Builder
 	root.writeCompactJSON(&b)
-	return sha256Hex([]byte(b.String())), nil
+	return sha256Hex([]byte(b.String())), root, nil
+}
+
+func mockTimerProductionConfigIdentity(root *mockTimerConfigValue) (mockTimerConfigIdentity, error) {
+	var result mockTimerConfigIdentity
+	if root == nil || root.kind != 'o' {
+		return result, errMockTimerConfigDigest
+	}
+	workerName, okWorker := mockTimerConfigStringMember(root, "name")
+	accountID, okAccount := mockTimerConfigStringMember(root, "account_id")
+	varsIndex, okVars := root.objectMember("vars")
+	if !okWorker || !okAccount || !okVars || workerName == "" || accountID == "" {
+		return result, errMockTimerConfigDigest
+	}
+	environment, okEnvironment := mockTimerConfigStringMember(root.object[varsIndex].value, "ENVIRONMENT")
+	if !okEnvironment || environment == "" {
+		return result, errMockTimerConfigDigest
+	}
+	return mockTimerConfigIdentity{AccountID: accountID, WorkerName: workerName, Environment: environment}, nil
+}
+
+func mockTimerConfigStringMember(node *mockTimerConfigValue, key string) (string, bool) {
+	if node == nil || node.kind != 'o' {
+		return "", false
+	}
+	index, ok := node.objectMember(key)
+	if !ok || node.object[index].value.kind != 's' {
+		return "", false
+	}
+	return node.object[index].value.str, true
 }
 
 func parseMockTimerConfig(raw []byte) (*mockTimerConfigValue, error) {

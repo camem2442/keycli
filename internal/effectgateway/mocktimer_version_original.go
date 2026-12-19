@@ -24,7 +24,9 @@ var (
 // MockTimerVersionOriginal is protected original custody for one Worker
 // version. It carries only hashes and a module manifest, never source bytes,
 // credentials or local paths. ArtifactsSHA256/ConfigSHA256 must come from the
-// original build receipt owned by the host, not from provider annotations.
+// original build receipt owned by the host, not from provider annotations;
+// LoadOriginalMockTimerVersionVerifier additionally binds the module manifest
+// to that receipt, deployment config and pinned Production target.
 type MockTimerVersionOriginal struct {
 	Tag, Message                  string
 	MainModule                    string
