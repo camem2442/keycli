@@ -44,12 +44,17 @@ type mockTimerTestPlanBody struct {
 
 func mockTimerPortPlanForWorker(t *testing.T, worker string) []byte {
 	t.Helper()
+	return mockTimerPortPlanFor(t, worker, portPrevID)
+}
+
+func mockTimerPortPlanFor(t *testing.T, worker, previousID string) []byte {
+	t.Helper()
 	body := mockTimerTestPlanBody{
 		Schema: "mocktimer-worker-version-plan/v1", AccountID: mockTimerVersionAccount,
 		WorkerName: worker, Head: strings.Repeat("a", 40), Previous: strings.Repeat("b", 40),
 		SourceFingerprint: strings.Repeat("c", 64), PreviousFingerprint: strings.Repeat("d", 64),
 		ArtifactsSHA256: strings.Repeat("e", 64), ConfigSHA256: strings.Repeat("f", 64),
-		PreviousArtifactsSHA256: strings.Repeat("a", 64), PreviousVersionID: portPrevID,
+		PreviousArtifactsSHA256: strings.Repeat("a", 64), PreviousVersionID: previousID,
 		OperationID: "mt-fixture", Tag: strings.Repeat("a", 12),
 		Message:         strings.Repeat("c", 12) + " artifacts:" + strings.Repeat("e", 12),
 		PreviousTag:     strings.Repeat("b", 12),
@@ -170,6 +175,7 @@ func (f *fakeMockTimerRead) ObserveMockTimerArtifact(ctx context.Context, worker
 }
 
 type fakeMockTimerVerifier struct {
+	target                                     hostbridge.MockTimerTarget
 	previousID, candidateID                    string
 	previousArtifacts, candidateArtifacts, cfg string
 	calls                                      []string
@@ -177,6 +183,8 @@ type fakeMockTimerVerifier struct {
 	badDigest                                  bool
 	unverified                                 bool
 }
+
+func (f *fakeMockTimerVerifier) Target() hostbridge.MockTimerTarget { return f.target }
 
 func (f *fakeMockTimerVerifier) VerifyVersion(_ context.Context, metadata cloudflare.VersionMetadata, artifact cloudflare.WorkerArtifactEvidence) (string, string, bool, error) {
 	f.calls = append(f.calls, metadata.ID)
@@ -264,7 +272,9 @@ func newMockTimerPortEnv(t *testing.T, uploadBody, deployBody string) *mockTimer
 		candidateMessage: strings.Repeat("c", 12) + " artifacts:" + strings.Repeat("e", 12),
 	}
 	verify := &fakeMockTimerVerifier{
-		previousID: portPrevID, candidateID: portCandidateID,
+		target:            hostbridge.MockTimerProductionTarget,
+		previousID:        portPrevID,
+		candidateID:       portCandidateID,
 		previousArtifacts: strings.Repeat("a", 64), candidateArtifacts: strings.Repeat("e", 64),
 		cfg: strings.Repeat("f", 64),
 	}
@@ -375,6 +385,10 @@ func TestCloudflareMockTimerVersionPortPinsR4RehearsalTarget(t *testing.T) {
 		review.Target.Entry != "workers/src/r4-rehearsal-entry.ts" {
 		t.Fatalf("unexpected R4 target review: %+v", review)
 	}
+	if _, err := NewCloudflareMockTimerVersionPort(raw, env.options); err == nil {
+		t.Fatal("Production-bound verifier accepted for R4 rehearsal plan")
+	}
+	env.verify.target = hostbridge.MockTimerR4RehearsalTarget
 	port, err := NewCloudflareMockTimerVersionPort(raw, env.options)
 	if err != nil {
 		t.Fatal(err)
@@ -396,6 +410,83 @@ func TestCloudflareMockTimerVersionPortPinsR4RehearsalTarget(t *testing.T) {
 	}
 	if !strings.Contains(string(argv), "--tag\n"+review.Tag+"\n") {
 		t.Fatalf("unexpected R4 upload argv: %q", argv)
+	}
+}
+
+func TestMockTimerPredecessorIdentityPolicyRejectsFallbacks(t *testing.T) {
+	raw := mockTimerPortPlanForWorker(t, mockTimerVersionWorker)
+	review, err := hostbridge.ReviewMockTimerVersionPlan(raw, hostbridge.MockTimerUpload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	valid := MockTimerVersionSnapshot{
+		AccountID: mockTimerVersionAccount, WorkerName: mockTimerVersionWorker,
+		ActiveVersionID: portPrevID, TrafficPercent: 100,
+		Versions: []MockTimerVersionMetadata{{
+			ID: portPrevID, Tag: review.PreviousTag, Message: review.PreviousMessage,
+			ArtifactsSHA256: review.PreviousArtifactsSHA256, ConfigSHA256: review.ConfigSHA256,
+		}},
+	}
+	if !previousMatches(valid, review) {
+		t.Fatal("complete predecessor identity refused")
+	}
+	cases := map[string]func(*hostbridge.MockTimerBindingReview, *MockTimerVersionSnapshot){
+		"empty plan predecessor tag": func(p *hostbridge.MockTimerBindingReview, s *MockTimerVersionSnapshot) {
+			p.PreviousTag = ""
+		},
+		"short plan predecessor message": func(p *hostbridge.MockTimerBindingReview, s *MockTimerVersionSnapshot) {
+			p.PreviousMessage = "short"
+		},
+		"missing plan predecessor digest": func(p *hostbridge.MockTimerBindingReview, s *MockTimerVersionSnapshot) {
+			p.PreviousArtifactsSHA256 = ""
+		},
+		"missing plan config digest": func(p *hostbridge.MockTimerBindingReview, s *MockTimerVersionSnapshot) {
+			p.ConfigSHA256 = ""
+		},
+		"annotationless provider predecessor": func(p *hostbridge.MockTimerBindingReview, s *MockTimerVersionSnapshot) {
+			s.Versions[0].Tag, s.Versions[0].Message = "", ""
+		},
+		"annotation mismatch": func(p *hostbridge.MockTimerBindingReview, s *MockTimerVersionSnapshot) {
+			s.Versions[0].Tag = strings.Repeat("9", 12)
+		},
+		"unverified predecessor digest": func(p *hostbridge.MockTimerBindingReview, s *MockTimerVersionSnapshot) {
+			s.Versions[0].ArtifactsSHA256 = ""
+		},
+		"wrong active predecessor": func(p *hostbridge.MockTimerBindingReview, s *MockTimerVersionSnapshot) {
+			s.Versions[0].ID = portUnrelatedID
+		},
+		"split traffic": func(p *hostbridge.MockTimerBindingReview, s *MockTimerVersionSnapshot) {
+			s.TrafficPercent = 99
+		},
+	}
+	for name, mutate := range cases {
+		t.Run(name, func(t *testing.T) {
+			p := review
+			s := valid
+			s.Versions = append([]MockTimerVersionMetadata(nil), valid.Versions...)
+			mutate(&p, &s)
+			if previousMatches(s, p) {
+				t.Fatal("incomplete predecessor identity accepted")
+			}
+		})
+	}
+}
+
+func TestCloudflareMockTimerVersionPortRefusesAnnotationlessHistoricR4Predecessor(t *testing.T) {
+	const historicR4 = "0513aa39-7cd4-4529-bcc9-bc4d5cbda60b"
+	env := newMockTimerPortEnv(t, "exit 0", "exit 0")
+	env.read.worker = hostbridge.MockTimerR4RehearsalWorkerName
+	env.read.previousID = historicR4
+	env.read.previousTag, env.read.previousMessage = "", ""
+	env.verify.target = hostbridge.MockTimerR4RehearsalTarget
+	env.verify.previousID = historicR4
+	raw := mockTimerPortPlanFor(t, hostbridge.MockTimerR4RehearsalWorkerName, historicR4)
+	port, err := NewCloudflareMockTimerVersionPort(raw, env.options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := port.Observe(context.Background()); err == nil {
+		t.Fatal("annotationless historic R4 predecessor accepted without fallback refusal")
 	}
 }
 

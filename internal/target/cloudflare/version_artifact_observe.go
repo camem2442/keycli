@@ -34,9 +34,21 @@ type WorkerModuleEvidence struct {
 	SHA256      string
 }
 
+// WorkerStaticAssetConfigEvidence is the bounded assets.config routing surface
+// returned by Get Worker Version. It carries no file inventory or content and
+// does not prove static-asset completeness or full Worker configuration.
+type WorkerStaticAssetConfigEvidence struct {
+	BasePath, HTMLHandling, NotFoundHandling string
+	RunWorkerFirst                           bool
+}
+
 // WorkerArtifactEvidence represents exactly one version-scoped code response.
 // It does not contain source bytes, secret bindings, tokens or provider authors.
 // Local dist/config digests are intentionally not synthesized from this result.
+// StaticAssetConfigPresent only reports that the bounded assets.config fields
+// were present and structurally valid; AssetsUploadTokenPresent only reports
+// field presence after discarding the token, so both remain unverified evidence
+// and never set static-asset, full-config or provider-to-artifact binding flags.
 type WorkerArtifactEvidence struct {
 	AccountID, Worker, VersionID      string
 	DeploymentID, ActiveVersionID     string
@@ -44,9 +56,21 @@ type WorkerArtifactEvidence struct {
 	Modules                           []WorkerModuleEvidence
 	Tag, Message                      string
 	TagPresent, MessagePresent        bool
+	StaticAssetConfig                 WorkerStaticAssetConfigEvidence
+	StaticAssetConfigPresent          bool
+	AssetsUploadTokenPresent          bool
 	StaticAssetInventoryVerified      bool
 	FullConfigVerified                bool
 	ProviderToArtifactBindingVerified bool
+}
+
+var mockTimerVersionHTMLHandling = map[string]bool{
+	"auto-trailing-slash": true, "force-trailing-slash": true,
+	"drop-trailing-slash": true, "none": true,
+}
+
+var mockTimerVersionNotFoundHandling = map[string]bool{
+	"none": true, "404-page": true, "single-page-application": true,
 }
 
 func validArtifactModuleName(name string) bool {
@@ -104,10 +128,55 @@ func ValidateOriginalWorkerModules(mainModule string, modules []WorkerModuleEvid
 	return errArtifactRead
 }
 
+type mockTimerVersionAssetsConfig struct {
+	BasePath         *string `json:"base_path"`
+	HTMLHandling     *string `json:"html_handling"`
+	NotFoundHandling *string `json:"not_found_handling"`
+	RunWorkerFirst   *bool   `json:"run_worker_first"`
+}
+
+type mockTimerVersionAssets struct {
+	Config *mockTimerVersionAssetsConfig `json:"config"`
+	JWT    *string                       `json:"jwt"`
+}
+
+// parseMockTimerVersionAssets validates only the assets.config fields actually
+// exposed by Get Worker Version. The response has no complete static asset file
+// manifest, so this cannot prove asset completeness. The upload completion JWT
+// is checked for basic shape and discarded; its presence is not upload
+// provenance and its claims/signature are never trusted.
+func parseMockTimerVersionAssets(assets *mockTimerVersionAssets) (WorkerStaticAssetConfigEvidence, bool, error) {
+	var config WorkerStaticAssetConfigEvidence
+	if assets == nil || assets.Config == nil || assets.Config.BasePath == nil ||
+		assets.Config.HTMLHandling == nil || assets.Config.NotFoundHandling == nil ||
+		assets.Config.RunWorkerFirst == nil {
+		return config, false, errArtifactRead
+	}
+	config = WorkerStaticAssetConfigEvidence{
+		BasePath: *assets.Config.BasePath, HTMLHandling: *assets.Config.HTMLHandling,
+		NotFoundHandling: *assets.Config.NotFoundHandling, RunWorkerFirst: *assets.Config.RunWorkerFirst,
+	}
+	if config.BasePath != "/" || !mockTimerVersionHTMLHandling[config.HTMLHandling] ||
+		!mockTimerVersionNotFoundHandling[config.NotFoundHandling] {
+		return WorkerStaticAssetConfigEvidence{}, false, errArtifactRead
+	}
+	uploadTokenPresent := false
+	if assets.JWT != nil {
+		if *assets.JWT == "" || len(*assets.JWT) > 64<<10 || strings.ContainsAny(*assets.JWT, "\r\n") {
+			return WorkerStaticAssetConfigEvidence{}, false, errArtifactRead
+		}
+		uploadTokenPresent = true
+	}
+	return config, uploadTokenPresent, nil
+}
+
 // ObserveMockTimerArtifact reads the real immutable Worker Version endpoint
 // with include=modules, bracketed by existing deployment/inventory reads.
-// Both Production and R4 targets are hard-coded. It does not implement the
-// write port or populate the full artifact/config digests required by Gateway.
+// Both Production and R4 targets are hard-coded. It strictly parses the bounded
+// assets.config routing fields and discards any assets upload token bytes, but
+// it does not implement the write port, prove static-asset inventory or full
+// configuration completeness, establish upload provenance, or populate the
+// full artifact/config digests required by Gateway.
 func (o *VersionRESTObserver) ObserveMockTimerArtifact(ctx context.Context, worker, id string) (WorkerArtifactEvidence, error) {
 	target, ok := hostbridge.ResolveMockTimerTarget(mockTimerArtifactAccount, worker)
 	if o == nil || o.client == nil || ctx == nil || ctx.Err() != nil || !ok ||
@@ -120,9 +189,10 @@ func (o *VersionRESTObserver) ObserveMockTimerArtifact(ctx context.Context, work
 		return WorkerArtifactEvidence{}, errArtifactRead
 	}
 	var raw struct {
-		ID          string            `json:"id"`
-		MainModule  string            `json:"main_module"`
-		Annotations map[string]string `json:"annotations"`
+		ID          string                  `json:"id"`
+		MainModule  string                  `json:"main_module"`
+		Annotations map[string]string       `json:"annotations"`
+		Assets      *mockTimerVersionAssets `json:"assets"`
 		Modules     []struct {
 			Name        string  `json:"name"`
 			ContentType string  `json:"content_type"`
@@ -133,6 +203,10 @@ func (o *VersionRESTObserver) ObserveMockTimerArtifact(ctx context.Context, work
 	if err := o.getBounded(ctx, endpoint, &raw, maxArtifactResponse); err != nil ||
 		raw.ID != id || !validArtifactModuleName(raw.MainModule) ||
 		len(raw.Modules) == 0 || len(raw.Modules) > maxArtifactModules {
+		return WorkerArtifactEvidence{}, errArtifactRead
+	}
+	assetsConfig, uploadTokenPresent, err := parseMockTimerVersionAssets(raw.Assets)
+	if err != nil {
 		return WorkerArtifactEvidence{}, errArtifactRead
 	}
 	modules := make([]WorkerModuleEvidence, 0, len(raw.Modules))
@@ -170,5 +244,7 @@ func (o *VersionRESTObserver) ObserveMockTimerArtifact(ctx context.Context, work
 		MainModule: raw.MainModule, ModuleInventorySHA256: digest, Modules: modules,
 		Tag: raw.Annotations["workers/tag"], Message: raw.Annotations["workers/message"],
 		TagPresent: raw.Annotations["workers/tag"] != "", MessagePresent: raw.Annotations["workers/message"] != "",
+		StaticAssetConfig: assetsConfig, StaticAssetConfigPresent: true,
+		AssetsUploadTokenPresent:     uploadTokenPresent,
 		StaticAssetInventoryVerified: false, FullConfigVerified: false, ProviderToArtifactBindingVerified: false}, nil
 }

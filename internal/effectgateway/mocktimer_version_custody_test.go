@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/camem2442/keycli/internal/hostbridge"
 	"github.com/camem2442/keycli/internal/target/cloudflare"
 )
 
@@ -290,6 +291,9 @@ func TestLoadOriginalMockTimerVersionVerifierFromProtectedCustody(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
+	if verifier.Target() != hostbridge.MockTimerProductionTarget {
+		t.Fatalf("custody verifier not bound to Production target: %+v", verifier.Target())
+	}
 	for i, entry := range f.entries {
 		id := portPrevID
 		if i == 1 {
@@ -529,6 +533,35 @@ func TestLoadOriginalRejectsRehearsalConfigTargetWithConsistentDigests(t *testin
 	f.writeConfig(t)
 	if verifier, err := LoadOriginalMockTimerVersionVerifier(f.configPath); err == nil || verifier != nil {
 		t.Fatal("rehearsal config target accepted as production original")
+	}
+}
+
+func TestLoadOriginalRejectsR4RehearsalCustodyAsUnsupported(t *testing.T) {
+	f := newCustodyTestFixture(t)
+	newConfigRaw := strings.Replace(f.configFileRaw(t, 0),
+		"mocktimer-members-production", hostbridge.MockTimerR4RehearsalWorkerName, 1)
+	newConfigRaw = strings.Replace(newConfigRaw, `"ENVIRONMENT": "production"`, `"ENVIRONMENT": "preview"`, 1)
+	if newConfigRaw == f.configFileRaw(t, 0) {
+		t.Fatal("R4 config fixture mutation did not apply")
+	}
+	f.rewriteConfigFile(t, 0, newConfigRaw, true)
+	// Actual preview receipts have no kind/configSha256 and original-160 files
+	// are injected after the receipt; mirror that shape with synthetic fixture
+	// values rather than fabricating production receipt fields for R4.
+	previewReceipt := fmt.Sprintf(`{
+  "sourceFingerprint": %q,
+  "sourceRevision": %q,
+  "sourceDateEpoch": "0",
+  "profileSha256": %q,
+  "artifactsSha256": %q,
+  "files": %s,
+  "recoveryEntry": %q
+}`, f.entries[0].fingerprint, f.entries[0].revision, strings.Repeat("9", 64), f.entries[0].artifacts,
+		custodyFilesRaw("assets/app.js", strings.Repeat("2", 64), "index.html", strings.Repeat("3", 64)),
+		"member-reload-"+strings.Repeat("0", 64)+".html")
+	f.rewriteReceipt(t, 0, previewReceipt, true)
+	if verifier, err := LoadOriginalMockTimerVersionVerifier(f.configPath); verifier != nil || !errors.Is(err, ErrMockTimerR4CustodyUnsupported) {
+		t.Fatalf("R4 rehearsal custody not refused explicitly: verifier=%v err=%v", verifier, err)
 	}
 }
 
