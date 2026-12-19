@@ -30,32 +30,31 @@ const (
 	maxMockTimerCustodyOriginal = 16
 	maxMockTimerCustodyPath     = 4096
 	maxMockTimerModules         = 128
+	// Pinned R4 rehearsal original-160 injection contract shared with MockTimer.
+	mockTimerPreviewOriginalPrefix = "/__r4-original-160"
+	mockTimerPreviewOriginalFiles  = 71
+	mockTimerPreviewOriginalBytes  = 2853286
 )
 
 var (
 	errMockTimerVersionCustody = errors.New("MockTimer original custody unavailable or invalid")
-	// ErrMockTimerR4CustodyUnsupported fails closed when a custody index names
-	// the reviewed R4 rehearsal target. Its preview build receipt has no
-	// configSha256/Production kind and original-160 assets are injected after
-	// the receipt, so Production receipt assumptions cannot be reused.
-	ErrMockTimerR4CustodyUnsupported = errors.New("MockTimer R4 rehearsal original custody unsupported: preview build receipt and post-receipt original-160 injection are not covered by the Production custody contract")
-	mockTimerReceiptRevision         = regexp.MustCompile(`^[a-f0-9]{40}$`)
-	mockTimerReceiptDigest           = regexp.MustCompile(`^[a-f0-9]{64}$`)
+	mockTimerReceiptRevision   = regexp.MustCompile(`^[a-f0-9]{40}$`)
+	mockTimerReceiptDigest     = regexp.MustCompile(`^[a-f0-9]{64}$`)
 )
 
 // LoadOriginalMockTimerVersionVerifier reads a protected host-owned custody
-// index. Each entry binds the exact bytes of one owner-only MockTimer
-// production build receipt, one owner-only deployment config and one owner-only
-// Worker module manifest. The receipt files inventory digest is recomputed from
-// the protected receipt, the protected config must hash to the indexed digest,
-// and its path-normalized deployment digest must also equal the receipt's
-// configSha256 before the verifier is used. The artifact/config digests and
-// tag/message pair come only from that receipt. The returned verifier is
-// explicitly bound to the pinned Production target; an R4 rehearsal custody
-// index fails closed with ErrMockTimerR4CustodyUnsupported because its preview
-// receipt has no configSha256 and original-160 assets are injected after the
-// receipt. Any missing, unsafe, inconsistent or duplicate input fails closed
-// before a verifier is returned.
+// index. Each entry binds the exact bytes of one owner-only MockTimer build
+// receipt, one owner-only deployment config and one owner-only Worker module
+// manifest. Production entries bind a clean members-production-build-v1 receipt
+// whose configSha256 must equal the normalized protected config digest. R4
+// rehearsal entries additionally bind a final members-preview-custody-v1
+// receipt (custody_file/custody_sha256) that extends the clean
+// members-preview-build-v1 candidate receipt with the path-normalized config
+// digest, raw config/build-receipt hashes, final post-injection dist inventory
+// and pinned original-160 prefix/list hash. The artifact/config digests and
+// tag/message pair come only from those protected receipts. The returned
+// verifier is explicitly bound to the pinned target; any missing, unsafe,
+// inconsistent or duplicate input fails closed before a verifier is returned.
 func LoadOriginalMockTimerVersionVerifier(path string) (MockTimerVersionEvidenceVerifier, error) {
 	rawConfig, err := ReadPrivateFile(path, maxMockTimerCustodyConfig)
 	if err != nil {
@@ -72,9 +71,6 @@ func LoadOriginalMockTimerVersionVerifier(path string) (MockTimerVersionEvidence
 	for _, raw := range entries {
 		original, err := loadMockTimerVersionOriginalCustody(raw)
 		if err != nil {
-			if errors.Is(err, ErrMockTimerR4CustodyUnsupported) {
-				return nil, ErrMockTimerR4CustodyUnsupported
-			}
 			return nil, errMockTimerVersionCustody
 		}
 		originals = append(originals, original)
@@ -90,16 +86,24 @@ func loadMockTimerVersionOriginalCustody(raw json.RawMessage) (MockTimerVersionO
 	var result MockTimerVersionOriginal
 	var receiptFile, receiptSHA256, configFile, configSHA256, configRoot string
 	var manifestFile, manifestSHA256 string
+	var custodyFile, custodySHA256 *string
 	if !decodeAuthorityObject(raw, map[string]any{
 		"receipt_file": &receiptFile, "receipt_sha256": &receiptSHA256,
 		"config_file": &configFile, "config_sha256": &configSHA256, "config_root": &configRoot,
 		"module_manifest_file": &manifestFile, "module_manifest_sha256": &manifestSHA256,
-	}, nil) || !validMockTimerCustodyPath(receiptFile) || !validMockTimerCustodyPath(configFile) ||
+	}, map[string]any{
+		"custody_file": &custodyFile, "custody_sha256": &custodySHA256,
+	}) || !validMockTimerCustodyPath(receiptFile) || !validMockTimerCustodyPath(configFile) ||
 		!validMockTimerCustodyPath(manifestFile) || !validMockTimerCustodyRoot(configRoot) ||
 		receiptFile == configFile || receiptFile == manifestFile || configFile == manifestFile ||
 		!mockTimerReceiptDigest.MatchString(receiptSHA256) ||
 		!mockTimerReceiptDigest.MatchString(configSHA256) ||
-		!mockTimerReceiptDigest.MatchString(manifestSHA256) {
+		!mockTimerReceiptDigest.MatchString(manifestSHA256) ||
+		(custodyFile == nil) != (custodySHA256 == nil) {
+		return result, errMockTimerVersionCustody
+	}
+	if custodyFile != nil && (!validMockTimerCustodyPath(*custodyFile) || !mockTimerReceiptDigest.MatchString(*custodySHA256) ||
+		*custodyFile == receiptFile || *custodyFile == configFile || *custodyFile == manifestFile) {
 		return result, errMockTimerVersionCustody
 	}
 
@@ -123,14 +127,30 @@ func loadMockTimerVersionOriginalCustody(raw json.RawMessage) (MockTimerVersionO
 	if !knownTarget {
 		return result, errMockTimerVersionCustody
 	}
-	if target == hostbridge.MockTimerR4RehearsalTarget {
-		return result, ErrMockTimerR4CustodyUnsupported
-	}
-	if target != hostbridge.MockTimerProductionTarget || identity.Environment != "production" {
-		return result, errMockTimerVersionCustody
-	}
-	original, receiptBinding, err := originalMockTimerVersionFromReceipt(receiptRaw)
-	if err != nil || normalizedConfigSHA256 != original.ConfigSHA256 {
+	var original MockTimerVersionOriginal
+	var receiptBinding mockTimerReceiptBinding
+	switch target {
+	case hostbridge.MockTimerProductionTarget:
+		if custodyFile != nil || identity.Environment != "production" {
+			return result, errMockTimerVersionCustody
+		}
+		original, receiptBinding, err = originalMockTimerVersionFromReceipt(receiptRaw)
+		if err != nil || normalizedConfigSHA256 != original.ConfigSHA256 {
+			return result, errMockTimerVersionCustody
+		}
+	case hostbridge.MockTimerR4RehearsalTarget:
+		if custodyFile == nil || identity.Environment != "preview" {
+			return result, errMockTimerVersionCustody
+		}
+		custodyRaw, err := ReadPrivateFile(*custodyFile, maxMockTimerReceiptBytes)
+		if err != nil || sha256Hex(custodyRaw) != *custodySHA256 {
+			return result, errMockTimerVersionCustody
+		}
+		original, receiptBinding, err = originalMockTimerR4VersionFromCustody(custodyRaw, receiptRaw, configRaw, normalizedConfigSHA256)
+		if err != nil {
+			return result, errMockTimerVersionCustody
+		}
+	default:
 		return result, errMockTimerVersionCustody
 	}
 	original.Target = target
@@ -148,6 +168,71 @@ func loadMockTimerVersionOriginalCustody(raw json.RawMessage) (MockTimerVersionO
 	}
 	original.MainModule, original.Modules = mainModule, modules
 	return original, nil
+}
+
+// originalMockTimerR4VersionFromCustody binds the immutable preview candidate
+// receipt and protected deployment config to the final post-injection custody
+// receipt. It derives artifact/config digests, the final dist inventory digest
+// and the pinned original-160 prefix/list hash only from those protected bytes.
+func originalMockTimerR4VersionFromCustody(custodyRaw, receiptRaw, configRaw []byte, normalizedConfigSHA256 string) (MockTimerVersionOriginal, mockTimerReceiptBinding, error) {
+	var result MockTimerVersionOriginal
+	var binding mockTimerReceiptBinding
+	var previewKind, previewRevision, previewFingerprint, previewProfileSHA256, previewConfigSHA256, previewArtifactsSHA256 string
+	var previewDirty *bool
+	var previewFilesRaw, previewSourceDateEpoch, previewBuildEnvironment, previewRecoveryEntry json.RawMessage
+	if len(receiptRaw) == 0 || !utf8.Valid(receiptRaw) || !decodeAuthorityObject(receiptRaw, map[string]any{
+		"kind": &previewKind, "sourceRevision": &previewRevision, "sourceFingerprint": &previewFingerprint,
+		"sourceDirty": &previewDirty, "profileSha256": &previewProfileSHA256,
+		"configSha256": &previewConfigSHA256, "artifactsSha256": &previewArtifactsSHA256,
+		"files": &previewFilesRaw,
+	}, map[string]any{
+		"sourceDateEpoch": &previewSourceDateEpoch, "buildEnvironment": &previewBuildEnvironment,
+		"recoveryEntry": &previewRecoveryEntry,
+	}) || previewKind != "members-preview-build-v1" || previewDirty == nil || *previewDirty ||
+		!mockTimerReceiptRevision.MatchString(previewRevision) || !mockTimerReceiptDigest.MatchString(previewFingerprint) ||
+		!mockTimerReceiptDigest.MatchString(previewProfileSHA256) || !mockTimerReceiptDigest.MatchString(previewConfigSHA256) ||
+		!mockTimerReceiptDigest.MatchString(previewArtifactsSHA256) ||
+		verifyMockTimerReceiptFiles(previewFilesRaw, previewArtifactsSHA256) != nil {
+		return result, binding, errMockTimerVersionCustody
+	}
+	var kind, revision, fingerprint, profileSHA256, configSHA256, wranglerConfigSHA256, buildReceiptSHA256, artifactsSHA256 string
+	var dirty *bool
+	var filesRaw, originalRaw json.RawMessage
+	if len(custodyRaw) == 0 || !utf8.Valid(custodyRaw) || !decodeAuthorityObject(custodyRaw, map[string]any{
+		"kind": &kind, "sourceRevision": &revision, "sourceDirty": &dirty,
+		"sourceFingerprint": &fingerprint, "profileSha256": &profileSHA256,
+		"configSha256": &configSHA256, "wranglerConfigSha256": &wranglerConfigSHA256,
+		"buildReceiptSha256": &buildReceiptSHA256, "artifactsSha256": &artifactsSHA256,
+		"files": &filesRaw, "original": &originalRaw,
+	}, nil) || kind != "members-preview-custody-v1" || dirty == nil || *dirty ||
+		!mockTimerReceiptRevision.MatchString(revision) || !mockTimerReceiptDigest.MatchString(fingerprint) ||
+		!mockTimerReceiptDigest.MatchString(profileSHA256) || !mockTimerReceiptDigest.MatchString(configSHA256) ||
+		!mockTimerReceiptDigest.MatchString(wranglerConfigSHA256) || !mockTimerReceiptDigest.MatchString(buildReceiptSHA256) ||
+		!mockTimerReceiptDigest.MatchString(artifactsSHA256) ||
+		verifyMockTimerReceiptFiles(filesRaw, artifactsSHA256) != nil {
+		return result, binding, errMockTimerVersionCustody
+	}
+	var schema, prefix, listSHA256 string
+	var originalFiles, originalBytes int
+	if !decodeAuthorityObject(originalRaw, map[string]any{
+		"schema": &schema, "prefix": &prefix, "files": &originalFiles, "bytes": &originalBytes,
+		"listSha256": &listSHA256,
+	}, nil) || schema != "r4-original-160-injection/v1" || prefix != mockTimerPreviewOriginalPrefix ||
+		originalFiles != mockTimerPreviewOriginalFiles || originalBytes != mockTimerPreviewOriginalBytes ||
+		!mockTimerReceiptDigest.MatchString(listSHA256) {
+		return result, binding, errMockTimerVersionCustody
+	}
+	if revision != previewRevision || fingerprint != previewFingerprint ||
+		profileSHA256 != previewProfileSHA256 || configSHA256 != previewConfigSHA256 ||
+		configSHA256 != normalizedConfigSHA256 ||
+		wranglerConfigSHA256 != sha256Hex(configRaw) ||
+		buildReceiptSHA256 != sha256Hex(receiptRaw) {
+		return result, binding, errMockTimerVersionCustody
+	}
+	return MockTimerVersionOriginal{
+		Tag: revision[:12], Message: fingerprint[:12] + " artifacts:" + artifactsSHA256[:12],
+		ArtifactsSHA256: artifactsSHA256, ConfigSHA256: configSHA256,
+	}, mockTimerReceiptBinding{SourceRevision: revision, ProfileSHA256: profileSHA256}, nil
 }
 
 func validMockTimerCustodyPath(path string) bool {

@@ -17,6 +17,7 @@ import (
 type custodyTestEntry struct {
 	receiptPath, configFile, manifestPath string
 	receiptSHA, configSHA, manifestSHA    string
+	custodyPath, custodySHA               string
 	configRoot                            string
 	revision, fingerprint                 string
 	artifacts, config                     string
@@ -86,7 +87,7 @@ func custodyReceiptRaw(revision, fingerprint, artifacts, config, filesRaw string
 }`, revision, fingerprint, strings.Repeat("9", 64), config, artifacts, filesRaw, strings.Repeat("0", 64), strings.Repeat("8", 64))
 }
 
-func custodyManifestRaw(main string, modules []cloudflare.WorkerModuleEvidence,
+func custodyManifestRawFor(account, worker, main string, modules []cloudflare.WorkerModuleEvidence,
 	receiptSHA, revision, profile, config, artifacts string) (string, error) {
 	entries := make([]map[string]any, 0, len(modules))
 	for _, module := range modules {
@@ -96,12 +97,18 @@ func custodyManifestRaw(main string, modules []cloudflare.WorkerModuleEvidence,
 		})
 	}
 	raw, err := json.Marshal(map[string]any{
-		"v": 1, "account_id": mockTimerVersionAccount, "worker_name": mockTimerVersionWorker,
+		"v": 1, "account_id": account, "worker_name": worker,
 		"source_revision": revision, "build_receipt_sha256": receiptSHA,
 		"profile_sha256": profile, "config_sha256": config, "artifacts_sha256": artifacts,
 		"main_module": main, "modules": entries,
 	})
 	return string(raw), err
+}
+
+func custodyManifestRaw(main string, modules []cloudflare.WorkerModuleEvidence,
+	receiptSHA, revision, profile, config, artifacts string) (string, error) {
+	return custodyManifestRawFor(mockTimerVersionAccount, mockTimerVersionWorker, main, modules,
+		receiptSHA, revision, profile, config, artifacts)
 }
 
 func writeCustodyTestFile(t *testing.T, path, contents string, mode os.FileMode) {
@@ -182,14 +189,125 @@ func newCustodyTestFixture(t *testing.T) *custodyTestFixture {
 	return f
 }
 
+func custodyR4ConfigRaw(root, revision string) string {
+	return fmt.Sprintf(`{
+  "name": %q,
+  "account_id": "a3f7ae5cc3a22033fa53964e935c413a",
+  "main": %q,
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {"directory": "./dist", "binding": "ASSETS", "run_worker_first": true},
+  "vars": {"SOURCE_REVISION": %q, "ENVIRONMENT": "preview"},
+  "d1_databases": [
+    {"binding": "DB", "migrations_dir": %q},
+    {"binding": "NOTICES_DB", "migrations_dir": %q}
+  ]
+}`, hostbridge.MockTimerR4RehearsalWorkerName, filepath.Join(root, "workers/src/r4-rehearsal-entry.ts"),
+		revision, filepath.Join(root, "workers/migrations-members"), filepath.Join(root, "workers/migrations-notices"))
+}
+
+func custodyPreviewReceiptRaw(revision, fingerprint, profile, config, artifacts, filesRaw string) string {
+	return fmt.Sprintf(`{
+  "kind": "members-preview-build-v1",
+  "sourceFingerprint": %q,
+  "sourceRevision": %q,
+  "sourceDirty": false,
+  "sourceDateEpoch": "0",
+  "configSha256": %q,
+  "buildEnvironment": {"node": "v23.0.0", "platform": "linux", "arch": "x64"},
+  "profileSha256": %q,
+  "artifactsSha256": %q,
+  "files": %s,
+  "recoveryEntry": "member-reload-%s.html"
+}`, fingerprint, revision, config, profile, artifacts, filesRaw, strings.Repeat("0", 64))
+}
+
+func custodyPreviewCustodyRaw(revision, fingerprint, profile, config, wranglerRawSHA, buildReceiptSHA,
+	finalArtifacts, finalFilesRaw, listSHA256 string) string {
+	return fmt.Sprintf(`{
+  "kind": "members-preview-custody-v1",
+  "sourceRevision": %q,
+  "sourceDirty": false,
+  "sourceFingerprint": %q,
+  "profileSha256": %q,
+  "configSha256": %q,
+  "wranglerConfigSha256": %q,
+  "buildReceiptSha256": %q,
+  "artifactsSha256": %q,
+  "files": %s,
+  "original": {"schema": "r4-original-160-injection/v1", "prefix": %q, "files": 71, "bytes": 2853286, "listSha256": %q}
+}`, revision, fingerprint, profile, config, wranglerRawSHA, buildReceiptSHA, finalArtifacts, finalFilesRaw,
+		mockTimerPreviewOriginalPrefix, listSHA256)
+}
+
+func newR4CustodyTestFixture(t *testing.T) *custodyTestFixture {
+	t.Helper()
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(base, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	f := &custodyTestFixture{dir: base, root: filepath.Join(base, "r4-checkout")}
+	revision, fingerprint, profile := strings.Repeat("a", 40), strings.Repeat("c", 64), strings.Repeat("9", 64)
+	preFiles := []string{
+		"assets/app.js", strings.Repeat("2", 64),
+		"index.html", strings.Repeat("3", 64),
+	}
+	finalFiles := []string{
+		"__r4-original-160/index.html", strings.Repeat("5", 64),
+		"assets/app.js", strings.Repeat("2", 64),
+		"index.html", strings.Repeat("3", 64),
+	}
+	preArtifacts := custodyFilesDigest(preFiles...)
+	finalArtifacts := custodyFilesDigest(finalFiles...)
+	configRaw := custodyR4ConfigRaw(f.root, revision)
+	config, err := mockTimerDeployConfigSHA256([]byte(configRaw), f.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	previewReceiptRaw := custodyPreviewReceiptRaw(revision, fingerprint, profile, config, preArtifacts, custodyFilesRaw(preFiles...))
+	custodyRaw := custodyPreviewCustodyRaw(revision, fingerprint, profile, config, sha256Hex([]byte(configRaw)),
+		sha256Hex([]byte(previewReceiptRaw)), finalArtifacts, custodyFilesRaw(finalFiles...), strings.Repeat("6", 64))
+	modules := originalModules("2")
+	manifestRaw, err := custodyManifestRawFor(mockTimerVersionAccount, hostbridge.MockTimerR4RehearsalWorkerName,
+		"index.js", modules, sha256Hex([]byte(previewReceiptRaw)), revision, profile, config, finalArtifacts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	receiptPath := filepath.Join(base, "r4-preview-receipt.json")
+	custodyPath := filepath.Join(base, "r4-preview-custody.json")
+	configFile := filepath.Join(base, "r4-wrangler.json")
+	manifestPath := filepath.Join(base, "r4-modules.json")
+	writeCustodyTestFile(t, receiptPath, previewReceiptRaw, 0o600)
+	writeCustodyTestFile(t, custodyPath, custodyRaw, 0o600)
+	writeCustodyTestFile(t, configFile, configRaw, 0o600)
+	writeCustodyTestFile(t, manifestPath, manifestRaw, 0o600)
+	f.entries = append(f.entries, &custodyTestEntry{
+		receiptPath: receiptPath, custodyPath: custodyPath, configFile: configFile, manifestPath: manifestPath,
+		receiptSHA: sha256Hex([]byte(previewReceiptRaw)), custodySHA: sha256Hex([]byte(custodyRaw)),
+		configSHA: sha256Hex([]byte(configRaw)), manifestSHA: sha256Hex([]byte(manifestRaw)),
+		configRoot: f.root, revision: revision, fingerprint: fingerprint,
+		artifacts: finalArtifacts, config: config, modules: modules,
+	})
+	f.configPath = filepath.Join(base, "custody.json")
+	f.writeConfig(t)
+	return f
+}
+
 func (f *custodyTestFixture) configEntries() []map[string]any {
 	entries := make([]map[string]any, 0, len(f.entries))
 	for _, entry := range f.entries {
-		entries = append(entries, map[string]any{
+		value := map[string]any{
 			"receipt_file": entry.receiptPath, "receipt_sha256": entry.receiptSHA,
 			"config_file": entry.configFile, "config_sha256": entry.configSHA, "config_root": entry.configRoot,
 			"module_manifest_file": entry.manifestPath, "module_manifest_sha256": entry.manifestSHA,
-		})
+		}
+		if entry.custodyPath != "" {
+			value["custody_file"] = entry.custodyPath
+			value["custody_sha256"] = entry.custodySHA
+		}
+		entries = append(entries, value)
 	}
 	return entries
 }
@@ -251,6 +369,24 @@ func (f *custodyTestFixture) rewriteIndex(t *testing.T, mutate func(entries []ma
 	mutate(entries)
 	raw, _ := json.Marshal(map[string]any{"v": 1, "originals": entries})
 	f.writeConfigRaw(t, string(raw))
+}
+
+func (f *custodyTestFixture) custodyRaw(t *testing.T, index int) string {
+	t.Helper()
+	raw, err := os.ReadFile(f.entries[index].custodyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+func (f *custodyTestFixture) rewriteCustody(t *testing.T, index int, raw string, rebind bool) {
+	t.Helper()
+	writeCustodyTestFile(t, f.entries[index].custodyPath, raw, 0o600)
+	if rebind {
+		f.entries[index].custodySHA = sha256Hex([]byte(raw))
+		f.writeConfig(t)
+	}
 }
 
 func (f *custodyTestFixture) rewriteReceipt(t *testing.T, index int, raw string, rebind bool) {
@@ -536,32 +672,150 @@ func TestLoadOriginalRejectsRehearsalConfigTargetWithConsistentDigests(t *testin
 	}
 }
 
-func TestLoadOriginalRejectsR4RehearsalCustodyAsUnsupported(t *testing.T) {
-	f := newCustodyTestFixture(t)
-	newConfigRaw := strings.Replace(f.configFileRaw(t, 0),
-		"mocktimer-members-production", hostbridge.MockTimerR4RehearsalWorkerName, 1)
-	newConfigRaw = strings.Replace(newConfigRaw, `"ENVIRONMENT": "production"`, `"ENVIRONMENT": "preview"`, 1)
-	if newConfigRaw == f.configFileRaw(t, 0) {
-		t.Fatal("R4 config fixture mutation did not apply")
+func TestLoadOriginalMockTimerVersionVerifierSupportsR4PreviewCustody(t *testing.T) {
+	f := newR4CustodyTestFixture(t)
+	verifier, err := LoadOriginalMockTimerVersionVerifier(f.configPath)
+	if err != nil {
+		t.Fatal(err)
 	}
-	f.rewriteConfigFile(t, 0, newConfigRaw, true)
-	// Actual preview receipts have no kind/configSha256 and original-160 files
-	// are injected after the receipt; mirror that shape with synthetic fixture
-	// values rather than fabricating production receipt fields for R4.
-	previewReceipt := fmt.Sprintf(`{
-  "sourceFingerprint": %q,
-  "sourceRevision": %q,
-  "sourceDateEpoch": "0",
-  "profileSha256": %q,
-  "artifactsSha256": %q,
-  "files": %s,
-  "recoveryEntry": %q
-}`, f.entries[0].fingerprint, f.entries[0].revision, strings.Repeat("9", 64), f.entries[0].artifacts,
-		custodyFilesRaw("assets/app.js", strings.Repeat("2", 64), "index.html", strings.Repeat("3", 64)),
-		"member-reload-"+strings.Repeat("0", 64)+".html")
-	f.rewriteReceipt(t, 0, previewReceipt, true)
-	if verifier, err := LoadOriginalMockTimerVersionVerifier(f.configPath); verifier != nil || !errors.Is(err, ErrMockTimerR4CustodyUnsupported) {
-		t.Fatalf("R4 rehearsal custody not refused explicitly: verifier=%v err=%v", verifier, err)
+	if verifier.Target() != hostbridge.MockTimerR4RehearsalTarget {
+		t.Fatalf("R4 custody verifier not bound to R4 target: %+v", verifier.Target())
+	}
+	entry := f.entries[0]
+	metadata := cloudflare.VersionMetadata{
+		ID: "44444444-4444-4444-8444-444444444444", Tag: entry.revision[:12],
+		Message: entry.fingerprint[:12] + " artifacts:" + entry.artifacts[:12],
+	}
+	artifact := cloudflare.WorkerArtifactEvidence{
+		AccountID: mockTimerVersionAccount, Worker: hostbridge.MockTimerR4RehearsalWorkerName,
+		VersionID: metadata.ID, MainModule: "index.js", ModuleInventorySHA256: originalInventoryDigest(entry.modules),
+		Modules: entry.modules, Tag: metadata.Tag, Message: metadata.Message,
+		TagPresent: metadata.Tag != "", MessagePresent: metadata.Message != "",
+	}
+	artifacts, config, verified, err := verifier.VerifyVersion(context.Background(), metadata, artifact)
+	if err != nil || !verified || artifacts != entry.artifacts || config != entry.config {
+		t.Fatalf("R4 preview original not bound: artifacts=%q config=%q verified=%t err=%v", artifacts, config, verified, err)
+	}
+}
+
+func TestLoadOriginalRejectsUnsafeR4Custody(t *testing.T) {
+	cases := map[string]func(t *testing.T, f *custodyTestFixture){
+		"missing custody fields": func(t *testing.T, f *custodyTestFixture) {
+			f.rewriteIndex(t, func(entries []map[string]any) {
+				delete(entries[0], "custody_file")
+				delete(entries[0], "custody_sha256")
+			})
+		},
+		"partial custody fields": func(t *testing.T, f *custodyTestFixture) {
+			f.rewriteIndex(t, func(entries []map[string]any) { delete(entries[0], "custody_sha256") })
+		},
+		"custody path collides with receipt": func(t *testing.T, f *custodyTestFixture) {
+			f.rewriteIndex(t, func(entries []map[string]any) {
+				entries[0]["custody_file"] = entries[0]["receipt_file"]
+				entries[0]["custody_sha256"] = entries[0]["receipt_sha256"]
+			})
+		},
+		"custody file content changed": func(t *testing.T, f *custodyTestFixture) {
+			f.rewriteCustody(t, 0, f.custodyRaw(t, 0)+" ", false)
+		},
+		"custody digest mismatch": func(t *testing.T, f *custodyTestFixture) {
+			f.rewriteIndex(t, func(entries []map[string]any) { entries[0]["custody_sha256"] = strings.Repeat("0", 64) })
+		},
+		"custody file mode unsafe": func(t *testing.T, f *custodyTestFixture) {
+			if err := os.Chmod(f.entries[0].custodyPath, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"candidate receipt content changed": func(t *testing.T, f *custodyTestFixture) {
+			f.rewriteReceipt(t, 0, f.receiptRaw(t, 0)+" ", true)
+		},
+		"production entry with custody fields": func(t *testing.T, f *custodyTestFixture) {
+			path := filepath.Join(f.dir, "unused-custody.json")
+			writeCustodyTestFile(t, path, "{}", 0o600)
+			f.entries[0].custodyPath = path
+			f.entries[0].custodySHA = sha256Hex([]byte("{}"))
+			f.writeConfig(t)
+		},
+	}
+	for name, mutate := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := fixtureForCase(name, t)
+			mutate(t, f)
+			if verifier, err := LoadOriginalMockTimerVersionVerifier(f.configPath); err == nil || verifier != nil {
+				t.Fatal("invalid R4 or custody-flavored protected custody accepted")
+			}
+		})
+	}
+}
+
+func fixtureForCase(name string, t *testing.T) *custodyTestFixture {
+	t.Helper()
+	if name == "production entry with custody fields" {
+		return newCustodyTestFixture(t)
+	}
+	return newR4CustodyTestFixture(t)
+}
+
+func TestOriginalMockTimerR4VersionFromCustodyRejectsUnsafeBindings(t *testing.T) {
+	f := newR4CustodyTestFixture(t)
+	entry := f.entries[0]
+	configRaw := f.configFileRaw(t, 0)
+	receiptRaw, custodyRaw := f.receiptRaw(t, 0), f.custodyRaw(t, 0)
+	if original, _, err := originalMockTimerR4VersionFromCustody([]byte(custodyRaw), []byte(receiptRaw), []byte(configRaw), entry.config); err != nil ||
+		original.Tag != entry.revision[:12] || original.ArtifactsSHA256 != entry.artifacts || original.ConfigSHA256 != entry.config {
+		t.Fatalf("valid R4 custody rejected: original=%+v err=%v", original, err)
+	}
+	replace := func(raw, old, replacement string) string {
+		t.Helper()
+		if !strings.Contains(raw, old) {
+			t.Fatalf("fixture raw missing %q", old)
+		}
+		return strings.Replace(raw, old, replacement, 1)
+	}
+	zero := strings.Repeat("0", 64)
+	mutations := map[string]struct{ receipt, custody string }{
+		"preview wrong kind": {receipt: replace(receiptRaw, `"kind": "members-preview-build-v1"`, `"kind": "members-production-build-v1"`)},
+		"preview dirty":      {receipt: replace(receiptRaw, `"sourceDirty": false`, `"sourceDirty": true`)},
+		"preview unknown field": {receipt: replace(receiptRaw, `"kind": "members-preview-build-v1",`,
+			`"kind": "members-preview-build-v1", "unexpected": true,`)},
+		"preview config digest": {receipt: replace(receiptRaw, `"configSha256": "`+entry.config+`"`, `"configSha256": "`+zero+`"`)},
+		"custody wrong kind":    {custody: replace(custodyRaw, `"kind": "members-preview-custody-v1"`, `"kind": "other"`)},
+		"custody dirty":         {custody: replace(custodyRaw, `"sourceDirty": false`, `"sourceDirty": true`)},
+		"custody unknown field": {custody: replace(custodyRaw, `"kind": "members-preview-custody-v1",`,
+			`"kind": "members-preview-custody-v1", "unexpected": true,`)},
+		"custody config digest": {custody: replace(custodyRaw, `"configSha256": "`+entry.config+`"`,
+			`"configSha256": "`+zero+`"`)},
+		"custody source revision": {custody: replace(custodyRaw, `"sourceRevision": "`+entry.revision+`"`,
+			`"sourceRevision": "`+strings.Repeat("a", 39)+`b"`)},
+		"custody source fingerprint": {custody: replace(custodyRaw, `"sourceFingerprint": "`+entry.fingerprint+`"`,
+			`"sourceFingerprint": "`+strings.Repeat("c", 63)+`d"`)},
+		"custody build receipt hash": {custody: replace(custodyRaw, `"buildReceiptSha256": "`+sha256Hex([]byte(receiptRaw))+`"`,
+			`"buildReceiptSha256": "`+zero+`"`)},
+		"custody wrangler hash": {custody: replace(custodyRaw, `"wranglerConfigSha256": "`+sha256Hex([]byte(configRaw))+`"`,
+			`"wranglerConfigSha256": "`+zero+`"`)},
+		"custody artifacts digest": {custody: replace(custodyRaw, `"artifactsSha256": "`+entry.artifacts+`"`,
+			`"artifactsSha256": "`+zero+`"`)},
+		"custody profile mismatch": {custody: replace(custodyRaw, `"profileSha256": "`+strings.Repeat("9", 64)+`"`,
+			`"profileSha256": "`+zero+`"`)},
+		"custody original prefix": {custody: replace(custodyRaw, `"prefix": "/__r4-original-160"`, `"prefix": "/__other"`)},
+		"custody original files":  {custody: replace(custodyRaw, `"files": 71`, `"files": 70`)},
+		"custody original bytes":  {custody: replace(custodyRaw, `"bytes": 2853286`, `"bytes": 1`)},
+		"custody original malformed list hash": {custody: replace(custodyRaw, `"listSha256": "`+strings.Repeat("6", 64)+`"`,
+			`"listSha256": "not-a-digest"`)},
+	}
+	for name, mutation := range mutations {
+		t.Run(name, func(t *testing.T) {
+			receipt, custody := receiptRaw, custodyRaw
+			if mutation.receipt != "" {
+				receipt = mutation.receipt
+			}
+			if mutation.custody != "" {
+				custody = mutation.custody
+			}
+			if _, _, err := originalMockTimerR4VersionFromCustody([]byte(custody), []byte(receipt), []byte(configRaw), entry.config); err == nil {
+				t.Fatal("invalid R4 custody binding accepted")
+			}
+		})
 	}
 }
 
