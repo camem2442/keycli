@@ -3,8 +3,8 @@ package hostbridge
 // Review-only wire contract shared with MockTimer and workspace-infra.
 // The upload and activation names are classified in operationTable, but the
 // production Product loader refuses them unless the host supplies a pinned
-// port factory; the operating gateway, installed host wiring and common
-// resource enrollment remain closed.
+// port factory; the installed host supplies one only through a protected
+// configuration, and common resource fencing across hosts remains open.
 import (
 	"bytes"
 	"crypto/sha256"

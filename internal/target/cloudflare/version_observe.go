@@ -14,6 +14,9 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/camem2442/keycli/internal/config"
+	"github.com/camem2442/keycli/internal/testhooks"
 )
 
 // VersionRESTObserver reads version and deployment metadata from Cloudflare.
@@ -22,6 +25,7 @@ import (
 type VersionRESTObserver struct {
 	client *http.Client
 	token  string
+	origin string
 }
 
 type VersionPercentage struct {
@@ -59,14 +63,39 @@ func NewVersionRESTObserver(token string) (*VersionRESTObserver, error) {
 		TLSNextProto:        map[string]func(string, *tls.Conn) http.RoundTripper{},
 		TLSHandshakeTimeout: 10 * time.Second,
 	}
-	return newVersionRESTObserver(token, transport)
+	origin, err := observerAPIOrigin()
+	if err != nil {
+		return nil, err
+	}
+	return newVersionRESTObserverAt(token, transport, origin)
+}
+
+// observerAPIOrigin keeps the production API origin fixed. The test-only
+// override requires the kc_testhooks build tag (or explicit config hook) and
+// still rejects credentials, paths, queries and fragments.
+func observerAPIOrigin() (string, error) {
+	raw := testhooks.Env(config.Config{}, "KC_TEST_CLOUDFLARE_API_ORIGIN")
+	if raw == "" {
+		return cloudflareAPIOrigin, nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" ||
+		u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+		return "", errors.New("invalid Cloudflare observer API origin")
+	}
+	return u.Scheme + "://" + u.Host, nil
 }
 
 func newVersionRESTObserver(token string, transport http.RoundTripper) (*VersionRESTObserver, error) {
-	if token == "" || len(token) > 4096 || strings.ContainsAny(token, "\r\n ") || transport == nil {
+	return newVersionRESTObserverAt(token, transport, cloudflareAPIOrigin)
+}
+
+func newVersionRESTObserverAt(token string, transport http.RoundTripper, origin string) (*VersionRESTObserver, error) {
+	if token == "" || len(token) > 4096 || strings.ContainsAny(token, "\r\n ") || transport == nil ||
+		origin == "" {
 		return nil, errors.New("invalid Cloudflare read-only observer credential")
 	}
-	return &VersionRESTObserver{token: token, client: &http.Client{
+	return &VersionRESTObserver{token: token, origin: origin, client: &http.Client{
 		Transport: transport, Timeout: 20 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}, nil
@@ -198,8 +227,15 @@ func (o *VersionRESTObserver) get(ctx context.Context, path string, dst any) err
 // Artifact code readback has a distinct explicit byte ceiling. Keep the
 // existing small metadata/secret observer ceiling unchanged.
 func (o *VersionRESTObserver) getBounded(ctx context.Context, path string, dst any, limit int64) error {
-	u, err := url.Parse(cloudflareAPIOrigin + path)
-	if err != nil || u.Host != "api.cloudflare.com" || u.Scheme != "https" {
+	origin := o.origin
+	if origin == "" {
+		origin = cloudflareAPIOrigin
+	}
+	base, err := url.Parse(origin)
+	u, parseErr := url.Parse(origin + path)
+	if err != nil || parseErr != nil || base.Host == "" || (base.Scheme != "https" && base.Scheme != "http") ||
+		u.User != nil || u.Host != base.Host || u.Scheme != base.Scheme ||
+		(base.Path != "" && !strings.HasPrefix(u.Path, strings.TrimSuffix(base.Path, "/")+"/")) {
 		return errors.New("invalid Cloudflare GET endpoint")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)

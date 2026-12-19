@@ -17,6 +17,7 @@ type operationalOptions struct {
 	generation                                 int64
 	ttl                                        time.Duration
 	authorityConfig, productConfig, readConfig string
+	mockTimerConfig                            string
 }
 
 func runOperational(opts operationalOptions) {
@@ -32,7 +33,15 @@ func runOperational(opts operationalOptions) {
 	if err != nil || authority.Registry == nil || authority.Admitter == nil || authority.Execution == nil {
 		log.Fatal("operational gateway requires protected Authority configuration and guarded execution")
 	}
-	product, err := providers.LoadProduct(opts.productConfig, authority)
+	var productOptions []providers.ProductOption
+	if opts.mockTimerConfig != "" {
+		factory, err := providers.LoadMockTimerVersionPortFactory(opts.mockTimerConfig)
+		if err != nil {
+			log.Fatal("invalid or unsafe operational MockTimer host configuration")
+		}
+		productOptions = append(productOptions, providers.WithMockTimerVersionPort(factory))
+	}
+	product, err := providers.LoadProduct(opts.productConfig, authority, productOptions...)
 	if err != nil {
 		log.Fatal("invalid or unsafe operational provider configuration")
 	}
@@ -61,10 +70,16 @@ func runOperational(opts operationalOptions) {
 	if err := ring.IssueClaim(context.Background(), claims, identity, opts.keyOut); err != nil {
 		log.Fatal("operational session issuance failed")
 	}
+	mockTimerVersions := product.MockTimerVersions()
+	var rotationActions effectgateway.RotationResolver
+	if mockTimerVersions == nil {
+		rotationActions = product
+	}
 	gateway := &effectgateway.Gateway{
 		Operational: true,
 		Claims:      claims, Keys: ring, Authority: authority, Journal: journal.Store{Root: opts.journal},
-		RotationActions: product, ReadAuthority: readAuthority, RecoveryObserver: product,
+		MockTimerVersions: mockTimerVersions, RotationActions: rotationActions,
+		ReadAuthority: readAuthority, RecoveryObserver: product,
 	}
 	serve(listener, gateway, ring.RevokeAll)
 }
