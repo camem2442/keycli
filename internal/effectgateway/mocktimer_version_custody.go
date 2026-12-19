@@ -94,7 +94,7 @@ func loadMockTimerVersionOriginalCustody(raw json.RawMessage) (MockTimerVersionO
 	if err != nil || sha256Hex(receiptRaw) != receiptSHA256 {
 		return result, errMockTimerVersionCustody
 	}
-	original, err := originalMockTimerVersionFromReceipt(receiptRaw)
+	original, receiptBinding, err := originalMockTimerVersionFromReceipt(receiptRaw)
 	if err != nil {
 		return result, errMockTimerVersionCustody
 	}
@@ -102,15 +102,24 @@ func loadMockTimerVersionOriginalCustody(raw json.RawMessage) (MockTimerVersionO
 	if err != nil || sha256Hex(configRaw) != configSHA256 {
 		return result, errMockTimerVersionCustody
 	}
-	normalizedConfigSHA256, err := mockTimerDeployConfigSHA256(configRaw, configRoot)
+	normalizedConfigSHA256, configTree, err := mockTimerDeployConfigDigest(configRaw, configRoot)
 	if err != nil || normalizedConfigSHA256 != original.ConfigSHA256 {
+		return result, errMockTimerVersionCustody
+	}
+	identity, err := mockTimerProductionConfigIdentity(configTree)
+	if err != nil || identity.AccountID != mockTimerVersionAccount ||
+		identity.WorkerName != mockTimerVersionWorker || identity.Environment != "production" {
 		return result, errMockTimerVersionCustody
 	}
 	manifestRaw, err := ReadPrivateFile(manifestFile, maxMockTimerModuleManifest)
 	if err != nil || sha256Hex(manifestRaw) != manifestSHA256 {
 		return result, errMockTimerVersionCustody
 	}
-	mainModule, modules, err := decodeMockTimerModuleManifest(manifestRaw)
+	mainModule, modules, err := decodeMockTimerModuleManifest(manifestRaw, mockTimerModuleManifestBinding{
+		SourceRevision: receiptBinding.SourceRevision, ReceiptSHA256: receiptSHA256,
+		ProfileSHA256: receiptBinding.ProfileSHA256, ConfigSHA256: original.ConfigSHA256,
+		ArtifactsSHA256: original.ArtifactsSHA256,
+	})
 	if err != nil {
 		return result, errMockTimerVersionCustody
 	}
@@ -134,8 +143,13 @@ func sha256Hex(raw []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func originalMockTimerVersionFromReceipt(raw []byte) (MockTimerVersionOriginal, error) {
+type mockTimerReceiptBinding struct {
+	SourceRevision, ProfileSHA256 string
+}
+
+func originalMockTimerVersionFromReceipt(raw []byte) (MockTimerVersionOriginal, mockTimerReceiptBinding, error) {
 	var result MockTimerVersionOriginal
+	var binding mockTimerReceiptBinding
 	var kind, revision, fingerprint, artifacts, config string
 	var sourceDirty *bool
 	var filesRaw, sourceDateEpoch, priorRetention json.RawMessage
@@ -153,13 +167,14 @@ func originalMockTimerVersionFromReceipt(raw []byte) (MockTimerVersionOriginal, 
 	}) || kind != "members-production-build-v1" || sourceDirty == nil || *sourceDirty ||
 		!mockTimerReceiptRevision.MatchString(revision) || !mockTimerReceiptDigest.MatchString(fingerprint) ||
 		!mockTimerReceiptDigest.MatchString(artifacts) || !mockTimerReceiptDigest.MatchString(config) ||
+		!mockTimerReceiptDigest.MatchString(profileSHA256) ||
 		verifyMockTimerReceiptFiles(filesRaw, artifacts) != nil {
-		return result, errMockTimerVersionCustody
+		return result, binding, errMockTimerVersionCustody
 	}
 	return MockTimerVersionOriginal{
 		Tag: revision[:12], Message: fingerprint[:12] + " artifacts:" + artifacts[:12],
 		ArtifactsSHA256: artifacts, ConfigSHA256: config,
-	}, nil
+	}, mockTimerReceiptBinding{SourceRevision: revision, ProfileSHA256: profileSHA256}, nil
 }
 
 // verifyMockTimerReceiptFiles reproduces MockTimer's compact
@@ -230,13 +245,25 @@ func validMockTimerReceiptFilePath(name string) bool {
 	return true
 }
 
-func decodeMockTimerModuleManifest(raw []byte) (string, []cloudflare.WorkerModuleEvidence, error) {
+type mockTimerModuleManifestBinding struct {
+	SourceRevision, ReceiptSHA256, ProfileSHA256, ConfigSHA256, ArtifactsSHA256 string
+}
+
+func decodeMockTimerModuleManifest(raw []byte, binding mockTimerModuleManifestBinding) (string, []cloudflare.WorkerModuleEvidence, error) {
 	var version int
-	var mainModule string
+	var accountID, workerName, sourceRevision, receiptSHA256 string
+	var profileSHA256, configSHA256, artifactsSHA256, mainModule string
 	var entries []json.RawMessage
 	if len(raw) == 0 || !utf8.Valid(raw) || !decodeAuthorityObject(raw, map[string]any{
-		"v": &version, "main_module": &mainModule, "modules": &entries,
-	}, nil) || version != 1 || len(entries) == 0 || len(entries) > maxMockTimerModules {
+		"v": &version, "account_id": &accountID, "worker_name": &workerName,
+		"source_revision": &sourceRevision, "build_receipt_sha256": &receiptSHA256,
+		"profile_sha256": &profileSHA256, "config_sha256": &configSHA256,
+		"artifacts_sha256": &artifactsSHA256, "main_module": &mainModule, "modules": &entries,
+	}, nil) || version != 1 || len(entries) == 0 || len(entries) > maxMockTimerModules ||
+		accountID != mockTimerVersionAccount || workerName != mockTimerVersionWorker ||
+		sourceRevision != binding.SourceRevision || receiptSHA256 != binding.ReceiptSHA256 ||
+		profileSHA256 != binding.ProfileSHA256 || configSHA256 != binding.ConfigSHA256 ||
+		artifactsSHA256 != binding.ArtifactsSHA256 {
 		return "", nil, errMockTimerVersionCustody
 	}
 	modules := make([]cloudflare.WorkerModuleEvidence, 0, len(entries))

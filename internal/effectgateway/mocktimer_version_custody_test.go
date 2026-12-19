@@ -36,7 +36,7 @@ func custodyConfigRaw(root, revision string) string {
   "main": %q,
   "compatibility_flags": ["nodejs_compat"],
   "assets": {"directory": "./dist", "binding": "ASSETS", "run_worker_first": true},
-  "vars": {"SOURCE_REVISION": %q, "LEGACY_ROUTING": "on"},
+  "vars": {"SOURCE_REVISION": %q, "LEGACY_ROUTING": "on", "ENVIRONMENT": "production"},
   "d1_databases": [{"binding": "DB", "migrations_dir": %q}]
 }`, filepath.Join(root, "workers/src/index.ts"), revision, filepath.Join(root, "workers/migrations-members"))
 }
@@ -85,7 +85,8 @@ func custodyReceiptRaw(revision, fingerprint, artifacts, config, filesRaw string
 }`, revision, fingerprint, strings.Repeat("9", 64), config, artifacts, filesRaw, strings.Repeat("0", 64), strings.Repeat("8", 64))
 }
 
-func custodyManifestRaw(main string, modules []cloudflare.WorkerModuleEvidence) (string, error) {
+func custodyManifestRaw(main string, modules []cloudflare.WorkerModuleEvidence,
+	receiptSHA, revision, profile, config, artifacts string) (string, error) {
 	entries := make([]map[string]any, 0, len(modules))
 	for _, module := range modules {
 		entries = append(entries, map[string]any{
@@ -93,7 +94,12 @@ func custodyManifestRaw(main string, modules []cloudflare.WorkerModuleEvidence) 
 			"size": module.Size, "sha256": module.SHA256,
 		})
 	}
-	raw, err := json.Marshal(map[string]any{"v": 1, "main_module": main, "modules": entries})
+	raw, err := json.Marshal(map[string]any{
+		"v": 1, "account_id": mockTimerVersionAccount, "worker_name": mockTimerVersionWorker,
+		"source_revision": revision, "build_receipt_sha256": receiptSHA,
+		"profile_sha256": profile, "config_sha256": config, "artifacts_sha256": artifacts,
+		"main_module": main, "modules": entries,
+	})
 	return string(raw), err
 }
 
@@ -151,7 +157,8 @@ func newCustodyTestFixture(t *testing.T) *custodyTestFixture {
 		}
 		receiptRaw := custodyReceiptRaw(spec.revision, spec.fingerprint, artifacts, config,
 			custodyFilesRaw(spec.files...))
-		manifestRaw, err := custodyManifestRaw("index.js", spec.modules)
+		manifestRaw, err := custodyManifestRaw("index.js", spec.modules,
+			sha256Hex([]byte(receiptRaw)), spec.revision, strings.Repeat("9", 64), config, artifacts)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -261,6 +268,20 @@ func (f *custodyTestFixture) rewriteManifest(t *testing.T, index int, raw string
 		f.entries[index].manifestSHA = sha256Hex([]byte(raw))
 		f.writeConfig(t)
 	}
+}
+
+func (f *custodyTestFixture) rewriteManifestFields(t *testing.T, index int, mutate func(map[string]any)) {
+	t.Helper()
+	var fields map[string]any
+	if err := json.Unmarshal([]byte(f.manifestRaw(t, index)), &fields); err != nil {
+		t.Fatal(err)
+	}
+	mutate(fields)
+	raw, err := json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.rewriteManifest(t, index, string(raw), true)
 }
 
 func TestLoadOriginalMockTimerVersionVerifierFromProtectedCustody(t *testing.T) {
@@ -397,6 +418,30 @@ func TestLoadOriginalMockTimerVersionVerifierRejectsUnsafeCustody(t *testing.T) 
 				custodyFilesDigest(), f.entries[0].config, "{}")
 			f.rewriteReceipt(t, 0, raw, true)
 		},
+		"manifest wrong account": func(t *testing.T, f *custodyTestFixture) {
+			f.rewriteManifestFields(t, 0, func(m map[string]any) { m["account_id"] = "other-account" })
+		},
+		"manifest wrong worker": func(t *testing.T, f *custodyTestFixture) {
+			f.rewriteManifestFields(t, 0, func(m map[string]any) { m["worker_name"] = "mocktimer-r4-rehearsal" })
+		},
+		"manifest wrong source revision": func(t *testing.T, f *custodyTestFixture) {
+			f.rewriteManifestFields(t, 0, func(m map[string]any) { m["source_revision"] = strings.Repeat("7", 40) })
+		},
+		"manifest wrong build receipt hash": func(t *testing.T, f *custodyTestFixture) {
+			f.rewriteManifestFields(t, 0, func(m map[string]any) { m["build_receipt_sha256"] = strings.Repeat("7", 64) })
+		},
+		"manifest wrong profile hash": func(t *testing.T, f *custodyTestFixture) {
+			f.rewriteManifestFields(t, 0, func(m map[string]any) { m["profile_sha256"] = strings.Repeat("7", 64) })
+		},
+		"manifest wrong config hash": func(t *testing.T, f *custodyTestFixture) {
+			f.rewriteManifestFields(t, 0, func(m map[string]any) { m["config_sha256"] = strings.Repeat("7", 64) })
+		},
+		"manifest wrong artifacts hash": func(t *testing.T, f *custodyTestFixture) {
+			f.rewriteManifestFields(t, 0, func(m map[string]any) { m["artifacts_sha256"] = strings.Repeat("7", 64) })
+		},
+		"manifest missing receipt binding": func(t *testing.T, f *custodyTestFixture) {
+			f.rewriteManifestFields(t, 0, func(m map[string]any) { delete(m, "build_receipt_sha256") })
+		},
 		"manifest wrong version": func(t *testing.T, f *custodyTestFixture) {
 			raw := strings.Replace(f.manifestRaw(t, 0), `"v":1`, `"v":2`, 1)
 			f.rewriteManifest(t, 0, raw, true)
@@ -456,6 +501,34 @@ func TestLoadOriginalMockTimerVersionVerifierRejectsUnsafeCustody(t *testing.T) 
 	f := newCustodyTestFixture(t)
 	if _, err := LoadOriginalMockTimerVersionVerifier(f.configPath); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestLoadOriginalRejectsRehearsalConfigTargetWithConsistentDigests(t *testing.T) {
+	f := newCustodyTestFixture(t)
+	oldConfigDigest := f.entries[0].config
+	newConfigRaw := strings.Replace(f.configFileRaw(t, 0),
+		"mocktimer-members-production", "mocktimer-members-rehearsal", 1)
+	newConfigDigest, err := mockTimerDeployConfigSHA256([]byte(newConfigRaw), f.root)
+	if err != nil || newConfigDigest == oldConfigDigest {
+		t.Fatalf("unexpected config digest change: %v", err)
+	}
+	newReceiptRaw := strings.Replace(f.receiptRaw(t, 0), oldConfigDigest, newConfigDigest, 1)
+	if newReceiptRaw == f.receiptRaw(t, 0) {
+		t.Fatal("receipt config digest not replaced")
+	}
+	f.entries[0].configSHA = sha256Hex([]byte(newConfigRaw))
+	f.entries[0].config = newConfigDigest
+	f.entries[0].receiptSHA = sha256Hex([]byte(newReceiptRaw))
+	writeCustodyTestFile(t, f.entries[0].receiptPath, newReceiptRaw, 0o600)
+	f.rewriteManifestFields(t, 0, func(m map[string]any) {
+		m["config_sha256"] = newConfigDigest
+		m["build_receipt_sha256"] = f.entries[0].receiptSHA
+	})
+	writeCustodyTestFile(t, f.entries[0].configFile, newConfigRaw, 0o600)
+	f.writeConfig(t)
+	if verifier, err := LoadOriginalMockTimerVersionVerifier(f.configPath); err == nil || verifier != nil {
+		t.Fatal("rehearsal config target accepted as production original")
 	}
 }
 
