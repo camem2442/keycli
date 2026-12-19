@@ -29,8 +29,11 @@ single allow policy nests the Worker script resource under the account:
 The existing 5 minute–24 hour expiry window, one-shot `SecretSink` custody and
 unknown-effect semantics are unchanged; account-wide methods are unchanged.
 `provideridentity.Reader` adds independent readback checks for the pinned
-individual-Workers permission-group scope, the issued token's exact nested policy
-and the Worker script name/tag mapping (`VerifyWorkerScriptTag`). Revocation
+individual-Workers permission-group scope (requiring one of the reviewed
+Individual Workers role names and one selectable Worker-script scope), the issued
+token's exact nested policy, active status and future matching expiry, and the
+Worker script name/tag mapping (`VerifyWorkerScriptTag`). Expired or mismatched
+tokens, unapproved group names and extra resource keys fail closed. Revocation
 still uses `DeleteCloudflareAccountToken` with the exact token ID after identity
 verification. These are synthetic transport tests only; no credential was read,
 no token was issued or revoked, and no owner host binding is installed.
@@ -39,11 +42,14 @@ Evidence boundary: Cloudflare's Create Token API documents token expiry and the
 nested `resources` object variant; List Permission Groups documents the scoped
 inventory read; Workers roles and permissions (2026-11-25) and the Workers for
 Platforms scoped-token example document Individual Workers roles and nested
-account resource keys. The individual Worker script key and permission-group ID
-remain pinned from the reviewed plan/host configuration rather than inferred
-from provider labels. List Worker Scripts (marked deprecated in the 2027 API
-docs) documents `tag` as the immutable script ID; this check must be revisited
-before operating admission if the endpoint changes.
+account resource keys. The exact Worker-script nested resource key shape and
+permission-group ID are **NOT VERIFIED** against a live Cloudflare token API in
+this change; `IssueCloudflareWorkerToken` keys the policy by the immutable
+Worker `tag`, while the reviewed plan/host configuration pins both the tag and
+group ID. Treat a real issuance as HOLD until separately authorized live
+verification proves that shape. List Worker Scripts (marked deprecated in the
+2027 API docs) documents `tag` as the immutable script ID; this check must be
+revisited before operating admission if the endpoint changes.
 
 OCI signing occurs **after** method/path/body/`If-Match` is fixed. Oracle's current management API requires a signer correctly scoped to the tenancy, Region, Vault Secret and ETag. An OCI version created as Pending is not automatically a verified new Current version.
 

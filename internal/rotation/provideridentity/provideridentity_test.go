@@ -350,6 +350,7 @@ func TestCloudflareIndividualWorkersGroupVerification(t *testing.T) {
 		allowed bool
 	}{
 		{name: "approved scoped group", entries: []map[string]any{{"id": group, "name": "Individual Workers Editor", "scopes": []string{CloudflareWorkerScriptResource}, "is_selectable": true}}, allowed: true},
+		{name: "unapproved group name", entries: []map[string]any{{"id": group, "name": "Workers Scripts Edit", "scopes": []string{CloudflareWorkerScriptResource}, "is_selectable": true}}},
 		{name: "account scope", entries: []map[string]any{{"id": group, "name": "Workers Scripts Edit", "scopes": []string{"com.cloudflare.api.account"}, "is_selectable": true}}},
 		{name: "not selectable", entries: []map[string]any{{"id": group, "name": "Individual Workers Editor", "scopes": []string{CloudflareWorkerScriptResource}, "is_selectable": false}}},
 		{name: "missing name", entries: []map[string]any{{"id": group, "scopes": []string{CloudflareWorkerScriptResource}, "is_selectable": true}}},
@@ -461,6 +462,24 @@ func TestCloudflareIssuedWorkerTokenVerification(t *testing.T) {
 			}
 		})
 	}
+	t.Run("expired-token", func(t *testing.T) {
+		past := time.Now().UTC().Truncate(time.Second).Add(-time.Minute)
+		reader := readerFor(t, func(*http.Request) (*http.Response, error) {
+			raw, err := json.Marshal(map[string]any{"success": true, "result": map[string]any{
+				"id": token, "name": name, "status": "active", "expires_on": past.Format(time.RFC3339),
+				"policies": []any{map[string]any{"effect": "allow",
+					"resources":         map[string]any{"com.cloudflare.api.account." + account: map[string]any{CloudflareWorkerScriptResource + "." + workerID: "*"}},
+					"permission_groups": []any{map[string]any{"id": group}}}},
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return ok(string(raw)), nil
+		})
+		if err := reader.VerifyIssuedWorkerToken(context.Background(), account, token, name, group, workerID, past); err == nil {
+			t.Fatal("expired issued worker token accepted")
+		}
+	})
 	reader := readerFor(t, func(*http.Request) (*http.Response, error) {
 		t.Fatal("invalid issued worker token input reached HTTP")
 		return nil, nil
@@ -475,6 +494,7 @@ func TestCloudflareIssuedWorkerTokenVerification(t *testing.T) {
 		{account, token, name, "bad", workerID, expiresAt},
 		{account, token, name, group, "bad", expiresAt},
 		{account, token, name, group, workerID, time.Time{}},
+		{account, token, name, group, workerID, time.Now().Add(-time.Minute)},
 	} {
 		if err := reader.VerifyIssuedWorkerToken(context.Background(), tc.account, tc.token, tc.name, tc.group, tc.workerID, tc.expiresAt); err == nil {
 			t.Fatal("invalid issued worker token input accepted")

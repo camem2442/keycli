@@ -168,8 +168,9 @@ func (r Reader) VerifyWorkersRuntimeGroup(ctx context.Context, account, group st
 }
 
 // VerifyIndividualWorkersGroup checks a host-pinned permission group against
-// the account inventory. It requires one selectable group scoped only to the
-// Worker script resource family; the caller still pins the exact reviewed ID.
+// the account inventory. It requires one selectable group with a reviewed
+// Individual Workers role name scoped only to the Worker script resource
+// family; the caller still pins the exact reviewed ID.
 func (r Reader) VerifyIndividualWorkersGroup(ctx context.Context, account, group string) error {
 	invalid := errors.New("Cloudflare individual Workers permission group unavailable or changed")
 	if !hex32(account) || !hex32(group) {
@@ -193,7 +194,13 @@ func (r Reader) VerifyIndividualWorkersGroup(ctx context.Context, account, group
 			continue
 		}
 		matches++
-		if entry.Name == "" || !entry.Selectable || len(entry.Scopes) != 1 || entry.Scopes[0] != CloudflareWorkerScriptResource {
+		switch entry.Name {
+		case "Individual Workers Admin", "Individual Workers Editor",
+			"Individual Workers Content Read-Only", "Individual Workers Metadata Read-Only":
+		default:
+			return invalid
+		}
+		if !entry.Selectable || len(entry.Scopes) != 1 || entry.Scopes[0] != CloudflareWorkerScriptResource {
 			return invalid
 		}
 	}
@@ -205,7 +212,9 @@ func (r Reader) VerifyIndividualWorkersGroup(ctx context.Context, account, group
 
 // VerifyWorkerScriptTag checks that one exact Worker script name maps to the
 // pinned immutable provider tag. The List Worker Scripts endpoint documents
-// this field; it is source-only verification, not a live provider acceptance.
+// this field and is marked deprecated in the 2027 API documentation; an
+// unavailable or changed response fails closed. A live host must revisit this
+// check before operating admission.
 func (r Reader) VerifyWorkerScriptTag(ctx context.Context, account, workerName, workerID string) error {
 	invalid := errors.New("Cloudflare Worker script identity unavailable or changed")
 	if !hex32(account) || !hex32(workerID) || !exactPart(workerName) || !noWildcard(workerName) {
@@ -242,7 +251,8 @@ func (r Reader) VerifyWorkerScriptTag(ctx context.Context, account, workerName, 
 // read client. Flat or account-wide resource forms are rejected.
 func (r Reader) VerifyIssuedWorkerToken(ctx context.Context, account, token, name, group, workerID string, expiresAt time.Time) error {
 	invalid := errors.New("Cloudflare issued worker token identity unavailable or changed")
-	if !hex32(account) || !hex32(token) || !hex32(group) || !hex32(workerID) || !noWildcard(name) || expiresAt.IsZero() {
+	if !hex32(account) || !hex32(token) || !hex32(group) || !hex32(workerID) || !noWildcard(name) ||
+		expiresAt.IsZero() || !expiresAt.After(time.Now()) {
 		return invalid
 	}
 	var observed struct {
@@ -266,7 +276,7 @@ func (r Reader) VerifyIssuedWorkerToken(ctx context.Context, account, token, nam
 	}
 	got := observed.Result
 	expiry, err := time.Parse(time.RFC3339, got.ExpiresOn)
-	if err != nil || !expiry.Equal(expiresAt.UTC().Truncate(time.Second)) ||
+	if err != nil || !expiry.After(time.Now()) || !expiry.Equal(expiresAt.UTC().Truncate(time.Second)) ||
 		got.ID != token || got.Name != name || got.Status != "active" || len(got.Policies) != 1 {
 		return invalid
 	}
