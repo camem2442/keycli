@@ -14,17 +14,31 @@ import (
 )
 
 type custodyTestEntry struct {
-	receiptPath, manifestPath string
-	receiptSHA, manifestSHA   string
-	revision, fingerprint     string
-	artifacts, config         string
-	modules                   []cloudflare.WorkerModuleEvidence
+	receiptPath, configFile, manifestPath string
+	receiptSHA, configSHA, manifestSHA    string
+	configRoot                            string
+	revision, fingerprint                 string
+	artifacts, config                     string
+	modules                               []cloudflare.WorkerModuleEvidence
 }
 
 type custodyTestFixture struct {
 	dir        string
+	root       string
 	configPath string
 	entries    []*custodyTestEntry
+}
+
+func custodyConfigRaw(root, revision string) string {
+	return fmt.Sprintf(`{
+  "name": "mocktimer-members-production",
+  "account_id": "a3f7ae5cc3a22033fa53964e935c413a",
+  "main": %q,
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {"directory": "./dist", "binding": "ASSETS", "run_worker_first": true},
+  "vars": {"SOURCE_REVISION": %q, "LEGACY_ROUTING": "on"},
+  "d1_databases": [{"binding": "DB", "migrations_dir": %q}]
+}`, filepath.Join(root, "workers/src/index.ts"), revision, filepath.Join(root, "workers/migrations-members"))
 }
 
 func custodyFilesDigest(pairs ...string) string {
@@ -102,7 +116,7 @@ func newCustodyTestFixture(t *testing.T) *custodyTestFixture {
 	if err := os.Chmod(base, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	f := &custodyTestFixture{dir: base}
+	f := &custodyTestFixture{dir: base, root: filepath.Join(base, "original-checkout")}
 	specs := []struct {
 		prefix      string
 		revision    string
@@ -130,7 +144,11 @@ func newCustodyTestFixture(t *testing.T) *custodyTestFixture {
 	}
 	for _, spec := range specs {
 		artifacts := custodyFilesDigest(spec.files...)
-		config := strings.Repeat("f", 64)
+		configRaw := custodyConfigRaw(f.root, spec.revision)
+		config, err := mockTimerDeployConfigSHA256([]byte(configRaw), f.root)
+		if err != nil {
+			t.Fatal(err)
+		}
 		receiptRaw := custodyReceiptRaw(spec.revision, spec.fingerprint, artifacts, config,
 			custodyFilesRaw(spec.files...))
 		manifestRaw, err := custodyManifestRaw("index.js", spec.modules)
@@ -138,12 +156,15 @@ func newCustodyTestFixture(t *testing.T) *custodyTestFixture {
 			t.Fatal(err)
 		}
 		receiptPath := filepath.Join(base, spec.prefix+"-receipt.json")
+		configFile := filepath.Join(base, spec.prefix+"-wrangler.json")
 		manifestPath := filepath.Join(base, spec.prefix+"-modules.json")
 		writeCustodyTestFile(t, receiptPath, receiptRaw, 0o600)
+		writeCustodyTestFile(t, configFile, configRaw, 0o600)
 		writeCustodyTestFile(t, manifestPath, manifestRaw, 0o600)
 		f.entries = append(f.entries, &custodyTestEntry{
-			receiptPath: receiptPath, manifestPath: manifestPath,
-			receiptSHA: sha256Hex([]byte(receiptRaw)), manifestSHA: sha256Hex([]byte(manifestRaw)),
+			receiptPath: receiptPath, configFile: configFile, manifestPath: manifestPath,
+			receiptSHA: sha256Hex([]byte(receiptRaw)), configSHA: sha256Hex([]byte(configRaw)),
+			manifestSHA: sha256Hex([]byte(manifestRaw)), configRoot: f.root,
 			revision: spec.revision, fingerprint: spec.fingerprint,
 			artifacts: artifacts, config: config, modules: spec.modules,
 		})
@@ -158,6 +179,7 @@ func (f *custodyTestFixture) configEntries() []map[string]any {
 	for _, entry := range f.entries {
 		entries = append(entries, map[string]any{
 			"receipt_file": entry.receiptPath, "receipt_sha256": entry.receiptSHA,
+			"config_file": entry.configFile, "config_sha256": entry.configSHA, "config_root": entry.configRoot,
 			"module_manifest_file": entry.manifestPath, "module_manifest_sha256": entry.manifestSHA,
 		})
 	}
@@ -195,6 +217,32 @@ func (f *custodyTestFixture) manifestRaw(t *testing.T, index int) string {
 		t.Fatal(err)
 	}
 	return string(raw)
+}
+
+func (f *custodyTestFixture) configFileRaw(t *testing.T, index int) string {
+	t.Helper()
+	raw, err := os.ReadFile(f.entries[index].configFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+func (f *custodyTestFixture) rewriteConfigFile(t *testing.T, index int, raw string, rebind bool) {
+	t.Helper()
+	writeCustodyTestFile(t, f.entries[index].configFile, raw, 0o600)
+	if rebind {
+		f.entries[index].configSHA = sha256Hex([]byte(raw))
+		f.writeConfig(t)
+	}
+}
+
+func (f *custodyTestFixture) rewriteIndex(t *testing.T, mutate func(entries []map[string]any)) {
+	t.Helper()
+	entries := f.configEntries()
+	mutate(entries)
+	raw, _ := json.Marshal(map[string]any{"v": 1, "originals": entries})
+	f.writeConfigRaw(t, string(raw))
 }
 
 func (f *custodyTestFixture) rewriteReceipt(t *testing.T, index int, raw string, rebind bool) {
@@ -271,21 +319,54 @@ func TestLoadOriginalMockTimerVersionVerifierRejectsUnsafeCustody(t *testing.T) 
 			f.writeConfigRaw(t, `{"v":1,"originals":[]}`)
 		},
 		"relative receipt path": func(t *testing.T, f *custodyTestFixture) {
-			entries := f.configEntries()
-			entries[0]["receipt_file"] = "relative.json"
-			raw, _ := json.Marshal(map[string]any{"v": 1, "originals": entries})
-			f.writeConfigRaw(t, string(raw))
+			f.rewriteIndex(t, func(entries []map[string]any) { entries[0]["receipt_file"] = "relative.json" })
 		},
 		"duplicate protected path": func(t *testing.T, f *custodyTestFixture) {
-			entries := f.configEntries()
-			entries[1]["receipt_file"] = entries[0]["receipt_file"]
-			entries[1]["receipt_sha256"] = entries[0]["receipt_sha256"]
-			raw, _ := json.Marshal(map[string]any{"v": 1, "originals": entries})
-			f.writeConfigRaw(t, string(raw))
+			f.rewriteIndex(t, func(entries []map[string]any) {
+				entries[1]["receipt_file"] = entries[0]["receipt_file"]
+				entries[1]["receipt_sha256"] = entries[0]["receipt_sha256"]
+			})
 		},
 		"receipt file content changed": func(t *testing.T, f *custodyTestFixture) {
 			raw := f.receiptRaw(t, 0)
 			f.rewriteReceipt(t, 0, raw+" ", false)
+		},
+		"config file content changed": func(t *testing.T, f *custodyTestFixture) {
+			raw := f.configFileRaw(t, 0)
+			f.rewriteConfigFile(t, 0, raw+" ", false)
+		},
+		"config file changed with rebound index hash": func(t *testing.T, f *custodyTestFixture) {
+			raw := strings.Replace(f.configFileRaw(t, 0), f.entries[0].revision, strings.Repeat("7", 40), 1)
+			f.rewriteConfigFile(t, 0, raw, true)
+		},
+		"config file hash mismatch": func(t *testing.T, f *custodyTestFixture) {
+			f.rewriteIndex(t, func(entries []map[string]any) {
+				entries[0]["config_sha256"] = strings.Repeat("0", 64)
+			})
+		},
+		"config file malformed with rebound hash": func(t *testing.T, f *custodyTestFixture) {
+			f.rewriteConfigFile(t, 0, f.configFileRaw(t, 0)+" trailing", true)
+		},
+		"config root relative": func(t *testing.T, f *custodyTestFixture) {
+			f.rewriteIndex(t, func(entries []map[string]any) { entries[0]["config_root"] = "relative-root" })
+		},
+		"config root filesystem root": func(t *testing.T, f *custodyTestFixture) {
+			f.rewriteIndex(t, func(entries []map[string]any) { entries[0]["config_root"] = "/" })
+		},
+		"config root with backslash": func(t *testing.T, f *custodyTestFixture) {
+			f.rewriteIndex(t, func(entries []map[string]any) { entries[0]["config_root"] = f.root + `\checkout` })
+		},
+		"config path collides with receipt": func(t *testing.T, f *custodyTestFixture) {
+			f.rewriteIndex(t, func(entries []map[string]any) {
+				entries[0]["config_file"] = entries[0]["receipt_file"]
+				entries[0]["config_sha256"] = entries[0]["receipt_sha256"]
+			})
+		},
+		"config path collides with manifest": func(t *testing.T, f *custodyTestFixture) {
+			f.rewriteIndex(t, func(entries []map[string]any) {
+				entries[0]["config_file"] = entries[0]["module_manifest_file"]
+				entries[0]["config_sha256"] = entries[0]["module_manifest_sha256"]
+			})
 		},
 		"manifest file content changed": func(t *testing.T, f *custodyTestFixture) {
 			raw := f.manifestRaw(t, 0)
@@ -350,10 +431,14 @@ func TestLoadOriginalMockTimerVersionVerifierRejectsUnsafeCustody(t *testing.T) 
 			if err := os.Symlink(f.entries[0].receiptPath, link); err != nil {
 				t.Fatal(err)
 			}
-			entries := f.configEntries()
-			entries[0]["receipt_file"] = link
-			raw, _ := json.Marshal(map[string]any{"v": 1, "originals": entries})
-			f.writeConfigRaw(t, string(raw))
+			f.rewriteIndex(t, func(entries []map[string]any) { entries[0]["receipt_file"] = link })
+		},
+		"symlinked config file": func(t *testing.T, f *custodyTestFixture) {
+			link := filepath.Join(f.dir, "linked-config.json")
+			if err := os.Symlink(f.entries[0].configFile, link); err != nil {
+				t.Fatal(err)
+			}
+			f.rewriteIndex(t, func(entries []map[string]any) { entries[0]["config_file"] = link })
 		},
 	}
 	for name, mutate := range cases {
