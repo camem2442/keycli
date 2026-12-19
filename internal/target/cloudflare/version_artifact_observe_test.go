@@ -84,7 +84,9 @@ func TestMockTimerArtifactRejectsDriftMalformedAndUnboundTargets(t *testing.T) {
 			}
 		})
 	}
-	if _, err := artifactObserverFixture(t, "").ObserveMockTimerArtifact(context.Background(), "unreviewed-worker", newFixture); err == nil {
-		t.Fatal("accepted other worker")
+	for _, worker := range []string{"unreviewed-worker", "mocktimer-members-rehearsal"} {
+		if _, err := artifactObserverFixture(t, "").ObserveMockTimerArtifact(context.Background(), worker, newFixture); err == nil {
+			t.Fatalf("accepted unreviewed worker %q", worker)
+		}
 	}
 }
