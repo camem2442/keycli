@@ -73,7 +73,7 @@ func NewCloudflareMockTimerVersionPort(plan []byte, opts MockTimerVersionPortOpt
 	}
 	ac, err := hostbridge.ReviewMockTimerVersionPlan(plan, hostbridge.MockTimerActivate)
 	if err != nil || opts.Read == nil || opts.Verify == nil ||
-		up.PlanDigest != ac.PlanDigest || up.ResourceDigest != ac.ResourceDigest ||
+		up.Target != ac.Target || up.PlanDigest != ac.PlanDigest || up.ResourceDigest != ac.ResourceDigest ||
 		up.TargetDigest == ac.TargetDigest || up.PreviousVersionID != ac.PreviousVersionID ||
 		up.ArtifactsSHA256 != ac.ArtifactsSHA256 || up.PreviousArtifactsSHA256 != ac.PreviousArtifactsSHA256 ||
 		up.ConfigSHA256 != ac.ConfigSHA256 || up.Tag != ac.Tag || up.Message != ac.Message ||
@@ -99,8 +99,9 @@ func (p *CloudflareMockTimerVersionPort) Observe(ctx context.Context) (MockTimer
 	if p == nil || p.read == nil || p.verify == nil || ctx == nil || ctx.Err() != nil {
 		return MockTimerVersionSnapshot{}, errMockTimerVersionPort
 	}
-	snapshot, err := p.read.Observe(ctx, mockTimerVersionAccount, mockTimerVersionWorker)
-	if err != nil || snapshot.AccountID != mockTimerVersionAccount || snapshot.Worker != mockTimerVersionWorker ||
+	target := p.plan.Target
+	snapshot, err := p.read.Observe(ctx, target.AccountID, target.WorkerName)
+	if err != nil || snapshot.AccountID != target.AccountID || snapshot.Worker != target.WorkerName ||
 		len(snapshot.Versions) != 1 || snapshot.Versions[0].Percentage != 100 ||
 		len(snapshot.LatestVersionIDs) == 0 || len(snapshot.LatestVersionIDs) > 100 {
 		return MockTimerVersionSnapshot{}, errMockTimerVersionPort
@@ -117,14 +118,14 @@ func (p *CloudflareMockTimerVersionPort) Observe(ctx context.Context) (MockTimer
 			return MockTimerVersionSnapshot{}, errMockTimerVersionPort
 		}
 		seen[id] = true
-		metadata, err := p.read.GetVersion(ctx, mockTimerVersionAccount, mockTimerVersionWorker, id)
+		metadata, err := p.read.GetVersion(ctx, target.AccountID, target.WorkerName, id)
 		if err != nil || metadata.ID != id {
 			return MockTimerVersionSnapshot{}, errMockTimerVersionPort
 		}
 		version := MockTimerVersionMetadata{ID: id, Tag: metadata.Tag, Message: metadata.Message}
 		if id == p.previousID || metadata.Tag == p.plan.Tag {
-			artifact, err := p.read.ObserveMockTimerArtifact(ctx, mockTimerVersionWorker, id)
-			if err != nil || artifact.AccountID != mockTimerVersionAccount || artifact.Worker != mockTimerVersionWorker ||
+			artifact, err := p.read.ObserveMockTimerArtifact(ctx, target.WorkerName, id)
+			if err != nil || artifact.AccountID != target.AccountID || artifact.Worker != target.WorkerName ||
 				artifact.VersionID != id || artifact.Tag != metadata.Tag || artifact.Message != metadata.Message ||
 				artifact.DeploymentID != snapshot.DeploymentID || artifact.ActiveVersionID != active ||
 				!artifact.TagPresent || !artifact.MessagePresent || !journal.ValidDigest(artifact.ModuleInventorySHA256) {
@@ -167,7 +168,7 @@ func (p *CloudflareMockTimerVersionPort) Observe(ctx context.Context) (MockTimer
 		return MockTimerVersionSnapshot{}, errMockTimerVersionPort
 	}
 	return MockTimerVersionSnapshot{
-		AccountID: mockTimerVersionAccount, WorkerName: mockTimerVersionWorker,
+		AccountID: target.AccountID, WorkerName: target.WorkerName,
 		ActiveVersionID: active, TrafficPercent: 100, Versions: versions,
 	}, nil
 }
@@ -178,7 +179,7 @@ func (p *CloudflareMockTimerVersionPort) UploadInactive(ctx context.Context, gua
 	}
 	request := cloudflare.WorkerVersionUploadRequest{
 		WranglerPath: p.wranglerPath, ConfigPath: p.configPath, WorkDirectory: p.workDirectory,
-		AccountID: mockTimerVersionAccount, Worker: mockTimerVersionWorker,
+		AccountID: p.plan.Target.AccountID, Worker: p.plan.Target.WorkerName,
 		Tag: p.plan.Tag, Message: p.plan.Message, Env: append([]string(nil), p.env...),
 	}
 	return p.runPinnedWrite(ctx, guard, func(beforeStart func(context.Context) error) (cloudflare.WorkerVersionWriteResult, error) {
@@ -192,7 +193,7 @@ func (p *CloudflareMockTimerVersionPort) ActivateExact(ctx context.Context, vers
 	}
 	request := cloudflare.WorkerVersionDeployRequest{
 		WranglerPath: p.wranglerPath, ConfigPath: p.configPath, WorkDirectory: p.workDirectory,
-		AccountID: mockTimerVersionAccount, Worker: mockTimerVersionWorker,
+		AccountID: p.plan.Target.AccountID, Worker: p.plan.Target.WorkerName,
 		VersionID: versionID, Env: append([]string(nil), p.env...),
 	}
 	return p.runPinnedWrite(ctx, guard, func(beforeStart func(context.Context) error) (cloudflare.WorkerVersionWriteResult, error) {

@@ -16,6 +16,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/camem2442/keycli/internal/hostbridge"
 )
 
 // WorkerVersionUploadRequest is a host-owned, exact-target request for one
@@ -126,8 +128,7 @@ func validWorkerVersionDeploy(req WorkerVersionDeployRequest) bool {
 }
 
 func validWorkerVersionTarget(wranglerPath, configPath, workDirectory, accountID, worker string, env []string) bool {
-	if !stageAccount.MatchString(accountID) ||
-		(worker != mockTimerArtifactProduction && worker != mockTimerArtifactRehearsal) ||
+	if _, ok := hostbridge.ResolveMockTimerTarget(accountID, worker); !ok ||
 		!filepath.IsAbs(wranglerPath) || !filepath.IsAbs(configPath) || !filepath.IsAbs(workDirectory) ||
 		filepath.Clean(wranglerPath) != wranglerPath || filepath.Clean(configPath) != configPath ||
 		filepath.Clean(workDirectory) != workDirectory {

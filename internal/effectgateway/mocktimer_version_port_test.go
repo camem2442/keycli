@@ -21,29 +21,67 @@ const (
 	portUnrelatedID = "44444444-4444-4444-8444-444444444444"
 )
 
-func mockTimerPortPlan(t *testing.T) []byte {
+type mockTimerTestPlanBody struct {
+	Schema                  string `json:"schema"`
+	AccountID               string `json:"accountId"`
+	WorkerName              string `json:"workerName"`
+	Head                    string `json:"head"`
+	Previous                string `json:"previous"`
+	SourceFingerprint       string `json:"sourceFingerprint"`
+	PreviousFingerprint     string `json:"previousFingerprint"`
+	ArtifactsSHA256         string `json:"artifactsSha256"`
+	ConfigSHA256            string `json:"configSha256"`
+	PreviousArtifactsSHA256 string `json:"previousArtifactsSha256"`
+	PreviousVersionID       string `json:"previousVersionId"`
+	OperationID             string `json:"operationId"`
+	Tag                     string `json:"tag"`
+	Message                 string `json:"message"`
+	PreviousTag             string `json:"previousTag"`
+	PreviousMessage         string `json:"previousMessage"`
+	TrafficPercent          int    `json:"trafficPercent"`
+	DeployAuthorized        bool   `json:"deployAuthorized"`
+}
+
+func mockTimerPortPlanForWorker(t *testing.T, worker string) []byte {
 	t.Helper()
-	raw, err := json.Marshal(map[string]any{
-		"schema": "mocktimer-worker-version-plan/v1", "accountId": mockTimerVersionAccount,
-		"workerName": mockTimerVersionWorker, "head": strings.Repeat("a", 40),
-		"previous": strings.Repeat("b", 40), "sourceFingerprint": strings.Repeat("c", 64),
-		"previousFingerprint": strings.Repeat("d", 64),
-		"artifactsSha256":     strings.Repeat("e", 64), "configSha256": strings.Repeat("f", 64),
-		"previousArtifactsSha256": strings.Repeat("a", 64), "previousVersionId": portPrevID,
-		"operationId": "mt-fixture", "tag": strings.Repeat("a", 12),
-		"message":         strings.Repeat("c", 12) + " artifacts:" + strings.Repeat("e", 12),
-		"previousTag":     strings.Repeat("b", 12),
-		"previousMessage": strings.Repeat("d", 12) + " artifacts:" + strings.Repeat("a", 12),
-		"trafficPercent":  100, "deployAuthorized": false,
-		"planDigest": "171818d52b56a8d91ae3ddabe01a5f13dc1edf91aa02e3119ef3f669e337d539",
-	})
+	body := mockTimerTestPlanBody{
+		Schema: "mocktimer-worker-version-plan/v1", AccountID: mockTimerVersionAccount,
+		WorkerName: worker, Head: strings.Repeat("a", 40), Previous: strings.Repeat("b", 40),
+		SourceFingerprint: strings.Repeat("c", 64), PreviousFingerprint: strings.Repeat("d", 64),
+		ArtifactsSHA256: strings.Repeat("e", 64), ConfigSHA256: strings.Repeat("f", 64),
+		PreviousArtifactsSHA256: strings.Repeat("a", 64), PreviousVersionID: portPrevID,
+		OperationID: "mt-fixture", Tag: strings.Repeat("a", 12),
+		Message:         strings.Repeat("c", 12) + " artifacts:" + strings.Repeat("e", 12),
+		PreviousTag:     strings.Repeat("b", 12),
+		PreviousMessage: strings.Repeat("d", 12) + " artifacts:" + strings.Repeat("a", 12),
+		TrafficPercent:  100, DeployAuthorized: false,
+	}
+	encodedBody, err := json.Marshal(body)
 	if err != nil {
 		t.Fatal(err)
+	}
+	sum := sha256.Sum256(encodedBody)
+	plan, err := json.Marshal(struct {
+		mockTimerTestPlanBody
+		PlanDigest string `json:"planDigest"`
+	}{mockTimerTestPlanBody: body, PlanDigest: fmt.Sprintf("%x", sum)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return plan
+}
+
+func mockTimerPortPlan(t *testing.T) []byte {
+	t.Helper()
+	raw := mockTimerPortPlanForWorker(t, mockTimerVersionWorker)
+	if !strings.Contains(string(raw), "171818d52b56a8d91ae3ddabe01a5f13dc1edf91aa02e3119ef3f669e337d539") {
+		t.Fatal("production plan digest changed")
 	}
 	return raw
 }
 
 type fakeMockTimerRead struct {
+	worker                         string
 	root                           string
 	uploadMarker, deployMarker     string
 	previousID, candidateID        string
@@ -56,11 +94,18 @@ type fakeMockTimerRead struct {
 	artifactOverride               func(context.Context, string, string) (cloudflare.WorkerArtifactEvidence, error)
 }
 
+func (f *fakeMockTimerRead) expectedWorker() string {
+	if f.worker != "" {
+		return f.worker
+	}
+	return mockTimerVersionWorker
+}
+
 func (f *fakeMockTimerRead) Observe(ctx context.Context, accountID, worker string) (cloudflare.DeploymentSnapshot, error) {
 	if f.observeOverride != nil {
 		return f.observeOverride(ctx, accountID, worker)
 	}
-	if accountID != mockTimerVersionAccount || worker != mockTimerVersionWorker {
+	if accountID != mockTimerVersionAccount || worker != f.expectedWorker() {
 		return cloudflare.DeploymentSnapshot{}, errors.New("unexpected target")
 	}
 	active := f.previousID
@@ -82,7 +127,7 @@ func (f *fakeMockTimerRead) GetVersion(ctx context.Context, accountID, worker, v
 	if f.getOverride != nil {
 		return f.getOverride(ctx, accountID, worker, versionID)
 	}
-	if accountID != mockTimerVersionAccount || worker != mockTimerVersionWorker {
+	if accountID != mockTimerVersionAccount || worker != f.expectedWorker() {
 		return cloudflare.VersionMetadata{}, errors.New("unexpected target")
 	}
 	switch versionID {
@@ -279,7 +324,7 @@ func TestCloudflareMockTimerVersionPortObserveBindsVerifiedMetadataOnly(t *testi
 	}
 	if snapshot.AccountID != mockTimerVersionAccount || snapshot.WorkerName != mockTimerVersionWorker ||
 		snapshot.ActiveVersionID != portPrevID || snapshot.TrafficPercent != 100 || len(snapshot.Versions) != 2 ||
-		!versionSnapshotValid(snapshot) || !previousMatches(snapshot, review) {
+		!versionSnapshotValid(snapshot, review) || !previousMatches(snapshot, review) {
 		t.Fatalf("unexpected snapshot: %+v", snapshot)
 	}
 	unrelated, ok := findVersion(snapshot, portUnrelatedID)
@@ -310,8 +355,47 @@ func TestCloudflareMockTimerVersionPortObserveBindsVerifiedMetadataOnly(t *testi
 		t.Fatal(err)
 	}
 	afterDeploy, err := port.Observe(context.Background())
-	if err != nil || afterDeploy.ActiveVersionID != portCandidateID || !versionSnapshotValid(afterDeploy) {
+	if err != nil || afterDeploy.ActiveVersionID != portCandidateID || !versionSnapshotValid(afterDeploy, review) {
 		t.Fatalf("unexpected active snapshot: %+v %v", afterDeploy, err)
+	}
+}
+
+func TestCloudflareMockTimerVersionPortPinsR4RehearsalTarget(t *testing.T) {
+	env := newMockTimerPortEnv(t, "exit 0", "exit 0")
+	env.read.worker = hostbridge.MockTimerR4RehearsalWorkerName
+	raw := mockTimerPortPlanForWorker(t, hostbridge.MockTimerR4RehearsalWorkerName)
+	review, err := hostbridge.ReviewMockTimerVersionPlan(raw, hostbridge.MockTimerUpload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if review.Target != hostbridge.MockTimerR4RehearsalTarget ||
+		review.Target.WorkerName != hostbridge.MockTimerR4RehearsalWorkerName ||
+		review.Target.Origin != "https://mocktimer-r4-rehearsal.n7q4v8m2.workers.dev" ||
+		review.Target.DatabaseID != "e84ea9e8-cd05-43f0-ba28-e00d928284d8" ||
+		review.Target.Entry != "workers/src/r4-rehearsal-entry.ts" {
+		t.Fatalf("unexpected R4 target review: %+v", review)
+	}
+	port, err := NewCloudflareMockTimerVersionPort(raw, env.options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := port.Observe(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.AccountID != mockTimerVersionAccount || snapshot.WorkerName != hostbridge.MockTimerR4RehearsalWorkerName ||
+		!versionSnapshotValid(snapshot, review) || !previousMatches(snapshot, review) {
+		t.Fatalf("unexpected R4 snapshot: %+v", snapshot)
+	}
+	if err := port.UploadInactive(context.Background(), func(context.Context) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	argv, err := os.ReadFile(env.argvPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(argv), "--tag\n"+review.Tag+"\n") {
+		t.Fatalf("unexpected R4 upload argv: %q", argv)
 	}
 }
 

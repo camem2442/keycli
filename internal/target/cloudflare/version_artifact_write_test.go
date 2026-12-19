@@ -39,7 +39,7 @@ func testWorkerVersionWrite(t *testing.T, body string) workerVersionWriteFixture
 	if err := os.WriteFile(cfg, []byte("{}\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	account := strings.Repeat("a", 32)
+	account := mockTimerArtifactAccount
 	env := []string{
 		"PATH=/usr/bin:/bin",
 		"CLOUDFLARE_ACCOUNT_ID=" + account,
@@ -261,6 +261,44 @@ func TestWorkerVersionWriteRejectsInvalidRequestBeforeStart(t *testing.T) {
 			}
 			if _, statErr := os.Stat(f.argvPath); !os.IsNotExist(statErr) {
 				t.Fatal("process started for an invalid request")
+			}
+		})
+	}
+}
+
+func TestWorkerVersionWriteAcceptsOnlyPinnedAccountWorkerPairs(t *testing.T) {
+	for _, worker := range []string{mockTimerArtifactProduction, mockTimerArtifactRehearsal} {
+		t.Run(worker, func(t *testing.T) {
+			f := testWorkerVersionWrite(t, "exit 0")
+			f.upload.Worker = worker
+			result, err := UploadPinnedWorkerVersion(context.Background(), f.upload, f.pin, func(context.Context) error { return nil })
+			if err != nil || result.State != VersionAcknowledgedUnverified {
+				t.Fatalf("pinned target rejected: state=%s err=%v", result.State, err)
+			}
+		})
+	}
+	for name, target := range map[string][2]string{
+		"other account with pinned worker": {strings.Repeat("b", 32), mockTimerArtifactProduction},
+		"members rehearsal is not pinned":  {mockTimerArtifactAccount, "mocktimer-members-rehearsal"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := testWorkerVersionWrite(t, "exit 0")
+			f.upload.AccountID, f.upload.Worker = target[0], target[1]
+			for i, item := range f.upload.Env {
+				if strings.HasPrefix(item, "CLOUDFLARE_ACCOUNT_ID=") {
+					f.upload.Env[i] = "CLOUDFLARE_ACCOUNT_ID=" + target[0]
+				}
+			}
+			guardCalls := 0
+			result, err := UploadPinnedWorkerVersion(context.Background(), f.upload, f.pin, func(context.Context) error {
+				guardCalls++
+				return nil
+			})
+			if err == nil || result.State != VersionNotAttempted || guardCalls != 0 {
+				t.Fatalf("unreviewed target accepted: state=%s err=%v guards=%d", result.State, err, guardCalls)
+			}
+			if _, statErr := os.Stat(f.argvPath); !os.IsNotExist(statErr) {
+				t.Fatal("process started for unreviewed target")
 			}
 		})
 	}

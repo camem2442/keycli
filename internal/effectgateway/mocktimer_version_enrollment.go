@@ -50,7 +50,7 @@ func ValidateMockTimerVersionEnrollment(plan []byte, uploadGrant, activationGran
 	}
 	if authority.Registry == nil || authority.Admitter == nil ||
 		!journal.ValidDigest(uploadGrant) || !journal.ValidDigest(activationGrant) ||
-		up.PlanDigest != ac.PlanDigest || up.ResourceDigest != ac.ResourceDigest ||
+		up.Target != ac.Target || up.PlanDigest != ac.PlanDigest || up.ResourceDigest != ac.ResourceDigest ||
 		up.TargetDigest == ac.TargetDigest || up.MutationID == ac.MutationID ||
 		up.CanRegister || up.AuthorizesExecution || ac.CanRegister || ac.AuthorizesExecution {
 		return result, ErrMockTimerVersionEnrollmentInvalid
@@ -78,7 +78,7 @@ func ValidateMockTimerVersionEnrollment(plan []byte, uploadGrant, activationGran
 		return result, ErrMockTimerVersionEnrollmentInvalid
 	}
 	upload, activation := registrations[uploadIndex], registrations[activationIndex]
-	canonicalTarget := mockTimerVersionAccount + "/" + mockTimerVersionWorker
+	canonicalTarget := up.Target.AccountID + "/" + up.Target.WorkerName
 	for i, reg := range registrations {
 		target := reg.Binding().TargetDigest
 		if reg.ResourceDigest == up.ResourceDigest || target == up.TargetDigest || target == ac.TargetDigest {

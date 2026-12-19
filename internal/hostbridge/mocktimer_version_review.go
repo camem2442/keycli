@@ -16,11 +16,49 @@ import (
 )
 
 const (
-	mockTimerAccount  = "a3f7ae5cc3a22033fa53964e935c413a"
-	mockTimerWorker   = "mocktimer-members-production"
-	MockTimerUpload   = "upload-worker-artifact-version"
-	MockTimerActivate = "activate-worker-artifact-version"
+	MockTimerAccountID             = "a3f7ae5cc3a22033fa53964e935c413a"
+	MockTimerProductionWorkerName  = "mocktimer-members-production"
+	MockTimerR4RehearsalWorkerName = "mocktimer-r4-rehearsal"
+	mockTimerAccount               = MockTimerAccountID
+	mockTimerWorker                = MockTimerProductionWorkerName
+	MockTimerUpload                = "upload-worker-artifact-version"
+	MockTimerActivate              = "activate-worker-artifact-version"
 )
+
+// MockTimerTarget is one reviewed MockTimer Worker identity from the
+// repository-owned target manifests. Only Production and the R4 rehearsal
+// Worker are valid typed version targets; the production-profile
+// mocktimer-members-rehearsal Worker is deliberately not one of them.
+type MockTimerTarget struct {
+	Key, AccountID, WorkerName, Origin, DatabaseName, DatabaseID, Entry string
+}
+
+var (
+	MockTimerProductionTarget = MockTimerTarget{
+		Key: "members-production", AccountID: MockTimerAccountID,
+		WorkerName: MockTimerProductionWorkerName, Origin: "https://mocktimer.kr",
+		DatabaseName: "mocktimer-members-db", DatabaseID: "6532bb21-3675-4b0d-b1c3-14f072998c76",
+		Entry: "workers/src/index.ts",
+	}
+	MockTimerR4RehearsalTarget = MockTimerTarget{
+		Key: "r4-rehearsal", AccountID: MockTimerAccountID,
+		WorkerName:   MockTimerR4RehearsalWorkerName,
+		Origin:       "https://mocktimer-r4-rehearsal.n7q4v8m2.workers.dev",
+		DatabaseName: "mocktimer-r4-rehearsal", DatabaseID: "e84ea9e8-cd05-43f0-ba28-e00d928284d8",
+		Entry: "workers/src/r4-rehearsal-entry.ts",
+	}
+)
+
+// ResolveMockTimerTarget matches the exact account/worker pair against the
+// reviewed target set. No prefix, case folding or alias is accepted.
+func ResolveMockTimerTarget(accountID, workerName string) (MockTimerTarget, bool) {
+	for _, target := range []MockTimerTarget{MockTimerProductionTarget, MockTimerR4RehearsalTarget} {
+		if accountID == target.AccountID && workerName == target.WorkerName {
+			return target, true
+		}
+	}
+	return MockTimerTarget{}, false
+}
 
 var (
 	mockTimerSHA         = regexp.MustCompile("^[a-f0-9]{40}$")
@@ -58,6 +96,7 @@ type mockTimerVersionPlan struct {
 // MockTimerBindingReview is not RegisteredOperation, a grant or an execution
 // decision. The proposed common resource must be enrolled by the real owner.
 type MockTimerBindingReview struct {
+	Target                  MockTimerTarget
 	ResourceDigest          string
 	TargetDigest            string
 	PlanDigest              string
@@ -120,12 +159,15 @@ func ReviewMockTimerVersionPlan(raw []byte, operation string) (MockTimerBindingR
 	strict := json.NewDecoder(bytes.NewReader(raw))
 	strict.DisallowUnknownFields()
 	if len(fields) != 19 || strict.Decode(&p) != nil ||
-		p.Schema != "mocktimer-worker-version-plan/v1" || p.AccountID != mockTimerAccount ||
-		p.WorkerName != mockTimerWorker || p.TrafficPercent != 100 || p.DeployAuthorized ||
+		p.Schema != "mocktimer-worker-version-plan/v1" || p.TrafficPercent != 100 || p.DeployAuthorized ||
 		!mockTimerSHA.MatchString(p.Head) || !mockTimerSHA.MatchString(p.Previous) ||
 		p.Head == p.Previous || !mockTimerUUID.MatchString(p.PreviousVersionID) ||
 		p.PreviousVersionID == "22222222-2222-4222-8222-222222222222" ||
 		!mockTimerOperationID.MatchString(p.OperationID) {
+		return result, errMockTimerPlan
+	}
+	target, ok := ResolveMockTimerTarget(p.AccountID, p.WorkerName)
+	if !ok {
 		return result, errMockTimerPlan
 	}
 	for _, value := range []string{p.SourceFingerprint, p.PreviousFingerprint, p.ArtifactsSHA256, p.ConfigSHA256, p.PreviousArtifactsSHA256, p.PlanDigest} {
@@ -153,14 +195,15 @@ func ReviewMockTimerVersionPlan(raw []byte, operation string) (MockTimerBindingR
 			return result, errMockTimerPlan
 		}
 	}
-	resource := []byte(`{"provider":"cloudflare","account_id":"a3f7ae5cc3a22033fa53964e935c413a","resolved_worker_name":"mocktimer-members-production","binding_name":"worker-artifact"}`)
+	resource := []byte(`{"provider":"cloudflare","account_id":"` + target.AccountID + `","resolved_worker_name":"` + target.WorkerName + `","binding_name":"worker-artifact"}`)
 	suffix := "-upload"
 	if operation == MockTimerActivate {
 		suffix = "-activate"
 	}
 	return MockTimerBindingReview{
+		Target:         target,
 		ResourceDigest: mockTimerHash(resource),
-		TargetDigest:   TargetDigest("cloudflare", operation, mockTimerAccount+"/"+mockTimerWorker),
+		TargetDigest:   TargetDigest("cloudflare", operation, target.AccountID+"/"+target.WorkerName),
 		PlanDigest:     p.PlanDigest, MutationID: p.OperationID + suffix,
 		CanRegister: false, AuthorizesExecution: false,
 		PreviousVersionID: p.PreviousVersionID, ArtifactsSHA256: p.ArtifactsSHA256,

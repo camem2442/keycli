@@ -13,12 +13,14 @@ import (
 	"slices"
 	"sort"
 	"strings"
+
+	"github.com/camem2442/keycli/internal/hostbridge"
 )
 
 const (
-	mockTimerArtifactAccount    = "a3f7ae5cc3a22033fa53964e935c413a"
-	mockTimerArtifactProduction = "mocktimer-members-production"
-	mockTimerArtifactRehearsal  = "mocktimer-r4-rehearsal"
+	mockTimerArtifactAccount    = hostbridge.MockTimerAccountID
+	mockTimerArtifactProduction = hostbridge.MockTimerProductionWorkerName
+	mockTimerArtifactRehearsal  = hostbridge.MockTimerR4RehearsalWorkerName
 	maxArtifactResponse         = 24 << 20
 	maxArtifactModules          = 128
 )
@@ -107,8 +109,8 @@ func ValidateOriginalWorkerModules(mainModule string, modules []WorkerModuleEvid
 // Both Production and R4 targets are hard-coded. It does not implement the
 // write port or populate the full artifact/config digests required by Gateway.
 func (o *VersionRESTObserver) ObserveMockTimerArtifact(ctx context.Context, worker, id string) (WorkerArtifactEvidence, error) {
-	if o == nil || o.client == nil || ctx == nil || ctx.Err() != nil ||
-		(worker != mockTimerArtifactProduction && worker != mockTimerArtifactRehearsal) ||
+	target, ok := hostbridge.ResolveMockTimerTarget(mockTimerArtifactAccount, worker)
+	if o == nil || o.client == nil || ctx == nil || ctx.Err() != nil || !ok ||
 		!versionUUID.MatchString(id) || strings.ToLower(id) != id {
 		return WorkerArtifactEvidence{}, errArtifactRead
 	}
@@ -163,7 +165,7 @@ func (o *VersionRESTObserver) ObserveMockTimerArtifact(ctx context.Context, work
 		return WorkerArtifactEvidence{}, errArtifactRead
 	}
 	sort.Slice(modules, func(i, j int) bool { return modules[i].Name < modules[j].Name })
-	return WorkerArtifactEvidence{AccountID: mockTimerArtifactAccount, Worker: worker, VersionID: id,
+	return WorkerArtifactEvidence{AccountID: target.AccountID, Worker: target.WorkerName, VersionID: id,
 		DeploymentID: before.DeploymentID, ActiveVersionID: strings.ToLower(before.Versions[0].VersionID),
 		MainModule: raw.MainModule, ModuleInventorySHA256: digest, Modules: modules,
 		Tag: raw.Annotations["workers/tag"], Message: raw.Annotations["workers/message"],

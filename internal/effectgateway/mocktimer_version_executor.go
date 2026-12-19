@@ -18,8 +18,8 @@ type MockTimerVersionMetadata struct {
 	ID, Tag, Message, ArtifactsSHA256, ConfigSHA256 string
 }
 
-const mockTimerVersionAccount = "a3f7ae5cc3a22033fa53964e935c413a"
-const mockTimerVersionWorker = "mocktimer-members-production"
+const mockTimerVersionAccount = hostbridge.MockTimerAccountID
+const mockTimerVersionWorker = hostbridge.MockTimerProductionWorkerName
 
 var mockTimerVersionUUID = regexp.MustCompile(`^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$`)
 
@@ -91,8 +91,8 @@ func (e *MockTimerVersionExecutor) matches(req Request) bool {
 		req.TargetDigest == expected.TargetDigest && req.GrantDigest == grant
 }
 
-func versionSnapshotValid(s MockTimerVersionSnapshot) bool {
-	if s.AccountID != mockTimerVersionAccount || s.WorkerName != mockTimerVersionWorker || s.TrafficPercent != 100 || len(s.Versions) == 0 || len(s.Versions) > 100 {
+func versionSnapshotValid(s MockTimerVersionSnapshot, p hostbridge.MockTimerBindingReview) bool {
+	if s.AccountID != p.Target.AccountID || s.WorkerName != p.Target.WorkerName || s.TrafficPercent != 100 || len(s.Versions) == 0 || len(s.Versions) > 100 {
 		return false
 	}
 	seen := map[string]bool{}
@@ -121,7 +121,7 @@ func candidateMatches(v MockTimerVersionMetadata, p hostbridge.MockTimerBindingR
 
 func previousMatches(s MockTimerVersionSnapshot, p hostbridge.MockTimerBindingReview) bool {
 	v, ok := findVersion(s, p.PreviousVersionID)
-	return versionSnapshotValid(s) && s.ActiveVersionID == p.PreviousVersionID && ok &&
+	return versionSnapshotValid(s, p) && s.ActiveVersionID == p.PreviousVersionID && ok &&
 		v.Tag == p.PreviousTag && v.Message == p.PreviousMessage && v.ArtifactsSHA256 == p.PreviousArtifactsSHA256 && v.ConfigSHA256 == p.ConfigSHA256
 }
 
@@ -222,7 +222,7 @@ func (e *MockTimerVersionExecutor) execute(ctx context.Context, req Request, sto
 		}
 	}
 	after, err := e.port.Observe(ctx)
-	if err != nil || !versionSnapshotValid(after) || after.ActiveVersionID != v.ID {
+	if err != nil || !versionSnapshotValid(after, p) || after.ActiveVersionID != v.ID {
 		return unknown()
 	}
 	if observed, ok := findVersion(after, v.ID); !ok || observed != v {
