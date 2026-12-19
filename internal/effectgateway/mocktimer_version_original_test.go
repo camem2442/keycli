@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/camem2442/keycli/internal/hostbridge"
 	"github.com/camem2442/keycli/internal/target/cloudflare"
 )
 
@@ -45,12 +46,14 @@ func planOriginals() []MockTimerVersionOriginal {
 	candidateModules := originalModules("2")
 	return []MockTimerVersionOriginal{
 		{
-			Tag: strings.Repeat("b", 12), Message: strings.Repeat("d", 12) + " artifacts:" + strings.Repeat("a", 12),
+			Target: hostbridge.MockTimerProductionTarget,
+			Tag:    strings.Repeat("b", 12), Message: strings.Repeat("d", 12) + " artifacts:" + strings.Repeat("a", 12),
 			MainModule: "index.js", Modules: previousModules,
 			ArtifactsSHA256: strings.Repeat("a", 64), ConfigSHA256: strings.Repeat("f", 64),
 		},
 		{
-			Tag: strings.Repeat("a", 12), Message: strings.Repeat("c", 12) + " artifacts:" + strings.Repeat("e", 12),
+			Target: hostbridge.MockTimerProductionTarget,
+			Tag:    strings.Repeat("a", 12), Message: strings.Repeat("c", 12) + " artifacts:" + strings.Repeat("e", 12),
 			MainModule: "index.js", Modules: candidateModules,
 			ArtifactsSHA256: strings.Repeat("e", 64), ConfigSHA256: strings.Repeat("f", 64),
 		},
@@ -73,6 +76,16 @@ func TestNewOriginalMockTimerVersionVerifierRejectsIncompleteOriginals(t *testin
 		"invalid module":   func(o []MockTimerVersionOriginal) { o[0].Modules[0].Name = "../escape.js" },
 		"duplicate module": func(o []MockTimerVersionOriginal) { o[0].Modules[1].Name = o[0].Modules[0].Name },
 		"duplicate pair":   func(o []MockTimerVersionOriginal) { o[1].Tag, o[1].Message = o[0].Tag, o[0].Message },
+		"missing target":   func(o []MockTimerVersionOriginal) { o[0].Target = hostbridge.MockTimerTarget{} },
+		"unknown target": func(o []MockTimerVersionOriginal) {
+			o[0].Target = hostbridge.MockTimerTarget{AccountID: mockTimerVersionAccount, WorkerName: "unreviewed-worker"}
+		},
+		"aliased target": func(o []MockTimerVersionOriginal) {
+			o[0].Target.Origin = "https://alias.invalid"
+		},
+		"mixed targets": func(o []MockTimerVersionOriginal) {
+			o[1].Target = hostbridge.MockTimerR4RehearsalTarget
+		},
 	}
 	for name, mutate := range mutations {
 		t.Run(name, func(t *testing.T) {
@@ -86,6 +99,46 @@ func TestNewOriginalMockTimerVersionVerifierRejectsIncompleteOriginals(t *testin
 	}
 	if _, err := NewOriginalMockTimerVersionVerifier(valid); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestOriginalMockTimerVersionVerifierBindsReviewedTarget(t *testing.T) {
+	verifier, err := NewOriginalMockTimerVersionVerifier(planOriginals())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if verifier.Target() != hostbridge.MockTimerProductionTarget {
+		t.Fatalf("unexpected verifier target: %+v", verifier.Target())
+	}
+	metadata := cloudflare.VersionMetadata{ID: portCandidateID,
+		Tag: strings.Repeat("a", 12), Message: strings.Repeat("c", 12) + " artifacts:" + strings.Repeat("e", 12)}
+	for name, mutate := range map[string]func(*cloudflare.WorkerArtifactEvidence){
+		"worker":  func(a *cloudflare.WorkerArtifactEvidence) { a.Worker = hostbridge.MockTimerR4RehearsalWorkerName },
+		"account": func(a *cloudflare.WorkerArtifactEvidence) { a.AccountID = strings.Repeat("f", 32) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			artifact := originalArtifact(t, metadata, originalModules("2"))
+			mutate(&artifact)
+			if _, _, verified, err := verifier.VerifyVersion(context.Background(), metadata, artifact); err == nil || verified {
+				t.Fatalf("cross-target artifact accepted: verified=%t err=%v", verified, err)
+			}
+		})
+	}
+	r4Originals := planOriginals()
+	for i := range r4Originals {
+		r4Originals[i].Target = hostbridge.MockTimerR4RehearsalTarget
+	}
+	r4Verifier, err := NewOriginalMockTimerVersionVerifier(r4Originals)
+	if err != nil || r4Verifier.Target() != hostbridge.MockTimerR4RehearsalTarget {
+		t.Fatalf("R4-bound verifier rejected: %+v %v", r4Verifier, err)
+	}
+	r4Artifact := originalArtifact(t, metadata, originalModules("2"))
+	r4Artifact.Worker = hostbridge.MockTimerR4RehearsalWorkerName
+	if _, _, verified, err := r4Verifier.VerifyVersion(context.Background(), metadata, r4Artifact); err != nil || !verified {
+		t.Fatalf("R4-bound verifier did not verify R4 artifact: verified=%t err=%v", verified, err)
+	}
+	if _, _, verified, err := r4Verifier.VerifyVersion(context.Background(), metadata, originalArtifact(t, metadata, originalModules("2"))); err == nil || verified {
+		t.Fatalf("Production artifact accepted by R4-bound verifier: verified=%t err=%v", verified, err)
 	}
 }
 
@@ -289,6 +342,10 @@ func TestCloudflareMockTimerVersionPortBindsVerifiedDigestsToPlanRole(t *testing
 }
 
 type candidateConfigMismatchVerifier struct{}
+
+func (candidateConfigMismatchVerifier) Target() hostbridge.MockTimerTarget {
+	return hostbridge.MockTimerProductionTarget
+}
 
 func (candidateConfigMismatchVerifier) VerifyVersion(_ context.Context,
 	metadata cloudflare.VersionMetadata, artifact cloudflare.WorkerArtifactEvidence) (string, string, bool, error) {

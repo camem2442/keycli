@@ -119,10 +119,33 @@ func candidateMatches(v MockTimerVersionMetadata, p hostbridge.MockTimerBindingR
 		v.ArtifactsSHA256 == p.ArtifactsSHA256 && v.ConfigSHA256 == p.ConfigSHA256
 }
 
+// validMockTimerPredecessorPlan requires the plan to carry one full predecessor
+// identity: exact version UUID, non-empty well-formed tag/message annotations,
+// and protected artifact/config digests. Truncated or annotation-less
+// predecessor identities are refused rather than synthesized.
+func validMockTimerPredecessorPlan(p hostbridge.MockTimerBindingReview) bool {
+	return mockTimerVersionUUID.MatchString(p.PreviousVersionID) &&
+		mockTimerOriginalTag.MatchString(p.PreviousTag) &&
+		mockTimerOriginalMessage.MatchString(p.PreviousMessage) &&
+		journal.ValidDigest(p.PreviousArtifactsSHA256) && journal.ValidDigest(p.ConfigSHA256)
+}
+
+// previousMatches enforces the predecessor identity policy. The plan's exact
+// previous version must be the sole active version at 100% traffic, carry the
+// plan's non-empty tag and message annotations, and report artifact/config
+// digests verified against protected original custody that equal the plan.
+// There is no annotation-less, short-annotation or digest-synthesis fallback:
+// a historic version such as R4 A 0513aa39-7cd4-4529-bcc9-bc4d5cbda60b without
+// tag/message or complete original custody is refused.
 func previousMatches(s MockTimerVersionSnapshot, p hostbridge.MockTimerBindingReview) bool {
+	if !validMockTimerPredecessorPlan(p) {
+		return false
+	}
 	v, ok := findVersion(s, p.PreviousVersionID)
 	return versionSnapshotValid(s, p) && s.ActiveVersionID == p.PreviousVersionID && ok &&
-		v.Tag == p.PreviousTag && v.Message == p.PreviousMessage && v.ArtifactsSHA256 == p.PreviousArtifactsSHA256 && v.ConfigSHA256 == p.ConfigSHA256
+		v.Tag != "" && v.Message != "" &&
+		v.Tag == p.PreviousTag && v.Message == p.PreviousMessage &&
+		v.ArtifactsSHA256 == p.PreviousArtifactsSHA256 && v.ConfigSHA256 == p.ConfigSHA256
 }
 
 func stageProof(p hostbridge.MockTimerBindingReview, v MockTimerVersionMetadata) string {

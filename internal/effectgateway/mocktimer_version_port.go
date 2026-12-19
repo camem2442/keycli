@@ -28,11 +28,15 @@ type MockTimerVersionReadObserver interface {
 
 var _ MockTimerVersionReadObserver = (*cloudflare.VersionRESTObserver)(nil)
 
-// MockTimerVersionEvidenceVerifier is host-owned. It must return verified full
+// MockTimerVersionEvidenceVerifier is host-owned. Target is the single exact
+// reviewed MockTimer target its protected original custody belongs to; the port
+// refuses a verifier bound to any other target, including Production custody
+// applied to an R4 rehearsal plan. VerifyVersion must return verified full
 // artifact/config SHA-256 digests only when protected original custody proves
 // the exact provider version; provider annotations or module digests alone are
 // not sufficient. Returning verified=false leaves the version unbound.
 type MockTimerVersionEvidenceVerifier interface {
+	Target() hostbridge.MockTimerTarget
 	VerifyVersion(ctx context.Context, metadata cloudflare.VersionMetadata, artifact cloudflare.WorkerArtifactEvidence) (artifactsSHA256, configSHA256 string, verified bool, err error)
 }
 
@@ -75,7 +79,7 @@ func NewCloudflareMockTimerVersionPort(plan []byte, opts MockTimerVersionPortOpt
 		return nil, err
 	}
 	ac, err := hostbridge.ReviewMockTimerVersionPlan(plan, hostbridge.MockTimerActivate)
-	if err != nil || opts.Read == nil || opts.Verify == nil ||
+	if err != nil || opts.Read == nil || opts.Verify == nil || opts.Verify.Target() != up.Target ||
 		up.Target != ac.Target || up.PlanDigest != ac.PlanDigest || up.ResourceDigest != ac.ResourceDigest ||
 		up.TargetDigest == ac.TargetDigest || up.PreviousVersionID != ac.PreviousVersionID ||
 		up.ArtifactsSHA256 != ac.ArtifactsSHA256 || up.PreviousArtifactsSHA256 != ac.PreviousArtifactsSHA256 ||
@@ -97,7 +101,9 @@ func NewCloudflareMockTimerVersionPort(plan []byte, opts MockTimerVersionPortOpt
 // Observe maps the exact provider deployment and version metadata into the
 // Gateway snapshot. Only the pinned previous version and versions carrying the
 // planned target tag are submitted to byte verification; all other versions
-// retain their provider annotations but no synthesized digests.
+// retain their provider annotations but no synthesized digests. Verified
+// digests are role-bound and the predecessor must satisfy the full annotation,
+// digest and 100%-active identity policy enforced by the executor.
 func (p *CloudflareMockTimerVersionPort) Observe(ctx context.Context) (MockTimerVersionSnapshot, error) {
 	if p == nil || p.read == nil || p.verify == nil || ctx == nil || ctx.Err() != nil {
 		return MockTimerVersionSnapshot{}, errMockTimerVersionPort

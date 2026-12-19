@@ -227,7 +227,12 @@ func (a *installedMockTimerAPI) ServeHTTP(w http.ResponseWriter, r *http.Request
 					"content_base64": base64.StdEncoding.EncodeToString(module.content),
 				})
 			}
-			write(map[string]any{"id": id, "main_module": "index.js", "annotations": annotations, "modules": modules})
+			write(map[string]any{"id": id, "main_module": "index.js", "annotations": annotations,
+				"assets": map[string]any{"config": map[string]any{
+					"base_path": "/", "html_handling": "none",
+					"not_found_handling": "404-page", "run_worker_first": true,
+				}},
+				"modules": modules})
 			return
 		}
 		write(map[string]any{"id": id, "annotations": annotations})
