@@ -24,6 +24,7 @@ import (
 const (
 	maxMockTimerCustodyConfig   = 64 << 10
 	maxMockTimerReceiptBytes    = 1 << 20
+	maxMockTimerConfigBytes     = 256 << 10
 	maxMockTimerModuleManifest  = 256 << 10
 	maxMockTimerCustodyOriginal = 16
 	maxMockTimerCustodyPath     = 4096
@@ -38,12 +39,13 @@ var (
 
 // LoadOriginalMockTimerVersionVerifier reads a protected host-owned custody
 // index. Each entry binds the exact bytes of one owner-only MockTimer
-// production build receipt and one owner-only Worker module manifest. The
-// receipt files inventory digest is recomputed from the protected receipt; the
-// artifact/config digests and tag/message pair come only from that receipt.
-// Full deployment config bytes and provider-to-artifact binding remain separate
-// host custody obligations. Any missing, unsafe, inconsistent or duplicate
-// input fails closed before a verifier is returned.
+// production build receipt, one owner-only deployment config and one owner-only
+// Worker module manifest. The receipt files inventory digest is recomputed from
+// the protected receipt, the protected config must hash to the indexed digest,
+// and its path-normalized deployment digest must also equal the receipt's
+// configSha256 before the verifier is used. The artifact/config digests and
+// tag/message pair come only from that receipt. Any missing, unsafe,
+// inconsistent or duplicate input fails closed before a verifier is returned.
 func LoadOriginalMockTimerVersionVerifier(path string) (MockTimerVersionEvidenceVerifier, error) {
 	rawConfig, err := ReadPrivateFile(path, maxMockTimerCustodyConfig)
 	if err != nil {
@@ -73,12 +75,17 @@ func LoadOriginalMockTimerVersionVerifier(path string) (MockTimerVersionEvidence
 
 func loadMockTimerVersionOriginalCustody(raw json.RawMessage) (MockTimerVersionOriginal, error) {
 	var result MockTimerVersionOriginal
-	var receiptFile, receiptSHA256, manifestFile, manifestSHA256 string
+	var receiptFile, receiptSHA256, configFile, configSHA256, configRoot string
+	var manifestFile, manifestSHA256 string
 	if !decodeAuthorityObject(raw, map[string]any{
 		"receipt_file": &receiptFile, "receipt_sha256": &receiptSHA256,
+		"config_file": &configFile, "config_sha256": &configSHA256, "config_root": &configRoot,
 		"module_manifest_file": &manifestFile, "module_manifest_sha256": &manifestSHA256,
-	}, nil) || !validMockTimerCustodyPath(receiptFile) || !validMockTimerCustodyPath(manifestFile) ||
-		receiptFile == manifestFile || !mockTimerReceiptDigest.MatchString(receiptSHA256) ||
+	}, nil) || !validMockTimerCustodyPath(receiptFile) || !validMockTimerCustodyPath(configFile) ||
+		!validMockTimerCustodyPath(manifestFile) || !validMockTimerCustodyRoot(configRoot) ||
+		receiptFile == configFile || receiptFile == manifestFile || configFile == manifestFile ||
+		!mockTimerReceiptDigest.MatchString(receiptSHA256) ||
+		!mockTimerReceiptDigest.MatchString(configSHA256) ||
 		!mockTimerReceiptDigest.MatchString(manifestSHA256) {
 		return result, errMockTimerVersionCustody
 	}
@@ -89,6 +96,14 @@ func loadMockTimerVersionOriginalCustody(raw json.RawMessage) (MockTimerVersionO
 	}
 	original, err := originalMockTimerVersionFromReceipt(receiptRaw)
 	if err != nil {
+		return result, errMockTimerVersionCustody
+	}
+	configRaw, err := ReadPrivateFile(configFile, maxMockTimerConfigBytes)
+	if err != nil || sha256Hex(configRaw) != configSHA256 {
+		return result, errMockTimerVersionCustody
+	}
+	normalizedConfigSHA256, err := mockTimerDeployConfigSHA256(configRaw, configRoot)
+	if err != nil || normalizedConfigSHA256 != original.ConfigSHA256 {
 		return result, errMockTimerVersionCustody
 	}
 	manifestRaw, err := ReadPrivateFile(manifestFile, maxMockTimerModuleManifest)
@@ -106,6 +121,12 @@ func loadMockTimerVersionOriginalCustody(raw json.RawMessage) (MockTimerVersionO
 func validMockTimerCustodyPath(path string) bool {
 	return path != "" && len(path) <= maxMockTimerCustodyPath && filepath.IsAbs(path) &&
 		filepath.Clean(path) == path && !strings.ContainsRune(path, 0)
+}
+
+func validMockTimerCustodyRoot(path string) bool {
+	// The root is only a lexical base for path normalization; the normalized
+	// config digest binds it. Do not require the original checkout to exist.
+	return validMockTimerCustodyPath(path) && path != "/" && !strings.ContainsRune(path, '\\')
 }
 
 func sha256Hex(raw []byte) string {
