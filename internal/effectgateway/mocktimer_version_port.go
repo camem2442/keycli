@@ -54,7 +54,9 @@ type MockTimerVersionPortOptions struct {
 // verifier. Product-loader enrollment exists only through a host-supplied port
 // option; the operational gateway and installed host wiring load it from a
 // protected host configuration and exercise it through guarded IPC admission.
-// Cross-host single-writer fencing remains outstanding in this source.
+// The installed source test also verifies that a foreign local journal root is
+// rejected by the existing guarded execution borrowed-lock identity check
+// before any provider process starts.
 type CloudflareMockTimerVersionPort struct {
 	read           MockTimerVersionReadObserver
 	verify         MockTimerVersionEvidenceVerifier

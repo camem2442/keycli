@@ -4,7 +4,7 @@ package hostbridge
 // The upload and activation names are classified in operationTable, but the
 // production Product loader refuses them unless the host supplies a pinned
 // port factory; the installed host supplies one only through a protected
-// configuration, and common resource fencing across hosts remains open.
+// configuration, and guarded execution binds the owner-host journal root.
 import (
 	"bytes"
 	"crypto/sha256"
