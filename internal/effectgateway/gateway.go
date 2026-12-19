@@ -22,8 +22,10 @@ type Gateway struct {
 	Provider  Provider
 	Now       func() time.Time
 
-	// MockTimerVersions is a typed product-effect candidate, never a credential rotation.
-	// Operational enrollment is explicitly disabled pending the trusted provider/host contract.
+	// MockTimerVersions is a typed product-effect path, never a credential
+	// rotation. Operational enrollment requires a host-supplied pinned port
+	// factory, local Authority admitter/execution/registry, recovery key ring
+	// and read/recovery roles; it cannot be combined with RotationActions.
 	MockTimerVersions *MockTimerVersionExecutor
 	RotationActions   RotationResolver
 	RecoveryAuthority RecoveryAuthorizer
@@ -43,16 +45,25 @@ func (g *Gateway) configured() bool {
 	if g == nil || g.Claims == nil || g.Keys == nil || g.Authority == nil || g.Journal.Root == "" {
 		return false
 	}
-	if g.MockTimerVersions != nil {
-		return !g.Operational && g.Provider == nil && g.RotationActions == nil
+	if g.MockTimerVersions != nil && g.RotationActions != nil {
+		return false
 	}
 	if !g.Operational {
+		if g.MockTimerVersions != nil {
+			return g.Provider == nil
+		}
 		return g.Provider != nil || g.RotationActions != nil
 	}
 	local, ok := g.Authority.(LocalAuthority)
 	_, keysOK := g.Keys.(recoveryKeyRing)
-	return ok && local.Admitter != nil && local.Execution != nil && local.Registry != nil && keysOK &&
-		g.Provider == nil && g.RotationActions != nil && g.ReadAuthority != nil && g.RecoveryObserver != nil
+	if !ok || local.Admitter == nil || local.Execution == nil || local.Registry == nil || !keysOK ||
+		g.Provider != nil || g.ReadAuthority == nil || g.RecoveryObserver == nil {
+		return false
+	}
+	if g.MockTimerVersions != nil {
+		return g.RotationActions == nil
+	}
+	return g.RotationActions != nil
 }
 
 // Submit authenticates, authorises and executes exactly one intent.
@@ -72,8 +83,16 @@ func (g *Gateway) Submit(ctx context.Context, env Envelope) (Receipt, error) {
 	}
 	now := g.now()
 	req := env.Request
-	if g.Operational && req.Operation != "" {
-		return Receipt{}, ErrInvalidRequest
+	if g.Operational {
+		if g.MockTimerVersions != nil {
+			// The typed MockTimer path matches operations explicitly; an
+			// omitted provider operation cannot reach the port.
+			if req.Operation == "" {
+				return Receipt{}, ErrInvalidRequest
+			}
+		} else if req.Operation != "" {
+			return Receipt{}, ErrInvalidRequest
+		}
 	}
 	if err := req.validate(now); err != nil {
 		return Receipt{}, err

@@ -9,6 +9,7 @@ import json
 import os
 import sys
 import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -36,8 +37,13 @@ def fixture_at(root):
 
 
 def main():
+    args = sys.argv[1:]
+    if len(args) not in (6, 7, 8):
+        raise SystemExit("usage: mocktimer_authority.py STATE JOURNAL AUTHORITY_SOCKET GUARD_SOCKET UPLOAD_MARKER DEPLOY_MARKER [PLAN_FILE [GUARD_PID_FILE]]")
     (state_root, journal_root, authority_socket, guard_socket,
-     upload_marker, deploy_marker) = map(Path, sys.argv[1:])
+     upload_marker, deploy_marker) = map(Path, args[:6])
+    plan_file = None if len(args) < 7 or args[6] == "-" else Path(args[6])
+    guard_pid_file = None if len(args) < 8 or args[7] == "-" else Path(args[7])
     fixture = fixture_at(state_root)
     fixture.grant["budget"]["limit"] = 2
     fixture.write_grant()
@@ -50,6 +56,9 @@ def main():
     }
     canonical = "a3f7ae5cc3a22033fa53964e935c413a/mocktimer-members-production"
     plan_digest = "171818d52b56a8d91ae3ddabe01a5f13dc1edf91aa02e3119ef3f669e337d539"
+    if plan_file is not None:
+        plan_digest = json.loads(plan_file.read_text(encoding="utf-8"))["planDigest"]
+        assert isinstance(plan_digest, str) and len(plan_digest) == 64 and plan_digest == plan_digest.lower()
     requests = {}
     for operation, provider_operation, action, mutation in (
         ("upload-worker-artifact", "upload-worker-artifact-version", "stage", "mt-fixture-upload"),
@@ -133,7 +142,17 @@ def main():
 
     def serve_guard():
         try:
-            peer_pid = os.getppid()
+            if guard_pid_file is None:
+                peer_pid = os.getppid()
+            else:
+                deadline = time.monotonic() + 25
+                while not guard_pid_file.is_file():
+                    if time.monotonic() >= deadline:
+                        raise RuntimeError("guard client pid file was not supplied")
+                    time.sleep(0.02)
+                peer_pid = int(guard_pid_file.read_text(encoding="utf-8").strip())
+                if peer_pid <= 0:
+                    raise RuntimeError("guard client pid is invalid")
             def verify(wire, lock_fd, deadline):
                 return guard.guarded_verdict(
                     authority, wire, lock_fd, deadline, peer_uid=uid,

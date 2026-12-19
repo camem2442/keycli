@@ -52,8 +52,9 @@ type MockTimerVersionPortOptions struct {
 // CloudflareMockTimerVersionPort composes the pinned Cloudflare write
 // primitives, the read-only provider observer and a host-owned evidence
 // verifier. Product-loader enrollment exists only through a host-supplied port
-// option; the operational gateway, installed host wiring, guarded IPC admission
-// and cross-host fence remain closed in this source.
+// option; the operational gateway and installed host wiring load it from a
+// protected host configuration and exercise it through guarded IPC admission.
+// Cross-host single-writer fencing remains outstanding in this source.
 type CloudflareMockTimerVersionPort struct {
 	read           MockTimerVersionReadObserver
 	verify         MockTimerVersionEvidenceVerifier

@@ -124,6 +124,7 @@ func main() {
 	authorityConfig := flag.String("authority-config", "", "absolute path to the protected host Authority configuration")
 	productConfig := flag.String("product-config", "", "absolute path to the protected provider configuration")
 	readConfig := flag.String("read-config", "", "absolute path to the protected read grant configuration")
+	mockTimerHostConfig := flag.String("mocktimer-host-config", "", "absolute path to the protected MockTimer version host configuration")
 	if err := flag.CommandLine.Parse(os.Args[1:]); err != nil {
 		if err == flag.ErrHelp {
 			flag.CommandLine.SetOutput(os.Stderr)
@@ -158,17 +159,21 @@ func main() {
 		if *authorityConfig == "" || *productConfig == "" || *readConfig == "" {
 			log.Fatal("operational gateway requires Authority, product and read grant configuration")
 		}
+		if seen["mocktimer-host-config"] && *mockTimerHostConfig == "" {
+			log.Fatal("invalid or unsafe operational MockTimer host configuration")
+		}
 		runOperational(operationalOptions{
 			addr: *addr, journal: *journalPath, claims: *claimsPath, keyOut: *keyOut,
 			goal: *goal, owner: *owner, session: *session, state: *sessionState, generation: *generation, ttl: *ttl,
 			authorityConfig: *authorityConfig, productConfig: *productConfig, readConfig: *readConfig,
+			mockTimerConfig: *mockTimerHostConfig,
 		})
 		return
 	}
 	if *providerKind != "synthetic" {
 		log.Fatal("select -provider live or -provider synthetic explicitly")
 	}
-	if seen["product-config"] || seen["read-config"] || seen["session-state"] {
+	if seen["product-config"] || seen["read-config"] || seen["session-state"] || seen["mocktimer-host-config"] {
 		log.Fatal("operational options are unavailable in synthetic mode")
 	}
 
