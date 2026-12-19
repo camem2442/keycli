@@ -41,3 +41,31 @@ Official Cloudflare API documentation for Get Worker Version documents version m
 ## Single-Worker release credential primitives (2026-12-20, source only)
 
 The MockTimer `workerCredentialPlan` requires a token scoped to one individual Worker (`workerId`/immutable tag and permission group). KeyCLI now provides source-only primitives for that scope in the existing provider owners: `providerlifecycle.Client.IssueCloudflareWorkerToken` uses the same account-owned token endpoint and `cloudflare/create-account-token` admission class with the Worker-qualified canonical target `<account>/tokens/<name>/permission-group/<group>/worker/<worker-id>`, the same mandatory 5 minute–24 hour expiry window and one-shot `SecretSink` custody. `provideridentity.Reader` adds independent readback checks for the pinned individual-Workers group scope, the exact nested issued-token policy and the Worker script name/tag mapping. Revocation continues to use the exact token-ID `DeleteCloudflareAccountToken` operation after independent identity verification. The exact Worker-script nested resource-key shape and permission-group ID remain **NOT VERIFIED** against a live Cloudflare token API in this change; tests use synthetic transports only and a real issuance stays HOLD until separately authorized live verification proves the shape. No installed owner host port, credential owner runtime, coordinator bridge, live provider call, token issuance or revocation is added; Production/Preview writes, `sourceBuild: UNVERIFIED`, `release: HOLD` and S5③ activation remain unchanged. The source evidence boundary and official references are in the provider lifecycle guide.
+
+## Non-S5 delegated source binding (P0/P1)
+
+The [delegated release host](../guides/provider-lifecycle-effects-v010.md#delegated-mocktimer-web-release-host)
+reuses the existing delivery journal and version verification code. Construct
+`NewDelegatedRelease` with the authenticated subject, original deployment,
+canonical plan, one fixed Production reader, independent original verifier and
+host-owned authorization and writer ports. This is a separate in-process
+composition. It does not enroll the signed Gateway or expose a CLI.
+
+The private adapter maps credential inspection and issue/revoke to
+`InspectCredentialOwner`, `IssueReleaseCredential` and `RevokeReleaseCredential`.
+It maps the two fixed reads to `ObserveDeployment` and `ObserveWorkerVersions`,
+and sends only the typed reservation to `ConsumeReservedVersionEffect` after
+`CheckVersionAuthority`. Times use Unix milliseconds for deadlines and RFC3339
+for observation timestamps. The journal saves the original version baseline
+and reservation before the dispatch marker. The inventory joins verified
+artifact/config evidence and the original upload journal by exact version ID.
+A new deployment of the old version invalidates the pinned predecessor.
+
+`ReconcileVersionEffect` distinguishes a lost caller response from a settled
+journal state. `RecoverVersionEffect` uses the original binding and retained
+reservation after restart, with no new write. Missing evidence stays unresolved.
+The operator must still provide the authenticated transport, authoritative
+coordinator, in-process writer, exact token recovery observers and full original
+custody. Neither the synthetic tests nor the source constructor establish
+operational acceptance. Production and Preview writes, release and S5 activation
+remain held.

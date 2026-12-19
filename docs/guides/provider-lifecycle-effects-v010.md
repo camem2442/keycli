@@ -60,3 +60,53 @@ All API calls are one-shot, use exact HTTPS origins, disable proxies/redirects a
 `go test -race -count=1 ./internal/rotation/providerlifecycle` is a synthetic transport test only. Real Cloudflare token permissions, GitHub secret selection, OCI Vault version ETag and exact generation are **NOT VERIFIED**. There are no platform keys, mutations, releases or operating grants in this PR. Live issuer/revoker pilots require separate owner approval for one disposable resource and strict rollback/reconciliation evidence.
 
 Official: https://docs.github.com/en/rest/actions/secrets · https://developers.cloudflare.com/api/resources/accounts/subresources/tokens/ · https://developers.cloudflare.com/api/resources/accounts/subresources/tokens/methods/create/ · https://developers.cloudflare.com/api/resources/accounts/subresources/tokens/subresources/permission_groups/methods/list/ · https://developers.cloudflare.com/api/resources/workers/subresources/scripts/methods/list/ · https://developers.cloudflare.com/workers/authorization/workers/ · https://developers.cloudflare.com/workers/authorization/workers-for-platforms/ · https://docs.oracle.com/en-us/iaas/Content/secret-management/Tasks/create-secret-version.htm · https://docs.oracle.com/en-us/iaas/Content/secret-management/Tasks/delete-secret-version.htm
+
+### Delegated MockTimer web release host
+
+`effectgateway.NewWorkerReleaseHost` composes the lifecycle clients, independent
+provider reader, original version custody, protected local delivery journal and
+the owning coordinator. It accepts one authenticated MockTimer approval subject,
+an exact canonical production version plan and the original deployment ID.
+The host must supply a private journal root shared by every cooperating local
+writer for this target and bind the coordinator to the same resource fence.
+The existing signed Gateway and S5 entry points remain independent.
+
+- Inspection binds the exact credential plan and subject. The host must supply
+  positive evidence that this exact Worker token shape and permission group are
+  accepted for this release path. The checked-in source carries no live evidence
+  for the shape and installs no owner or transport.
+- Issuance needs distinct current upload and activation reservations. The
+  separately authorized issuer makes one account-token request, with 5–15
+  minutes of lifetime and one nested Worker resource. The host independently
+  reads the account's Worker tag, permission group and issued credential policy.
+  The durable journal and private custody record keep only identifiers and expiry.
+  Only the issuing Go process receives the value, holds it in memory and passes
+  it to the trusted in-process version writer. Expiry and cleanup clear the
+  retained bytes. This is not a guarantee that every process memory copy is erased.
+- The writer exposes typed inactive-upload and exact-version activation methods.
+  It must invoke the final guard synchronously immediately before the provider
+  send. The guard consumes the coordinator reservation for the precise
+  operation and journals the original observation. Activation also verifies the
+  acknowledged upload and the exact staged version. The coordinator must
+  implement atomic, current one-shot consumption and separately authenticated
+  recovery. A read-only reservation verdict grants no write by itself.
+- After an ambiguous result, the journal blocks replay of the original mutation.
+  Recovery corroborates the original operation from independent provider
+  observation and protected custody. A missing candidate is insufficient to
+  declare that an unknown upload never happened. The metadata-only upload receipt
+  binds the observed version to the original artifact and config hashes,
+  source identity and durable upload journal.
+- Cleanup has its own authorization and journal. The revoker deletes only the
+  original exact token ID and independently checks inactivity. If an issuance
+  reply was lost before ID custody, the observer must uniquely bind an exact ID
+  to the original deterministic name, Worker, group and deadline before deletion.
+  An ambiguous deletion is observed by that original ID and is never replayed.
+  Recovery without conclusive provider evidence remains unresolved.
+
+The existing Wrangler primitives put the short-lived token in a child-process
+environment. The delegated in-process writer contract therefore reuses
+the pinned plan and upload/activation verification sequence while requiring an
+injected writer that keeps the token in Go. Source tests use synthetic trusted
+ports. **NOT VERIFIED** for owner-host provisioning, protected IPC, live
+Cloudflare token shape, provider writes, or traversal from a deployed MockTimer
+flow.
