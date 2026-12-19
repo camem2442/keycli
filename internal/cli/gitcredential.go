@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"time"
 
@@ -38,6 +39,9 @@ func newGitCredentialCmd(a *app.App) *cobra.Command {
 			spec, ok := a.Config.GitHost(host)
 			if !ok {
 				return nil
+			}
+			if err := checkGitCredentialRepository(spec.Repository, fields); err != nil {
+				return err
 			}
 			name := strings.TrimSpace(spec.Secret)
 			if name == "" {
@@ -86,6 +90,23 @@ func newGitCredentialCmd(a *app.App) *cobra.Command {
 		})
 	}
 	return cmd
+}
+
+var gitCredentialRepo = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}$`)
+
+func checkGitCredentialRepository(repository string, fields map[string]string) error {
+	if repository == "" {
+		return nil
+	}
+	_, name, _ := strings.Cut(repository, "/")
+	if !gitCredentialRepo.MatchString(repository) || name == "." || name == ".." {
+		return fmt.Errorf("%w: invalid GitHub credential repository mapping", kcerrors.ErrDenied)
+	}
+	if fields["protocol"] != "https" || !strings.EqualFold(fields["host"], "github.com") ||
+		!strings.EqualFold(fields["path"], repository+".git") {
+		return fmt.Errorf("%w: GitHub credential requires the configured repository HTTPS path", kcerrors.ErrDenied)
+	}
+	return nil
 }
 
 // runCredentialCommand runs a user-configured helper command with the secret
