@@ -16,6 +16,41 @@ The GitHub helper is **only the old generation Secret deletion effect**; encrypt
 
 Cloudflare creates account tokens via a separately privileged issuer with `Account API Tokens Write`, and revokes via another owner-controlled credential. The permission group ID must be pinned from an independently verified group inventory and must never be the token-management Write group for runtime tokens. A token returned once by the create API is passed to `SecretSink`; an in-memory Go JSON string may remain until GC, so this is not a secure erase claim.
 
+### Single-Worker release credential scope (source only, 2026-12-20)
+
+`providerlifecycle.Client.IssueCloudflareWorkerToken` adds the per-Worker token
+scope needed by a release credential owner (for example MockTimer
+`workerCredentialPlan`). It calls the same account-owned `POST
+/accounts/{id}/tokens` endpoint and keeps the existing
+`cloudflare/create-account-token` admission class, but the canonical target is
+`<account>/tokens/<name>/permission-group/<group>/worker/<worker-id>` and the
+single allow policy nests the Worker script resource under the account:
+`{"com.cloudflare.api.account.<account>":{"com.cloudflare.edge.worker.script.<worker-tag>":"*"}}`.
+The existing 5 minute–24 hour expiry window, one-shot `SecretSink` custody and
+unknown-effect semantics are unchanged; account-wide methods are unchanged.
+`provideridentity.Reader` adds independent readback checks for the pinned
+individual-Workers permission-group scope (requiring one of the reviewed
+Individual Workers role names and one selectable Worker-script scope), the issued
+token's exact nested policy, active status and future matching expiry, and the
+Worker script name/tag mapping (`VerifyWorkerScriptTag`). Expired or mismatched
+tokens, unapproved group names and extra resource keys fail closed. Revocation
+still uses `DeleteCloudflareAccountToken` with the exact token ID after identity
+verification. These are synthetic transport tests only; no credential was read,
+no token was issued or revoked, and no owner host binding is installed.
+
+Evidence boundary: Cloudflare's Create Token API documents token expiry and the
+nested `resources` object variant; List Permission Groups documents the scoped
+inventory read; Workers roles and permissions (2026-11-25) and the Workers for
+Platforms scoped-token example document Individual Workers roles and nested
+account resource keys. The exact Worker-script nested resource key shape and
+permission-group ID are **NOT VERIFIED** against a live Cloudflare token API in
+this change; `IssueCloudflareWorkerToken` keys the policy by the immutable
+Worker `tag`, while the reviewed plan/host configuration pins both the tag and
+group ID. Treat a real issuance as HOLD until separately authorized live
+verification proves that shape. List Worker Scripts (marked deprecated in the
+2027 API docs) documents `tag` as the immutable script ID; this check must be
+revisited before operating admission if the endpoint changes.
+
 OCI signing occurs **after** method/path/body/`If-Match` is fixed. Oracle's current management API requires a signer correctly scoped to the tenancy, Region, Vault Secret and ETag. An OCI version created as Pending is not automatically a verified new Current version.
 
 All API calls are one-shot, use exact HTTPS origins, disable proxies/redirects and HTTP/2 header debugging. Timeouts, a non-2xx response, or local receipt-storage ambiguity remain unknown-effect and **must not automatically retry**. The actual `rotation.Finalize` host must recheck every consumer, owner grant, old physical ID, current provider GET and original journal intent immediately before effect.
@@ -24,4 +59,4 @@ All API calls are one-shot, use exact HTTPS origins, disable proxies/redirects a
 
 `go test -race -count=1 ./internal/rotation/providerlifecycle` is a synthetic transport test only. Real Cloudflare token permissions, GitHub secret selection, OCI Vault version ETag and exact generation are **NOT VERIFIED**. There are no platform keys, mutations, releases or operating grants in this PR. Live issuer/revoker pilots require separate owner approval for one disposable resource and strict rollback/reconciliation evidence.
 
-Official: https://docs.github.com/en/rest/actions/secrets · https://developers.cloudflare.com/api/resources/accounts/subresources/tokens/ · https://docs.oracle.com/en-us/iaas/Content/secret-management/Tasks/create-secret-version.htm · https://docs.oracle.com/en-us/iaas/Content/secret-management/Tasks/delete-secret-version.htm
+Official: https://docs.github.com/en/rest/actions/secrets · https://developers.cloudflare.com/api/resources/accounts/subresources/tokens/ · https://developers.cloudflare.com/api/resources/accounts/subresources/tokens/methods/create/ · https://developers.cloudflare.com/api/resources/accounts/subresources/tokens/subresources/permission_groups/methods/list/ · https://developers.cloudflare.com/api/resources/workers/subresources/scripts/methods/list/ · https://developers.cloudflare.com/workers/authorization/workers/ · https://developers.cloudflare.com/workers/authorization/workers-for-platforms/ · https://docs.oracle.com/en-us/iaas/Content/secret-management/Tasks/create-secret-version.htm · https://docs.oracle.com/en-us/iaas/Content/secret-management/Tasks/delete-secret-version.htm

@@ -2,6 +2,7 @@ package providerlifecycle
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -145,5 +146,136 @@ func TestCloudflareIssueRechecksExpiryAfterSigning(t *testing.T) {
 	_, err = client.IssueCloudflareAccountToken(ctx, authorized, account, "kc-rot-fixture", group, expiresAt, "expiry-test", store)
 	if !signed || err == nil {
 		t.Fatalf("expiry was not checked after signing: signed=%t err=%v", signed, err)
+	}
+}
+
+type recordingTokenSink struct {
+	operationID string
+	tokenID     string
+	value       []byte
+}
+
+func (s *recordingTokenSink) Store(_ context.Context, operationID, tokenID string, value []byte) error {
+	s.operationID, s.tokenID, s.value = operationID, tokenID, append([]byte(nil), value...)
+	return nil
+}
+
+func (s *recordingTokenSink) Lookup(_ context.Context, operationID string) (string, bool, error) {
+	if s.operationID != operationID {
+		return "", false, nil
+	}
+	return s.tokenID, true, nil
+}
+
+func TestCloudflareWorkerTokenIssueNarrowsPolicyAndTarget(t *testing.T) {
+	ctx := context.Background()
+	account, group := strings.Repeat("a", 32), strings.Repeat("b", 32)
+	workerID, token := strings.Repeat("d", 32), strings.Repeat("c", 32)
+	name, operationID := "kc-rot-worker-fixture", "worker-issue-fixture"
+	expiresAt := time.Now().UTC().Truncate(time.Second).Add(10 * time.Minute)
+	client, err := NewClient(func(req *http.Request) error {
+		req.Header.Set("Authorization", "Bearer synthetic-fixture")
+		return nil
+	}, roundTrip(func(req *http.Request) (*http.Response, error) {
+		if req.Method != http.MethodPost || req.URL.String() != "https://api.cloudflare.com/client/v4/accounts/"+account+"/tokens" {
+			t.Fatalf("unexpected provider request %s %s", req.Method, req.URL)
+		}
+		raw, err := io.ReadAll(req.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var body struct {
+			Name      string `json:"name"`
+			ExpiresOn string `json:"expires_on"`
+			Policies  []struct {
+				Effect           string                     `json:"effect"`
+				Resources        map[string]json.RawMessage `json:"resources"`
+				PermissionGroups []struct {
+					ID string `json:"id"`
+				} `json:"permission_groups"`
+			} `json:"policies"`
+		}
+		if json.Unmarshal(raw, &body) != nil || body.Name != name ||
+			body.ExpiresOn != expiresAt.Format(time.RFC3339) || len(body.Policies) != 1 ||
+			body.Policies[0].Effect != "allow" || len(body.Policies[0].PermissionGroups) != 1 ||
+			body.Policies[0].PermissionGroups[0].ID != group {
+			t.Fatalf("unexpected worker token body: %s", raw)
+		}
+		nested, ok := body.Policies[0].Resources["com.cloudflare.api.account."+account]
+		var resources map[string]string
+		if len(body.Policies[0].Resources) != 1 || !ok || json.Unmarshal(nested, &resources) != nil ||
+			len(resources) != 1 || resources["com.cloudflare.edge.worker.script."+workerID] != "*" {
+			t.Fatalf("policy was not narrowed to one Worker resource: %s", raw)
+		}
+		return response(http.StatusCreated, fmt.Sprintf(`{"success":true,"result":{"id":%q,"name":%q,"value":"synthetic-value"}}`, token, name)), nil
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(_ context.Context, provider, operation, target string) error {
+		if provider != "cloudflare" || operation != "create-account-token" ||
+			target != account+"/tokens/"+name+"/permission-group/"+group+"/worker/"+workerID {
+			t.Fatalf("unexpected worker token authorization: %s %s %s", provider, operation, target)
+		}
+		return nil
+	}
+	sink := &recordingTokenSink{}
+	got, err := client.IssueCloudflareWorkerToken(ctx, check, account, workerID, name, group, expiresAt, operationID, sink)
+	if err != nil || got.Provider != "cloudflare" || got.Action != "create-account-token" ||
+		got.Resource != account+"/workers/"+workerID || got.CredentialID != token ||
+		sink.operationID != operationID || sink.tokenID != token || string(sink.value) != "synthetic-value" {
+		t.Fatalf("worker token was not issued as expected: %+v %v %+v", got, err, sink)
+	}
+}
+
+func TestCloudflareWorkerTokenRejectsUnsafeScopeBeforeProvider(t *testing.T) {
+	ctx := context.Background()
+	account, group := strings.Repeat("a", 32), strings.Repeat("b", 32)
+	workerID := strings.Repeat("d", 32)
+	name, operationID := "kc-rot-worker-fixture", "worker-issue-fixture"
+	validExpiry := time.Now().UTC().Truncate(time.Second).Add(10 * time.Minute)
+	client, err := NewClient(func(req *http.Request) error {
+		req.Header.Set("Authorization", "Bearer synthetic-fixture")
+		return nil
+	}, roundTrip(func(*http.Request) (*http.Response, error) {
+		t.Fatal("provider called for an unsafe worker token scope")
+		return nil, nil
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name                                string
+		account, workerID, tokenName, group string
+		expiresAt                           time.Time
+		operationID                         string
+		sink                                SecretSink
+		sinkRecorder                        *recordingTokenSink
+		gate                                HostAuthorize
+	}{
+		{name: "bad account", account: strings.Repeat("A", 32), workerID: workerID, tokenName: name, group: group, expiresAt: validExpiry, operationID: operationID, sinkRecorder: &recordingTokenSink{}, gate: authorized},
+		{name: "bad worker id", account: account, workerID: "not-a-script-tag", tokenName: name, group: group, expiresAt: validExpiry, operationID: operationID, sinkRecorder: &recordingTokenSink{}, gate: authorized},
+		{name: "bad name", account: account, workerID: workerID, tokenName: "fixture-token", group: group, expiresAt: validExpiry, operationID: operationID, sinkRecorder: &recordingTokenSink{}, gate: authorized},
+		{name: "bad group", account: account, workerID: workerID, tokenName: name, group: strings.Repeat("G", 32), expiresAt: validExpiry, operationID: operationID, sinkRecorder: &recordingTokenSink{}, gate: authorized},
+		{name: "expiry too soon", account: account, workerID: workerID, tokenName: name, group: group, expiresAt: time.Now().Add(time.Minute), operationID: operationID, sinkRecorder: &recordingTokenSink{}, gate: authorized},
+		{name: "expiry too far", account: account, workerID: workerID, tokenName: name, group: group, expiresAt: time.Now().Add(25 * time.Hour), operationID: operationID, sinkRecorder: &recordingTokenSink{}, gate: authorized},
+		{name: "zero expiry", account: account, workerID: workerID, tokenName: name, group: group, expiresAt: time.Time{}, operationID: operationID, sinkRecorder: &recordingTokenSink{}, gate: authorized},
+		{name: "empty operation", account: account, workerID: workerID, tokenName: name, group: group, expiresAt: validExpiry, sinkRecorder: &recordingTokenSink{}, gate: authorized},
+		{name: "missing sink", account: account, workerID: workerID, tokenName: name, group: group, expiresAt: validExpiry, operationID: operationID, gate: authorized},
+		{name: "denied gate", account: account, workerID: workerID, tokenName: name, group: group, expiresAt: validExpiry, operationID: operationID, sinkRecorder: &recordingTokenSink{}, gate: denied},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			sink := tc.sink
+			if tc.sinkRecorder != nil {
+				sink = tc.sinkRecorder
+			}
+			if got, err := client.IssueCloudflareWorkerToken(ctx, tc.gate, tc.account, tc.workerID, tc.tokenName, tc.group, tc.expiresAt, tc.operationID, sink); err == nil || got != (Receipt{}) {
+				t.Fatalf("unsafe worker token scope was accepted: %+v %v", got, err)
+			}
+			if tc.sinkRecorder != nil && (tc.sinkRecorder.operationID != "" || tc.sinkRecorder.tokenID != "" || len(tc.sinkRecorder.value) != 0) {
+				t.Fatal("unsafe worker token scope reached secret storage")
+			}
+		})
 	}
 }

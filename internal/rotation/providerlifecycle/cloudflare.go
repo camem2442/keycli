@@ -51,15 +51,44 @@ func validCloudflareTokenExpiry(expiresAt, now time.Time) bool {
 	return !expiresAt.Before(now.Add(5*time.Minute)) && !expiresAt.After(now.Add(24*time.Hour))
 }
 
+// IssueCloudflareWorkerToken issues one account-owned token whose single policy
+// is restricted to one existing Worker script resource by immutable Worker tag.
+// The caller must independently verify the tag/name mapping and issued policy
+// through provideridentity before using the credential.
+func (c Client) IssueCloudflareWorkerToken(ctx context.Context, gate HostAuthorize, account, workerID, name, permissionGroupID string, expiresAt time.Time, operationID string, sink SecretSink) (Receipt, error) {
+	if sink == nil || operationID == "" {
+		return Receipt{}, errors.New("Cloudflare token storage binding required")
+	}
+	if !accountID.MatchString(workerID) {
+		return Receipt{}, errors.New("invalid narrow Cloudflare worker token scope")
+	}
+	target := account + "/tokens/" + name + "/permission-group/" + permissionGroupID + "/worker/" + workerID
+	resources := map[string]any{
+		"com.cloudflare.api.account." + account: map[string]string{
+			"com.cloudflare.edge.worker.script." + workerID: "*",
+		},
+	}
+	return c.createCloudflareToken(ctx, gate, account, name, permissionGroupID, expiresAt, target, resources,
+		account+"/workers/"+workerID, func(ctx context.Context, tokenID string, value []byte) error {
+			return sink.Store(ctx, operationID, tokenID, value)
+		})
+}
+
 func (c Client) createCloudflareAccountToken(ctx context.Context, gate HostAuthorize, account, name, permissionGroupID string, expiresAt time.Time, store func(context.Context, string, []byte) error) (Receipt, error) {
+	target := account + "/tokens/" + name + "/permission-group/" + permissionGroupID
+	return c.createCloudflareToken(ctx, gate, account, name, permissionGroupID, expiresAt, target,
+		map[string]string{"com.cloudflare.api.account." + account: "*"}, account, store)
+}
+
+func (c Client) createCloudflareToken(ctx context.Context, gate HostAuthorize, account, name, permissionGroupID string, expiresAt time.Time, target string, resources any, receiptResource string, store func(context.Context, string, []byte) error) (Receipt, error) {
 	expiresAt = expiresAt.UTC().Truncate(time.Second)
 	if !accountID.MatchString(account) || !segment.MatchString(name) || !strings.HasPrefix(name, "kc-rot-") ||
-		!accountID.MatchString(permissionGroupID) || !validCloudflareTokenExpiry(expiresAt, time.Now()) {
+		!accountID.MatchString(permissionGroupID) || !validCloudflareTokenExpiry(expiresAt, time.Now()) ||
+		target == "" || resources == nil || receiptResource == "" || store == nil {
 		return Receipt{}, errors.New("invalid narrow Cloudflare issuer scope")
 	}
-	target := account + "/tokens/" + name + "/permission-group/" + permissionGroupID
 	body, _ := json.Marshal(map[string]any{"name": name, "expires_on": expiresAt.UTC().Format(time.RFC3339), "policies": []any{map[string]any{
-		"effect": "allow", "resources": map[string]string{"com.cloudflare.api.account." + account: "*"},
+		"effect": "allow", "resources": resources,
 		"permission_groups": []any{map[string]string{"id": permissionGroupID}},
 	}}})
 	beforeSend := func(ctx context.Context) error {
@@ -102,7 +131,7 @@ func (c Client) createCloudflareAccountToken(ctx context.Context, gate HostAutho
 	if err := store(storeCtx, response.Result.ID, value); err != nil {
 		return Receipt{}, errors.New("Cloudflare issued token but storage outcome unknown")
 	}
-	return receipt("cloudflare", "create-account-token", account, response.Result.ID), nil
+	return receipt("cloudflare", "create-account-token", receiptResource, response.Result.ID), nil
 }
 
 // DeleteCloudflareAccountToken deletes one verified, previous-generation token

@@ -341,3 +341,221 @@ func TestCloudflareRuntimeGroupRejectsTokenManagement(t *testing.T) {
 		})
 	}
 }
+
+func TestCloudflareIndividualWorkersGroupVerification(t *testing.T) {
+	account, group := strings.Repeat("a", 32), strings.Repeat("b", 32)
+	for _, tc := range []struct {
+		name    string
+		entries []map[string]any
+		allowed bool
+	}{
+		{name: "approved scoped group", entries: []map[string]any{{"id": group, "name": "Individual Workers Editor", "scopes": []string{CloudflareWorkerScriptResource}, "is_selectable": true}}, allowed: true},
+		{name: "unapproved group name", entries: []map[string]any{{"id": group, "name": "Workers Scripts Edit", "scopes": []string{CloudflareWorkerScriptResource}, "is_selectable": true}}},
+		{name: "account scope", entries: []map[string]any{{"id": group, "name": "Workers Scripts Edit", "scopes": []string{"com.cloudflare.api.account"}, "is_selectable": true}}},
+		{name: "not selectable", entries: []map[string]any{{"id": group, "name": "Individual Workers Editor", "scopes": []string{CloudflareWorkerScriptResource}, "is_selectable": false}}},
+		{name: "missing name", entries: []map[string]any{{"id": group, "scopes": []string{CloudflareWorkerScriptResource}, "is_selectable": true}}},
+		{name: "missing id", entries: []map[string]any{{"id": strings.Repeat("c", 32), "name": "Individual Workers Editor", "scopes": []string{CloudflareWorkerScriptResource}, "is_selectable": true}}},
+		{name: "duplicate", entries: []map[string]any{
+			{"id": group, "name": "Individual Workers Editor", "scopes": []string{CloudflareWorkerScriptResource}, "is_selectable": true},
+			{"id": group, "name": "Individual Workers Editor", "scopes": []string{CloudflareWorkerScriptResource}, "is_selectable": true},
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reader := readerFor(t, func(req *http.Request) (*http.Response, error) {
+				if req.Method != http.MethodGet || req.URL.Path != "/client/v4/accounts/"+account+"/tokens/permission_groups" {
+					t.Fatal("permission group read escaped its account")
+				}
+				raw, err := json.Marshal(map[string]any{"success": true, "result": tc.entries})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return ok(string(raw)), nil
+			})
+			if err := reader.VerifyIndividualWorkersGroup(context.Background(), account, group); (err == nil) != tc.allowed {
+				t.Fatalf("allowed=%t, error=%v", tc.allowed, err)
+			}
+		})
+	}
+	reader := readerFor(t, func(*http.Request) (*http.Response, error) {
+		t.Fatal("invalid individual Workers group input reached HTTP")
+		return nil, nil
+	})
+	for _, tc := range []struct{ account, group string }{
+		{"bad", group}, {account, "bad"}, {account, strings.Repeat("B", 32)},
+	} {
+		if err := reader.VerifyIndividualWorkersGroup(context.Background(), tc.account, tc.group); err == nil {
+			t.Fatal("invalid individual Workers group input accepted")
+		}
+	}
+}
+
+func TestCloudflareIssuedWorkerTokenVerification(t *testing.T) {
+	account, token, group := strings.Repeat("a", 32), strings.Repeat("b", 32), strings.Repeat("c", 32)
+	workerID, otherID := strings.Repeat("d", 32), strings.Repeat("e", 32)
+	name := "kc-rot-worker-fixture"
+	expiresAt := time.Now().UTC().Truncate(time.Second).Add(10 * time.Minute)
+	makeResponse := func(mode string) string {
+		nested := map[string]any{CloudflareWorkerScriptResource + "." + workerID: "*"}
+		resources := map[string]any{"com.cloudflare.api.account." + account: nested}
+		groups := []any{map[string]any{"id": group}}
+		policy := map[string]any{"effect": "allow", "resources": resources, "permission_groups": groups}
+		policies := []any{policy}
+		result := map[string]any{
+			"id": token, "name": name, "status": "active",
+			"expires_on": expiresAt.Format(time.RFC3339), "policies": policies,
+		}
+		switch mode {
+		case "account-wide-resource":
+			policy["resources"] = map[string]any{"com.cloudflare.api.account." + account: "*"}
+		case "flat-worker-resource":
+			policy["resources"] = map[string]any{CloudflareWorkerScriptResource + "." + workerID: "*"}
+		case "wrong-worker":
+			policy["resources"] = map[string]any{"com.cloudflare.api.account." + account: map[string]any{CloudflareWorkerScriptResource + "." + otherID: "*"}}
+		case "extra-nested-key":
+			nested[CloudflareWorkerScriptResource+"."+otherID] = "*"
+		case "extra-top-level-resource":
+			resources["com.cloudflare.api.account."+otherID] = nested
+		case "wildcard-account":
+			policy["resources"] = map[string]any{"com.cloudflare.api.account.*": nested}
+		case "wrong-group":
+			policy["permission_groups"] = []any{map[string]any{"id": otherID}}
+		case "missing-group":
+			policy["permission_groups"] = []any{}
+		case "extra-policy":
+			policies = append(policies, map[string]any{"effect": "allow", "resources": resources, "permission_groups": groups})
+		case "disabled":
+			result["status"] = "disabled"
+		case "wrong-expiry":
+			result["expires_on"] = expiresAt.Add(time.Second).Format(time.RFC3339)
+		case "wrong-name":
+			result["name"] = "other-token"
+		case "wrong-id":
+			result["id"] = otherID
+		}
+		result["policies"] = policies
+		raw, err := json.Marshal(map[string]any{"success": true, "result": result})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	for _, mode := range []string{
+		"valid", "account-wide-resource", "flat-worker-resource", "wrong-worker",
+		"extra-nested-key", "extra-top-level-resource", "wildcard-account",
+		"wrong-group", "missing-group", "extra-policy", "disabled",
+		"wrong-expiry", "wrong-name", "wrong-id", "http-error",
+	} {
+		t.Run(mode, func(t *testing.T) {
+			reader := readerFor(t, func(req *http.Request) (*http.Response, error) {
+				if req.Method != http.MethodGet || req.URL.Host != "api.cloudflare.com" ||
+					req.URL.Path != "/client/v4/accounts/"+account+"/tokens/"+token || req.Header.Get("Authorization") == "" {
+					t.Fatal("unexpected issued worker token read")
+				}
+				if mode == "http-error" {
+					return status(403), nil
+				}
+				return ok(makeResponse(mode)), nil
+			})
+			err := reader.VerifyIssuedWorkerToken(context.Background(), account, token, name, group, workerID, expiresAt)
+			if (err == nil) != (mode == "valid") {
+				t.Fatalf("mode=%s error=%v", mode, err)
+			}
+		})
+	}
+	t.Run("expired-token", func(t *testing.T) {
+		past := time.Now().UTC().Truncate(time.Second).Add(-time.Minute)
+		reader := readerFor(t, func(*http.Request) (*http.Response, error) {
+			raw, err := json.Marshal(map[string]any{"success": true, "result": map[string]any{
+				"id": token, "name": name, "status": "active", "expires_on": past.Format(time.RFC3339),
+				"policies": []any{map[string]any{"effect": "allow",
+					"resources":         map[string]any{"com.cloudflare.api.account." + account: map[string]any{CloudflareWorkerScriptResource + "." + workerID: "*"}},
+					"permission_groups": []any{map[string]any{"id": group}}}},
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return ok(string(raw)), nil
+		})
+		if err := reader.VerifyIssuedWorkerToken(context.Background(), account, token, name, group, workerID, past); err == nil {
+			t.Fatal("expired issued worker token accepted")
+		}
+	})
+	reader := readerFor(t, func(*http.Request) (*http.Response, error) {
+		t.Fatal("invalid issued worker token input reached HTTP")
+		return nil, nil
+	})
+	for _, tc := range []struct {
+		account, token, name, group, workerID string
+		expiresAt                             time.Time
+	}{
+		{"bad", token, name, group, workerID, expiresAt},
+		{account, "bad", name, group, workerID, expiresAt},
+		{account, token, "kc-rot-*", group, workerID, expiresAt},
+		{account, token, name, "bad", workerID, expiresAt},
+		{account, token, name, group, "bad", expiresAt},
+		{account, token, name, group, workerID, time.Time{}},
+		{account, token, name, group, workerID, time.Now().Add(-time.Minute)},
+	} {
+		if err := reader.VerifyIssuedWorkerToken(context.Background(), tc.account, tc.token, tc.name, tc.group, tc.workerID, tc.expiresAt); err == nil {
+			t.Fatal("invalid issued worker token input accepted")
+		}
+	}
+}
+
+func TestCloudflareWorkerScriptTagVerification(t *testing.T) {
+	account, workerID, otherID := strings.Repeat("a", 32), strings.Repeat("d", 32), strings.Repeat("e", 32)
+	workerName := "mocktimer-members-production"
+	makeResponse := func(mode string) string {
+		entries := []map[string]any{
+			{"id": workerName, "tag": workerID},
+			{"id": "another-worker", "tag": otherID},
+		}
+		switch mode {
+		case "wrong-tag":
+			entries[0] = map[string]any{"id": workerName, "tag": otherID}
+		case "missing":
+			entries = entries[1:]
+		case "duplicate":
+			entries = append(entries, map[string]any{"id": workerName, "tag": workerID})
+		case "duplicate-mismatch":
+			entries = append(entries, map[string]any{"id": workerName, "tag": otherID})
+		}
+		raw, err := json.Marshal(map[string]any{"success": true, "result": entries})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	for _, mode := range []string{"valid", "wrong-tag", "missing", "duplicate", "duplicate-mismatch", "http-error"} {
+		t.Run(mode, func(t *testing.T) {
+			reader := readerFor(t, func(req *http.Request) (*http.Response, error) {
+				if req.Method != http.MethodGet || req.URL.Host != "api.cloudflare.com" ||
+					req.URL.Path != "/client/v4/accounts/"+account+"/workers/scripts" || req.Header.Get("Authorization") == "" {
+					t.Fatal("unexpected Worker script list read")
+				}
+				if mode == "http-error" {
+					return status(403), nil
+				}
+				return ok(makeResponse(mode)), nil
+			})
+			err := reader.VerifyWorkerScriptTag(context.Background(), account, workerName, workerID)
+			if (err == nil) != (mode == "valid") {
+				t.Fatalf("mode=%s error=%v", mode, err)
+			}
+		})
+	}
+	reader := readerFor(t, func(*http.Request) (*http.Response, error) {
+		t.Fatal("invalid Worker script tag input reached HTTP")
+		return nil, nil
+	})
+	for _, tc := range []struct{ account, name, workerID string }{
+		{"bad", workerName, workerID},
+		{account, "bad/name", workerID},
+		{account, workerName, "bad"},
+		{account, workerName, strings.Repeat("D", 32)},
+	} {
+		if err := reader.VerifyWorkerScriptTag(context.Background(), tc.account, tc.name, tc.workerID); err == nil {
+			t.Fatal("invalid Worker script tag input accepted")
+		}
+	}
+}
