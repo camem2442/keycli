@@ -101,6 +101,29 @@ func newVersionRESTObserverAt(token string, transport http.RoundTripper, origin 
 	}}, nil
 }
 
+type workerDeployment struct {
+	ID       string              `json:"id"`
+	Created  string              `json:"created_on"`
+	Versions []VersionPercentage `json:"versions"`
+}
+
+func (o *VersionRESTObserver) currentDeployment(ctx context.Context, base string, limit int) (workerDeployment, error) {
+	var result struct {
+		Deployments []workerDeployment `json:"deployments"`
+	}
+	if err := o.get(ctx, fmt.Sprintf("%s/deployments?page=1&per_page=%d", base, limit), &result); err != nil {
+		return workerDeployment{}, err
+	}
+	if len(result.Deployments) == 0 || len(result.Deployments) > limit || !versionUUID.MatchString(result.Deployments[0].ID) {
+		return workerDeployment{}, errors.New("Cloudflare current deployment unavailable")
+	}
+	current := result.Deployments[0]
+	if !validWeights(current.Versions) {
+		return workerDeployment{}, errors.New("invalid Cloudflare active traffic distribution")
+	}
+	return current, nil
+}
+
 // Observe reads one CURRENT deployment and the newest version IDs. Any missing,
 // ambiguous, truncated or malformed provider response fails closed.
 func (o *VersionRESTObserver) Observe(ctx context.Context, accountID, worker string) (DeploymentSnapshot, error) {
@@ -108,21 +131,9 @@ func (o *VersionRESTObserver) Observe(ctx context.Context, accountID, worker str
 		return DeploymentSnapshot{}, errors.New("invalid Cloudflare observer target")
 	}
 	base := "/accounts/" + accountID + "/workers/scripts/" + worker
-	var deployments struct {
-		Deployments []struct {
-			ID       string              `json:"id"`
-			Versions []VersionPercentage `json:"versions"`
-		} `json:"deployments"`
-	}
-	if err := o.get(ctx, base+"/deployments?page=1&per_page=2", &deployments); err != nil {
+	current, err := o.currentDeployment(ctx, base, 2)
+	if err != nil {
 		return DeploymentSnapshot{}, err
-	}
-	if len(deployments.Deployments) == 0 || len(deployments.Deployments) > 2 || !versionUUID.MatchString(deployments.Deployments[0].ID) {
-		return DeploymentSnapshot{}, errors.New("Cloudflare current deployment unavailable")
-	}
-	current := deployments.Deployments[0]
-	if !validWeights(current.Versions) {
-		return DeploymentSnapshot{}, errors.New("invalid Cloudflare active traffic distribution")
 	}
 	// Cloudflare's Worker Versions List result is an object containing
 	// `items`, not a bare JSON array. Parse the documented envelope strictly.

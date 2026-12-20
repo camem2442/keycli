@@ -24,10 +24,10 @@ const mockTimerVersionWorker = hostbridge.MockTimerProductionWorkerName
 var mockTimerVersionUUID = regexp.MustCompile(`^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$`)
 
 type MockTimerVersionSnapshot struct {
-	AccountID, WorkerName string
-	ActiveVersionID       string
-	TrafficPercent        int
-	Versions              []MockTimerVersionMetadata
+	AccountID, WorkerName         string
+	DeploymentID, ActiveVersionID string
+	TrafficPercent                int
+	Versions                      []MockTimerVersionMetadata
 }
 
 // ErrMockTimerVersionNotAttempted lets a port report a pre-start refusal
@@ -156,6 +156,14 @@ func stageProof(p hostbridge.MockTimerBindingReview, v MockTimerVersionMetadata)
 
 func (e *MockTimerVersionExecutor) execute(ctx context.Context, req Request, store journal.Store,
 	fence func(context.Context) error) (journal.Observation, bool, error) {
+	if e == nil {
+		return journal.Observation{}, false, fenceRejection("MOCKTIMER_REGISTRATION_MISMATCH")
+	}
+	return e.executeWithJournalTarget(ctx, req, store, fence, e.upload.TargetDigest, false)
+}
+
+func (e *MockTimerVersionExecutor) executeWithJournalTarget(ctx context.Context, req Request, store journal.Store,
+	fence func(context.Context) error, stageJournalTarget string, allowObservedStage bool) (journal.Observation, bool, error) {
 	no := func(code string) (journal.Observation, bool, error) {
 		return journal.Observation{}, false, fenceRejection(code)
 	}
@@ -195,30 +203,17 @@ func (e *MockTimerVersionExecutor) execute(ctx context.Context, req Request, sto
 			}
 		}
 		after, err := e.port.Observe(ctx)
-		if err != nil || !previousMatches(after, p) {
+		v, verified := observedMockTimerStage(before, after, p)
+		if err != nil || !verified {
 			return unknown()
 		}
-		var added []MockTimerVersionMetadata
-		for _, v := range after.Versions {
-			if _, ok := findVersion(before, v.ID); !ok {
-				added = append(added, v)
-			}
-		}
-		if len(added) != 1 || !candidateMatches(added[0], p) {
-			return unknown()
-		}
-		for _, v := range before.Versions {
-			if next, ok := findVersion(after, v.ID); !ok || next != v {
-				return unknown()
-			}
-		}
-		return journal.Observation{State: journal.Acknowledged, ProofDigest: stageProof(p, added[0])}, true, nil
+		return journal.Observation{State: journal.Acknowledged, ProofDigest: stageProof(p, v)}, true, nil
 	}
 	// The activation is a new signed mutation. It must independently observe
 	// the exact staged version and the original durable upload acknowledgement.
 	stage, err := store.Status(p.MutationID)
-	if err != nil || stage.State != journal.Acknowledged || stage.PlanDigest != p.PlanDigest ||
-		stage.TargetDigest != p.TargetDigest || stage.GrantDigest != e.uploadGrant {
+	if err != nil || (stage.State != journal.Acknowledged && !(allowObservedStage && stage.State == journal.ObservedApplied)) || stage.PlanDigest != p.PlanDigest ||
+		stage.TargetDigest != stageJournalTarget || stage.GrantDigest != e.uploadGrant {
 		return no("MOCKTIMER_UPLOAD_NOT_ACKNOWLEDGED")
 	}
 	var candidates []MockTimerVersionMetadata
@@ -253,4 +248,25 @@ func (e *MockTimerVersionExecutor) execute(ctx context.Context, req Request, sto
 	}
 	sum := sha256.Sum256([]byte("mocktimer-active-version/v1\x00" + p.PlanDigest + "\x00" + stage.ProofDigest))
 	return journal.Observation{State: journal.Acknowledged, ProofDigest: hex.EncodeToString(sum[:])}, true, nil
+}
+
+// observedMockTimerStage requires exactly one new verified candidate and an
+// unchanged predecessor and prior inventory.
+func observedMockTimerStage(before, after MockTimerVersionSnapshot, p hostbridge.MockTimerBindingReview) (MockTimerVersionMetadata, bool) {
+	var added MockTimerVersionMetadata
+	if !previousMatches(after, p) || len(after.Versions) != len(before.Versions)+1 {
+		return added, false
+	}
+	for _, v := range after.Versions {
+		prior, ok := findVersion(before, v.ID)
+		if !ok {
+			if added.ID != "" || !candidateMatches(v, p) {
+				return MockTimerVersionMetadata{}, false
+			}
+			added = v
+		} else if prior != v {
+			return MockTimerVersionMetadata{}, false
+		}
+	}
+	return added, added.ID != ""
 }

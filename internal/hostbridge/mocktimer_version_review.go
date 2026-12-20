@@ -104,6 +104,8 @@ type MockTimerBindingReview struct {
 	CanRegister             bool
 	AuthorizesExecution     bool
 	PreviousVersionID       string
+	SourceRevision          string
+	SourceFingerprint       string
 	ArtifactsSHA256         string
 	PreviousArtifactsSHA256 string
 	ConfigSHA256            string
@@ -207,6 +209,7 @@ func ReviewMockTimerVersionPlan(raw []byte, operation string) (MockTimerBindingR
 		PlanDigest:     p.PlanDigest, MutationID: p.OperationID + suffix,
 		CanRegister: false, AuthorizesExecution: false,
 		PreviousVersionID: p.PreviousVersionID, ArtifactsSHA256: p.ArtifactsSHA256,
+		SourceRevision: p.Head, SourceFingerprint: p.SourceFingerprint,
 		PreviousArtifactsSHA256: p.PreviousArtifactsSHA256, ConfigSHA256: p.ConfigSHA256,
 		Tag: p.Tag, Message: p.Message, PreviousTag: p.PreviousTag, PreviousMessage: p.PreviousMessage,
 	}, nil

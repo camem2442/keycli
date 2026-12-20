@@ -178,7 +178,7 @@ func (p *CloudflareMockTimerVersionPort) Observe(ctx context.Context) (MockTimer
 	}
 	return MockTimerVersionSnapshot{
 		AccountID: target.AccountID, WorkerName: target.WorkerName,
-		ActiveVersionID: active, TrafficPercent: 100, Versions: versions,
+		DeploymentID: snapshot.DeploymentID, ActiveVersionID: active, TrafficPercent: 100, Versions: versions,
 	}, nil
 }
 

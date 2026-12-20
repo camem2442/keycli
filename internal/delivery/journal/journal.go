@@ -80,10 +80,17 @@ type Store struct {
 // dispatch marker before invoking effect exactly once, while holding the
 // writer lock. A provider acknowledgement is not a verification receipt.
 func (s Store) Dispatch(intent Intent, effect func() (Observation, error)) (Record, error) {
+	return s.DispatchChecked(intent, nil, effect)
+}
+
+// DispatchChecked additionally checks a trusted local prerequisite under
+// the same writer lock before creating the first durable dispatch marker.
+// The prerequisite may checkpoint local metadata but cannot dispatch the effect.
+func (s Store) DispatchChecked(intent Intent, check func() error, effect func() (Observation, error)) (Record, error) {
 	if effect == nil {
 		return Record{}, errors.New("invalid delivery journal dispatch")
 	}
-	return s.dispatch(Record{Version: 1, Intent: intent, State: IntentWritten}, func(DispatchGuard) (Observation, error) {
+	return s.dispatch(Record{Version: 1, Intent: intent, State: IntentWritten}, check, func(DispatchGuard) (Observation, error) {
 		return effect()
 	})
 }
@@ -92,10 +99,10 @@ func (s Store) Dispatch(intent Intent, effect func() (Observation, error)) (Reco
 // intent in both durable markers and lends the held writer lock to effect.
 // It grants no execution authority.
 func (s Store) DispatchBound(intent Intent, binding authoritybinding.Binding, effect func(DispatchGuard) (Observation, error)) (Record, error) {
-	return s.dispatch(Record{Version: 2, Intent: intent, Binding: &binding, State: IntentWritten}, effect)
+	return s.dispatch(Record{Version: 2, Intent: intent, Binding: &binding, State: IntentWritten}, nil, effect)
 }
 
-func (s Store) dispatch(record Record, effect func(DispatchGuard) (Observation, error)) (Record, error) {
+func (s Store) dispatch(record Record, check func() error, effect func(DispatchGuard) (Observation, error)) (Record, error) {
 	if !validIntent(record.Intent) || !validBinding(record) || effect == nil {
 		return Record{}, errors.New("invalid delivery journal dispatch")
 	}
@@ -107,6 +114,11 @@ func (s Store) dispatch(record Record, effect func(DispatchGuard) (Observation, 
 
 	if err := admit(dir, record); err != nil {
 		return Record{}, err
+	}
+	if check != nil {
+		if err := check(); err != nil {
+			return Record{}, err
+		}
 	}
 	if err := writeRecord(dir, record); err != nil {
 		return Record{}, fmt.Errorf("persist delivery intent: %w", err)
