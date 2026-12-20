@@ -63,11 +63,19 @@ confirmed fence consumption and independent provider evidence. The inventory joi
 artifact/config evidence and the original upload journal by exact version ID.
 A new deployment of the old version invalidates the pinned predecessor.
 
+Before issuance, report the number of versions from the fixed inventory read.
+With 99 versions, hold the upload. At most 98 can precede an upload because
+the new version must fit below the 100-item truncation boundary for readback.
+A full page cannot prove completeness. Never prune versions or retry automatically.
+
 `ReconcileVersionEffect` distinguishes a lost caller response from a settled
 journal state. The intent-only state proves the provider callback was never
 invoked and can settle as `OBSERVED_NO_EFFECT`. `RecoverVersionEffect` uses the
 original binding and retained reservation after restart, with no new write.
-Missing evidence stays unresolved.
+A recovered `POSTACT` for a settled journal records a past effect. It does
+not establish which version is serving now. Confirm current traffic with a
+separate fresh deployment and version read. Missing evidence stays unresolved.
+
 The operator must still provide the authenticated transport, authoritative
 coordinator, in-process writer, exact token recovery observers and full original
 custody. Neither the synthetic tests nor the source constructor establish
