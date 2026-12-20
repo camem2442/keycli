@@ -5,6 +5,7 @@ package effectgateway
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -28,6 +29,8 @@ type workerReleaseFixture struct {
 	loseIssue, loseDelete bool
 	hideIssue, denyFence  bool
 	crashIssue            bool
+	beforeActivate        func()
+	ignoreFenceDenial     bool
 }
 
 func (*workerReleaseFixture) VerifyIndividualWorkersGroup(context.Context, string, string) error {
@@ -83,7 +86,13 @@ func (f *workerReleaseFixture) ActivateExact(ctx context.Context, secret []byte,
 	if !f.tokenActive || !bytes.Equal(secret, []byte("synthetic release credential")) {
 		return ErrMockTimerVersionNotAttempted
 	}
+	if f.beforeActivate != nil {
+		f.beforeActivate()
+	}
 	if err := f.mockTimerPortFixture.ActivateExact(ctx, id, fence); err != nil {
+		if f.ignoreFenceDenial {
+			return nil
+		}
 		return err
 	}
 	f.snapshot.DeploymentID = "44444444-4444-4444-8444-444444444444"
@@ -119,7 +128,7 @@ func newWorkerReleaseFixture(t *testing.T) (*WorkerReleaseHost, *workerReleaseFi
 		strings.Repeat("c", 12)+" artifacts:"+strings.Repeat("e", 12), strings.Repeat("b", 12),
 		strings.Repeat("d", 12)+" artifacts:"+strings.Repeat("a", 12))
 	raw := []byte(strings.TrimSuffix(plan, "}") + `,"planDigest":"` + sha256Hex([]byte(plan)) + `"}`)
-	h, err := NewWorkerReleaseHost(WorkerReleaseHostOptions{
+	h, err := newWorkerReleaseHost(WorkerReleaseHostOptions{
 		JournalRoot: issueStoreTempDir(t), SubjectSHA256: subject, Holder: "release-host", VersionPlan: raw,
 		PreviousDeploymentID: port.snapshot.DeploymentID, Worker: mockTimerVersionWorker, WorkerID: strings.Repeat("d", 32), PermissionGroup: strings.Repeat("e", 32),
 		Issuer: f, Revoker: f, Identity: f, Coordinator: f, Write: f, Observe: port.Observe,
@@ -196,12 +205,13 @@ func TestWorkerReleaseHostUsesDistinctFencesAndDurableUploadCustody(t *testing.T
 	}
 	// A new Go process can read the original receipt using only the journal
 	// and observer, but cannot use the dead process's credential.
-	restart, err := NewWorkerReleaseHost(h.opts)
+	restart, err := newWorkerReleaseHost(h.opts)
 	if err != nil {
 		t.Fatal(err)
 	}
-	receipt, err := restart.ReadUploadReceipt(ctx, lookup)
-	if err != nil || receipt.ArtifactsSHA256 != h.up.ArtifactsSHA256 || receipt.ConfigSHA256 != h.up.ConfigSHA256 ||
+	inventory, err := restart.ObserveWorkerVersions(ctx, lookup)
+	receipt := inventory.UploadReceipt
+	if err != nil || receipt == nil || receipt.ArtifactsSHA256 != h.up.ArtifactsSHA256 || receipt.ConfigSHA256 != h.up.ConfigSHA256 ||
 		receipt.SubjectSHA256 != h.opts.SubjectSHA256 || receipt.JournalID != up.JournalID || len(receipt.UploadJournalSHA256) != 64 {
 		t.Fatalf("custody: %+v, %v", receipt, err)
 	}
@@ -249,7 +259,7 @@ func TestWorkerReleaseHostRecoversUploadAndDeleteWithoutReplay(t *testing.T) {
 	if r, err := h.ReconcileVersionEffect(ctx, up, "UNKNOWN"); err != nil || r.State != "UNKNOWN" {
 		t.Fatalf("unknown: %+v, %v", r, err)
 	}
-	restart, err := NewWorkerReleaseHost(h.opts)
+	restart, err := newWorkerReleaseHost(h.opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -296,7 +306,7 @@ func TestWorkerReleaseHostKeepsAmbiguousIssueBlockedUntilExactIdentity(t *testin
 	}
 	body = strings.Replace(body, "web-"+h.opts.SubjectSHA256[:48], "web-"+opts.SubjectSHA256[:48], 1)
 	opts.VersionPlan = []byte(body + `,"planDigest":"` + sha256Hex([]byte(body+"}")) + `"}`)
-	next, err := NewWorkerReleaseHost(opts)
+	next, err := newWorkerReleaseHost(opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -328,7 +338,7 @@ func TestWorkerReleaseHostRecoversDispatchedIssueWithoutValueCheckpoint(t *testi
 	if err != nil || !bytes.Equal(deadline, want) {
 		t.Fatalf("original recovery deadline missing: %v", err)
 	}
-	restart, err := NewWorkerReleaseHost(h.opts)
+	restart, err := newWorkerReleaseHost(h.opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -367,4 +377,111 @@ func TestWorkerReleaseHostRejectsUnverifiedShapeAndFenceLoss(t *testing.T) {
 	if _, err := h.ConsumeReservedVersionEffect(ctx, up); err == nil || len(f.calls) != 0 {
 		t.Fatal("unconfirmed fence was replayed")
 	}
+	// Matching provider metadata alone cannot corroborate this attempt. The
+	// fixture supplies the state an independent writer could have produced.
+	if err := f.mockTimerPortFixture.UploadInactive(ctx, func(context.Context) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := h.RecoverVersionEffect(ctx, up.ReleaseEffectBinding); err != nil ||
+		r.State != "UNKNOWN" || r.JournalState != journal.UnknownEffect {
+		t.Fatalf("matching state was attributed to an unconfirmed fence: %+v, %v", r, err)
+	}
+}
+
+func TestWorkerReleaseHostRejectsDriftAtActivationSend(t *testing.T) {
+	for _, ignoredDenial := range []bool{false, true} {
+		t.Run(fmt.Sprintf("ignored_denial_%t", ignoredDenial), func(t *testing.T) {
+			h, f := newWorkerReleaseFixture(t)
+			ctx := context.Background()
+			if _, err := h.Issue(ctx, time.Now().Add(10*time.Minute)); err != nil {
+				t.Fatal(err)
+			}
+			stage, err := h.ConsumeReservedVersionEffect(ctx, releaseReservation(t, h, hostbridge.MockTimerUpload, ""))
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.beforeActivate = func() { f.snapshot.DeploymentID = portUnrelatedID }
+			f.ignoreFenceDenial = ignoredDenial
+			activation := releaseReservation(t, h, hostbridge.MockTimerActivate, stage.VersionID)
+			if _, err := h.ConsumeReservedVersionEffect(ctx, activation); err == nil || len(f.calls) != 1 || len(f.consumed) != 1 {
+				t.Fatalf("deployment drift reached activation: %v", err)
+			}
+			want := journal.ObservedNoEffect
+			if ignoredDenial {
+				want = journal.UnknownEffect
+			}
+			if record, err := h.store.Status(activation.MutationID); err != nil || record.State != want {
+				t.Fatalf("activation record: %+v, %v", record, err)
+			}
+		})
+	}
+}
+
+func TestWorkerReleaseHostReplacesOrphanCheckpointsBeforeIntent(t *testing.T) {
+	h, f := newWorkerReleaseFixture(t)
+	ctx := context.Background()
+	up := releaseReservation(t, h, hostbridge.MockTimerUpload, "")
+	for _, name := range []string{h.issuePath() + ".deadline", h.versionOriginalPath(up.MutationID)} {
+		if err := os.WriteFile(filepath.Join(h.opts.JournalRoot, name), []byte("orphan checkpoint"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := h.Issue(ctx, time.Now().Add(10*time.Minute)); err != nil || f.mints != 1 {
+		t.Fatalf("pre-intent credential recovery: %v", err)
+	}
+	if _, err := h.ConsumeReservedVersionEffect(ctx, up); err != nil || len(f.calls) != 1 {
+		t.Fatalf("pre-intent version recovery: %v", err)
+	}
+}
+
+func writeReleaseIntentOnly(t *testing.T, h *WorkerReleaseHost, intent journal.Intent) {
+	t.Helper()
+	raw, err := json.Marshal(journal.Record{Version: 1, Intent: intent, State: journal.IntentWritten})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(h.opts.JournalRoot, intent.OperationID+".json"), raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestWorkerReleaseHostSettlesIntentOnlyFailuresWithoutSending(t *testing.T) {
+	ctx := context.Background()
+	t.Run("issuance", func(t *testing.T) {
+		h, f := newWorkerReleaseFixture(t)
+		issue := h.credentialIntent("issue")
+		writeReleaseIntentOnly(t, h, issue)
+		f.hideIssue = true
+		if r, err := h.Revoke(ctx); err != nil || !r.VerifiedInactive || f.deletes != 0 {
+			t.Fatalf("intent-only issue cleanup: %+v, %v", r, err)
+		}
+		if record, err := h.store.Status(issue.OperationID); err != nil || record.State != journal.ObservedNoEffect {
+			t.Fatalf("intent-only issue was left pending: %+v, %v", record, err)
+		}
+	})
+	t.Run("revocation", func(t *testing.T) {
+		h, f := newWorkerReleaseFixture(t)
+		if _, err := h.Issue(ctx, time.Now().Add(10*time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		writeReleaseIntentOnly(t, h, h.credentialIntent("revoke"))
+		if _, err := h.Revoke(ctx); err == nil || f.deletes != 0 {
+			t.Fatal("active token accepted as inactive or DELETE reached provider")
+		}
+		f.tokenActive = false
+		if r, err := h.Revoke(ctx); err != nil || !r.VerifiedInactive || f.deletes != 0 {
+			t.Fatalf("intent-only revoke cleanup: %+v, %v", r, err)
+		}
+	})
+	t.Run("version", func(t *testing.T) {
+		h, f := newWorkerReleaseFixture(t)
+		if _, err := h.Issue(ctx, time.Now().Add(10*time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		up := releaseReservation(t, h, hostbridge.MockTimerUpload, "")
+		writeReleaseIntentOnly(t, h, h.versionIntent(up))
+		if r, err := h.ReconcileVersionEffect(ctx, up, "UNKNOWN"); err != nil || r.JournalState != journal.ObservedNoEffect || len(f.calls) != 0 {
+			t.Fatalf("intent-only version recovery: %+v, %v", r, err)
+		}
+	})
 }

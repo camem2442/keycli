@@ -88,7 +88,7 @@ func TestDelegatedReleaseRechecksCredentialAndDeployment(t *testing.T) {
 				}
 				return
 			}
-			restart, err := NewWorkerReleaseHost(h.opts)
+			restart, err := newWorkerReleaseHost(h.opts)
 			if err != nil {
 				t.Fatal(err)
 			}

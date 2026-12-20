@@ -113,25 +113,23 @@ func (h *WorkerReleaseHost) versionIntent(reservation ReleaseReservation) journa
 type scopedReleaseVersionPort struct {
 	host       *WorkerReleaseHost
 	activating bool
-	before     MockTimerVersionSnapshot
+	before     *MockTimerVersionSnapshot
 	after      MockTimerVersionSnapshot
 }
 
 func (p *scopedReleaseVersionPort) Observe(ctx context.Context) (MockTimerVersionSnapshot, error) {
+	if p.before != nil {
+		got := *p.before
+		p.before = nil
+		return got, nil
+	}
 	got, err := p.host.opts.Observe(ctx)
-	// Before either write, and after an inactive upload, the exact serving
-	// deployment must be unchanged. A different deployment of A is drift too.
-	expectChanged := p.activating && p.before.ActiveVersionID != ""
 	if err != nil || !mockTimerVersionUUID.MatchString(got.DeploymentID) ||
-		(got.DeploymentID != p.host.opts.PreviousDeploymentID) != expectChanged {
+		(got.DeploymentID != p.host.opts.PreviousDeploymentID) != p.activating {
 		return MockTimerVersionSnapshot{}, errDelegatedRelease
 	}
 	got.Versions = append([]MockTimerVersionMetadata(nil), got.Versions...)
-	if p.before.ActiveVersionID == "" {
-		p.before = got
-	} else {
-		p.after = got
-	}
+	p.after = got
 	return got, nil
 }
 
@@ -159,10 +157,20 @@ func (p *scopedReleaseVersionPort) write(ctx context.Context, guard func(context
 			return denied
 		}
 		called = true
-		denied = guard(beforeSend)
+		guardCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		stop := context.AfterFunc(beforeSend, cancel)
+		defer stop()
+		denied = guard(guardCtx)
+		if denied == nil && (ctx.Err() != nil || beforeSend.Err() != nil) {
+			denied = journal.ErrUnknownEffect
+		}
 		return denied
 	})
 	if denied != nil {
+		if err == nil || !errors.Is(err, denied) {
+			return journal.ErrUnknownEffect
+		}
 		return denied
 	}
 	if err != nil {
@@ -178,12 +186,21 @@ func (p *scopedReleaseVersionPort) write(ctx context.Context, guard func(context
 }
 
 type releaseVersionOriginal struct {
-	Reservation ReleaseReservation
-	Baseline    MockTimerVersionSnapshot
+	Reservation   ReleaseReservation
+	Baseline      MockTimerVersionSnapshot
+	FenceConsumed bool
 }
 
 func (h *WorkerReleaseHost) versionOriginalPath(operationID string) string {
 	return operationID + ".version-original"
+}
+
+func (h *WorkerReleaseHost) saveVersionOriginal(original releaseVersionOriginal) error {
+	raw, err := json.Marshal(original)
+	if err != nil || len(raw) > 128<<10 {
+		return errDelegatedRelease
+	}
+	return writeDelegatedReleaseMetadata(h.opts.JournalRoot, h.versionOriginalPath(original.Reservation.MutationID), raw, true)
 }
 
 func (h *WorkerReleaseHost) versionOriginal(operationID string) (releaseVersionOriginal, error) {
@@ -212,24 +229,22 @@ func (h *WorkerReleaseHost) ConsumeReservedVersionEffect(ctx context.Context, re
 	ctx, cancel := context.WithDeadline(ctx, h.expiry)
 	defer cancel()
 	intent := h.versionIntent(reservation)
-	port := &scopedReleaseVersionPort{host: h, activating: reservation.Operation == hostbridge.MockTimerActivate}
+	activating := reservation.Operation == hostbridge.MockTimerActivate
+	port := &scopedReleaseVersionPort{host: h, activating: activating}
 	resultID := reservation.VersionID
-	var baseline MockTimerVersionSnapshot
-	_, err := h.store.DispatchChecked(intent, func() error {
+	original := releaseVersionOriginal{Reservation: reservation}
+	record, err := h.store.DispatchChecked(intent, func() error {
 		// Before the dispatch marker, persist the recovery identity while the
 		// same journal lock excludes another writer. Recheck it before send.
 		observed, err := h.opts.Observe(ctx)
 		if err != nil || observed.DeploymentID != h.opts.PreviousDeploymentID || !previousMatches(observed, h.up) ||
-			(reservation.Operation == hostbridge.MockTimerUpload && len(observed.Versions) >= 99) {
+			(!activating && len(observed.Versions) >= 99) {
 			return errDelegatedRelease
 		}
-		baseline = observed
-		baseline.Versions = append([]MockTimerVersionMetadata(nil), observed.Versions...)
-		raw, err := json.Marshal(releaseVersionOriginal{Reservation: reservation, Baseline: baseline})
-		if err != nil || len(raw) > 128<<10 {
-			return errDelegatedRelease
-		}
-		return writeDelegatedReleaseMetadata(h.opts.JournalRoot, h.versionOriginalPath(intent.OperationID), raw)
+		original.Baseline = observed
+		original.Baseline.Versions = append([]MockTimerVersionMetadata(nil), observed.Versions...)
+		port.before = &original.Baseline
+		return h.saveVersionOriginal(original)
 	}, func() (journal.Observation, error) {
 		noEffect := func(reason string) (journal.Observation, error) {
 			return releaseProof(journal.ObservedNoEffect, intent.OperationID, reason), nil
@@ -239,7 +254,7 @@ func (h *WorkerReleaseHost) ConsumeReservedVersionEffect(ctx context.Context, re
 		}
 		stagedGrant := intent.GrantDigest
 		action := hostbridge.ActionStage
-		if reservation.Operation == hostbridge.MockTimerActivate {
+		if activating {
 			action = hostbridge.ActionIssue
 			upload, err := h.versionOriginal(h.up.MutationID)
 			if err != nil || upload.Reservation.JournalID == reservation.JournalID {
@@ -255,8 +270,8 @@ func (h *WorkerReleaseHost) ConsumeReservedVersionEffect(ctx context.Context, re
 			if ctx.Err() != nil || !h.expiry.After(time.Now()) || !currentReservation(reservation) {
 				return fenceRejection("DELEGATED_RELEASE_EXPIRED")
 			}
-			if reservation.Operation == hostbridge.MockTimerActivate {
-				v, ok := findVersion(port.before, reservation.VersionID)
+			if activating {
+				v, ok := findVersion(original.Baseline, reservation.VersionID)
 				if !ok || !candidateMatches(v, h.up) {
 					return fenceRejection("DELEGATED_RELEASE_STAGE_IDENTITY")
 				}
@@ -264,12 +279,20 @@ func (h *WorkerReleaseHost) ConsumeReservedVersionEffect(ctx context.Context, re
 			if err := h.verifyCurrentCredential(ctx); err != nil {
 				return fenceRejection("DELEGATED_RELEASE_CREDENTIAL_DRIFT")
 			}
-			if !reflect.DeepEqual(port.before, baseline) || !currentReservation(reservation) {
+			// Read again after adapter preparation and credential checks. The
+			// baseline alone cannot exclude intervening deployment or inventory drift.
+			current, err := h.opts.Observe(ctx)
+			if err != nil || ctx.Err() != nil || !h.expiry.After(time.Now()) ||
+				!reflect.DeepEqual(current, original.Baseline) || !currentReservation(reservation) {
 				return fenceRejection("DELEGATED_RELEASE_BASELINE_DRIFT")
 			}
 			if err := h.opts.Coordinator.Consume(ctx, reservation); err != nil {
 				// The Coordinator may have consumed a fence despite losing the
 				// reply. Latch the operation and never issue a provider request.
+				return journal.ErrUnknownEffect
+			}
+			original.FenceConsumed = true
+			if err := h.saveVersionOriginal(original); err != nil {
 				return journal.ErrUnknownEffect
 			}
 			if ctx.Err() != nil || !h.expiry.After(time.Now()) || !currentReservation(reservation) {
@@ -285,7 +308,7 @@ func (h *WorkerReleaseHost) ConsumeReservedVersionEffect(ctx context.Context, re
 		if err != nil {
 			return journal.Observation{}, journal.ErrUnknownEffect
 		}
-		if reservation.Operation == hostbridge.MockTimerUpload {
+		if !activating {
 			for _, v := range port.after.Versions {
 				if candidateMatches(v, h.up) && stageProof(h.up, v) == observed.ProofDigest {
 					resultID = v.ID
@@ -297,11 +320,7 @@ func (h *WorkerReleaseHost) ConsumeReservedVersionEffect(ctx context.Context, re
 		}
 		return observed, nil
 	})
-	if err != nil || resultID == "" {
-		return ReleaseVersionResult{}, errDelegatedRelease
-	}
-	record, err := h.store.Status(intent.OperationID)
-	if err != nil || record.State != journal.Acknowledged {
+	if err != nil || resultID == "" || record.State != journal.Acknowledged {
 		return ReleaseVersionResult{}, errDelegatedRelease
 	}
 	return ReleaseVersionResult{OK: true, FenceConsumed: true, SubjectSHA256: h.opts.SubjectSHA256,
@@ -337,11 +356,14 @@ func (h *WorkerReleaseHost) ReconcileVersionEffect(ctx context.Context, reservat
 	}
 	intent := h.versionIntent(reservation)
 	record, err := h.store.Reconcile(intent, func(record journal.Record) (journal.Observation, error) {
+		if record.State == journal.IntentWritten {
+			return releaseProof(journal.ObservedNoEffect, intent.OperationID, "version-not-dispatched"), nil
+		}
 		if outcome == "UNKNOWN" {
 			return journal.Observation{}, journal.ErrUnknownEffect
 		}
 		original, err := h.versionOriginal(intent.OperationID)
-		if err != nil || h.versionIntent(original.Reservation) != intent {
+		if err != nil || !original.FenceConsumed || h.versionIntent(original.Reservation) != intent {
 			return journal.Observation{}, journal.ErrUnknownEffect
 		}
 		return h.corroborateReleaseVersion(ctx, original)
@@ -365,23 +387,6 @@ type ReleaseUploadLookup struct {
 	Head          string `json:"head"`
 	PlanDigest    string `json:"planDigest"`
 	VersionID     string `json:"versionId"`
-}
-
-// ReadUploadReceipt joins authenticated original plan fields with a protected
-// upload journal and independently byte-verified exact provider version.
-func (h *WorkerReleaseHost) ReadUploadReceipt(ctx context.Context, lookup ReleaseUploadLookup) (ReleaseUploadCustody, error) {
-	if ctx == nil || ctx.Err() != nil || lookup.SubjectSHA256 != h.opts.SubjectSHA256 ||
-		lookup.Head != h.up.SourceRevision || lookup.PlanDigest != h.up.PlanDigest ||
-		!mockTimerVersionUUID.MatchString(lookup.VersionID) {
-		return ReleaseUploadCustody{}, errDelegatedRelease
-	}
-	got, err := h.opts.Observe(ctx)
-	if err != nil || !versionSnapshotValid(got, h.up) || !mockTimerVersionUUID.MatchString(got.DeploymentID) ||
-		!(got.DeploymentID == h.opts.PreviousDeploymentID && previousMatches(got, h.up) ||
-			got.DeploymentID != h.opts.PreviousDeploymentID && got.ActiveVersionID == lookup.VersionID) {
-		return ReleaseUploadCustody{}, errDelegatedRelease
-	}
-	return h.uploadCustody(ctx, lookup.VersionID, got)
 }
 
 func (h *WorkerReleaseHost) uploadCustody(ctx context.Context, versionID string, got MockTimerVersionSnapshot) (ReleaseUploadCustody, error) {

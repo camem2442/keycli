@@ -24,21 +24,17 @@ var errReleaseObservation = errors.New("MockTimer production observation unavail
 // ObserveMockTimerProduction is the narrow read used around each public marker.
 // It accepts no URL, account, Worker, version or token from the product.
 func (o *VersionRESTObserver) ObserveMockTimerProduction(ctx context.Context) (MockTimerDeployment, error) {
-	var result struct {
-		Deployments []struct {
-			ID       string              `json:"id"`
-			Created  string              `json:"created_on"`
-			Versions []VersionPercentage `json:"versions"`
-		} `json:"deployments"`
-	}
-	const path = "/accounts/" + mockTimerArtifactAccount + "/workers/scripts/" + mockTimerArtifactProduction + "/deployments?page=1&per_page=1"
+	const base = "/accounts/" + mockTimerArtifactAccount + "/workers/scripts/" + mockTimerArtifactProduction
 	started := time.Now().UTC()
-	if ctx == nil || ctx.Err() != nil || o == nil || o.client == nil || o.get(ctx, path, &result) != nil || len(result.Deployments) != 1 {
+	if ctx == nil || ctx.Err() != nil || o == nil || o.client == nil {
 		return MockTimerDeployment{}, errReleaseObservation
 	}
-	d := result.Deployments[0]
+	d, err := o.currentDeployment(ctx, base, 1)
+	if err != nil || len(d.Versions) != 1 || d.Versions[0].Percentage != 100 {
+		return MockTimerDeployment{}, errReleaseObservation
+	}
 	created, err := time.Parse(time.RFC3339Nano, d.Created)
-	if err != nil || created.After(started) || !versionUUID.MatchString(d.ID) || len(d.Versions) != 1 || !validWeights(d.Versions) || d.Versions[0].Percentage != 100 {
+	if err != nil || created.After(started) {
 		return MockTimerDeployment{}, errReleaseObservation
 	}
 	return MockTimerDeployment{AccountID: mockTimerArtifactAccount, WorkerName: mockTimerArtifactProduction,

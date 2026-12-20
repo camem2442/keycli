@@ -42,7 +42,7 @@ func NewDelegatedRelease(opts WorkerReleaseHostOptions, read ReleaseReader, veri
 		}
 		return s, nil
 	}
-	h, err := NewWorkerReleaseHost(opts)
+	h, err := newWorkerReleaseHost(opts)
 	if err != nil || verify.Target() != h.up.Target {
 		return nil, errDelegatedRelease
 	}

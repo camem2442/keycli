@@ -138,7 +138,7 @@ type WorkerReleaseHost struct {
 	eraseTimer     *time.Timer
 }
 
-func NewWorkerReleaseHost(opts WorkerReleaseHostOptions) (*WorkerReleaseHost, error) {
+func newWorkerReleaseHost(opts WorkerReleaseHostOptions) (*WorkerReleaseHost, error) {
 	up, err := hostbridge.ReviewMockTimerVersionPlan(opts.VersionPlan, hostbridge.MockTimerUpload)
 	if err != nil {
 		return nil, errDelegatedRelease
@@ -252,18 +252,10 @@ func (h *WorkerReleaseHost) Issue(ctx context.Context, requestedExpiry time.Time
 		if _, err := h.store.Status(h.credentialIntent("revoke").OperationID); !errors.Is(err, journal.ErrNotFound) {
 			return errDelegatedRelease
 		}
-		// Write the original deadline before even the dispatch marker. A
-		// process that dies immediately after the marker still leaves enough
-		// identity for the independent observer to recover a provider ID.
-		name := h.issuePath() + ".deadline"
+		// Preserve the original deadline before dispatch. Admission proved
+		// there is no previous issue record, so an orphan can be replaced.
 		deadline, _ := expiry.MarshalJSON()
-		if prior, err := ReadPrivateFile(filepath.Join(h.opts.JournalRoot, name), 64); err == nil {
-			if !bytes.Equal(prior, deadline) {
-				return errDelegatedRelease
-			}
-			return nil
-		}
-		return writeDelegatedReleaseMetadata(h.opts.JournalRoot, name, deadline)
+		return writeDelegatedReleaseMetadata(h.opts.JournalRoot, h.issuePath()+".deadline", deadline, true)
 	}, func() (journal.Observation, error) {
 		sink := releaseSink(func(ctx context.Context, operation, id string, token []byte) error {
 			if ctx.Err() != nil || operation != intent.OperationID || !validIssueTokenID(id) ||
@@ -271,7 +263,7 @@ func (h *WorkerReleaseHost) Issue(ctx context.Context, requestedExpiry time.Time
 				return errDelegatedRelease
 			}
 			metadata, _ := json.Marshal(issuedReleaseID{ID: id, ExpiresAt: expiry})
-			if writeDelegatedReleaseMetadata(h.opts.JournalRoot, h.issuePath(), metadata) != nil {
+			if writeDelegatedReleaseMetadata(h.opts.JournalRoot, h.issuePath(), metadata, false) != nil {
 				return errDelegatedRelease
 			}
 			tokenID, value = id, bytes.Clone(token)
@@ -364,16 +356,25 @@ func (h *WorkerReleaseHost) Revoke(ctx context.Context) (ReleaseRevocationReceip
 		return releaseProof(state, revoke.OperationID, id), nil
 	}
 	neverIssued := releaseProof(journal.ObservedNoEffect, revoke.OperationID, "issuance-not-dispatched")
+	issueNotDispatched := releaseProof(journal.ObservedNoEffect, issue.OperationID, "issuance-not-dispatched")
+	lookupIssued := func() (string, error) {
+		record, err := h.store.Status(issue.OperationID)
+		if errors.Is(err, journal.ErrNotFound) {
+			return "", nil
+		}
+		if err != nil || record.Intent != issue {
+			return "", errDelegatedRelease
+		}
+		if record.State == journal.IntentWritten ||
+			(record.State == journal.ObservedNoEffect && record.ProofDigest == issueNotDispatched.ProofDigest) {
+			return "", nil
+		}
+		return h.tokenID(ctx)
+	}
 	var id string
 	record, err := h.store.DispatchChecked(revoke, func() error {
-		_, err := h.store.Status(issue.OperationID)
-		if errors.Is(err, journal.ErrNotFound) {
-			return nil
-		}
-		if err != nil {
-			return errDelegatedRelease
-		}
-		id, err = h.tokenID(ctx)
+		var err error
+		id, err = lookupIssued()
 		return err
 	}, func() (journal.Observation, error) {
 		if id == "" {
@@ -381,7 +382,7 @@ func (h *WorkerReleaseHost) Revoke(ctx context.Context) (ReleaseRevocationReceip
 			// subject. A concurrent issuer cannot pass the same writer lock.
 			return neverIssued, nil
 		}
-		if writeDelegatedReleaseMetadata(h.opts.JournalRoot, filepath.Base(path), []byte(id)) != nil {
+		if writeDelegatedReleaseMetadata(h.opts.JournalRoot, filepath.Base(path), []byte(id), false) != nil {
 			return journal.Observation{}, errDelegatedRelease
 		}
 		if observed, err := verify(journal.ObservedNoEffect, id); err == nil {
@@ -399,13 +400,19 @@ func (h *WorkerReleaseHost) Revoke(ctx context.Context) (ReleaseRevocationReceip
 		}
 		// A crash before publishing the revoker checkpoint permits observing
 		// the original issue identity only. Never dispatch a replacement DELETE.
-		return h.tokenID(ctx)
+		return lookupIssued()
 	}
 	if errors.Is(err, journal.ErrDuplicate) {
-		record, err = h.store.Reconcile(revoke, func(journal.Record) (journal.Observation, error) {
+		record, err = h.store.Reconcile(revoke, func(prior journal.Record) (journal.Observation, error) {
 			id, err := readID()
 			if err != nil {
 				return journal.Observation{}, journal.ErrUnknownEffect
+			}
+			if id == "" {
+				return neverIssued, nil
+			}
+			if prior.State == journal.IntentWritten {
+				return verify(journal.ObservedNoEffect, id)
 			}
 			return verify(journal.ObservedApplied, id)
 		})
@@ -413,18 +420,20 @@ func (h *WorkerReleaseHost) Revoke(ctx context.Context) (ReleaseRevocationReceip
 	if err != nil || (record.State != journal.Acknowledged && record.State != journal.ObservedApplied && record.State != journal.ObservedNoEffect) {
 		return ReleaseRevocationReceipt{}, errDelegatedRelease
 	}
-	if record.ProofDigest != neverIssued.ProofDigest {
+	_, err = h.store.Reconcile(issue, func(prior journal.Record) (journal.Observation, error) {
+		if prior.State == journal.IntentWritten && record.ProofDigest == neverIssued.ProofDigest {
+			return issueNotDispatched, nil
+		}
 		// Closing an ambiguous issuance requires independently observed
 		// inactivity bound to that original exact token ID.
-		if _, err := h.store.Reconcile(issue, func(journal.Record) (journal.Observation, error) {
-			id, err := readID()
-			if err != nil || h.opts.VerifyInactive(ctx, h.up.Target.AccountID, id) != nil {
-				return journal.Observation{}, errDelegatedRelease
-			}
-			return releaseProof(journal.ObservedApplied, issue.OperationID, id), nil
-		}); err != nil {
-			return ReleaseRevocationReceipt{}, errDelegatedRelease
+		id, err := readID()
+		if err != nil || id == "" || h.opts.VerifyInactive(ctx, h.up.Target.AccountID, id) != nil {
+			return journal.Observation{}, errDelegatedRelease
 		}
+		return releaseProof(journal.ObservedApplied, issue.OperationID, id), nil
+	})
+	if err != nil && !(errors.Is(err, journal.ErrNotFound) && record.ProofDigest == neverIssued.ProofDigest) {
+		return ReleaseRevocationReceipt{}, errDelegatedRelease
 	}
 	return ReleaseRevocationReceipt{SubjectSHA256: h.opts.SubjectSHA256, VerifiedInactive: true}, nil
 }

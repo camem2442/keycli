@@ -63,7 +63,7 @@ Official: https://docs.github.com/en/rest/actions/secrets · https://developers.
 
 ### Delegated MockTimer web release host
 
-`effectgateway.NewWorkerReleaseHost` composes the lifecycle clients, independent
+`effectgateway.NewDelegatedRelease` composes the lifecycle clients, independent
 provider reader, original version custody, protected local delivery journal and
 the owning coordinator. It accepts one authenticated MockTimer approval subject,
 an exact canonical production version plan and the original deployment ID.

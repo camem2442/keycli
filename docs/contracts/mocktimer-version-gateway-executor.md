@@ -57,13 +57,17 @@ It maps the two fixed reads to `ObserveDeployment` and `ObserveWorkerVersions`,
 and sends only the typed reservation to `ConsumeReservedVersionEffect` after
 `CheckVersionAuthority`. Times use Unix milliseconds for deadlines and RFC3339
 for observation timestamps. The journal saves the original version baseline
-and reservation before the dispatch marker. The inventory joins verified
+and reservation before the dispatch marker. The last check reads the baseline
+again before consuming the exact reservation. Pending recovery requires
+confirmed fence consumption and independent provider evidence. The inventory joins verified
 artifact/config evidence and the original upload journal by exact version ID.
 A new deployment of the old version invalidates the pinned predecessor.
 
 `ReconcileVersionEffect` distinguishes a lost caller response from a settled
-journal state. `RecoverVersionEffect` uses the original binding and retained
-reservation after restart, with no new write. Missing evidence stays unresolved.
+journal state. The intent-only state proves the provider callback was never
+invoked and can settle as `OBSERVED_NO_EFFECT`. `RecoverVersionEffect` uses the
+original binding and retained reservation after restart, with no new write.
+Missing evidence stays unresolved.
 The operator must still provide the authenticated transport, authoritative
 coordinator, in-process writer, exact token recovery observers and full original
 custody. Neither the synthetic tests nor the source constructor establish
