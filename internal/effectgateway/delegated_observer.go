@@ -51,6 +51,18 @@ func NewDelegatedRelease(opts WorkerReleaseHostOptions, read ReleaseReader, veri
 	return &DelegatedRelease{WorkerReleaseHost: h, read: read}, nil
 }
 
+// DeploymentObservationPurpose is the fixed non-secret projection a caller may
+// ask the protected observer to reauthenticate. It cannot select a target,
+// version or credential.
+type DeploymentObservationPurpose struct {
+	Operation       string `json:"operation"`
+	Worker          string `json:"worker"`
+	Head            string `json:"head"`
+	Previous        string `json:"previous"`
+	ActiveVersionID string `json:"activeVersionId"`
+	DeploymentID    string `json:"deploymentId"`
+}
+
 func (h *DelegatedRelease) ObserveDeployment(ctx context.Context) (cloudflare.MockTimerDeployment, error) {
 	d, err := h.read.ObserveMockTimerProduction(ctx)
 	if err != nil || d.AccountID != h.up.Target.AccountID || d.WorkerName != h.opts.Worker ||
@@ -58,6 +70,18 @@ func (h *DelegatedRelease) ObserveDeployment(ctx context.Context) (cloudflare.Mo
 		return cloudflare.MockTimerDeployment{}, errDelegatedRelease
 	}
 	return d, nil
+}
+
+// ObserveDeploymentFor accepts only the exact purpose derived from the pinned
+// plan and deployment identity, then performs the same fixed provider read.
+func (h *DelegatedRelease) ObserveDeploymentFor(ctx context.Context, purpose DeploymentObservationPurpose) (cloudflare.MockTimerDeployment, error) {
+	if h == nil || h.WorkerReleaseHost == nil ||
+		purpose.Operation != "observe-production" || purpose.Worker != h.opts.Worker ||
+		purpose.Head != h.up.SourceRevision || purpose.Previous != h.up.PreviousRevision ||
+		purpose.ActiveVersionID != h.up.PreviousVersionID || purpose.DeploymentID != h.opts.PreviousDeploymentID {
+		return cloudflare.MockTimerDeployment{}, errDelegatedRelease
+	}
+	return h.ObserveDeployment(ctx)
 }
 
 type releaseVersion struct {

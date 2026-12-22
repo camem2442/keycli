@@ -125,6 +125,7 @@ func main() {
 	productConfig := flag.String("product-config", "", "absolute path to the protected provider configuration")
 	readConfig := flag.String("read-config", "", "absolute path to the protected read grant configuration")
 	mockTimerHostConfig := flag.String("mocktimer-host-config", "", "absolute path to the protected MockTimer version host configuration")
+	delegatedHostConfig := flag.String("delegated-release-host-config", "", "absolute path to the protected delegated release host configuration")
 	if err := flag.CommandLine.Parse(os.Args[1:]); err != nil {
 		if err == flag.ErrHelp {
 			flag.CommandLine.SetOutput(os.Stderr)
@@ -146,6 +147,18 @@ func main() {
 	flag.Visit(func(f *flag.Flag) { seen[f.Name] = true })
 	if flag.NArg() != 0 {
 		log.Fatal("unexpected positional arguments")
+	}
+	if seen["delegated-release-host-config"] {
+		for _, option := range []string{"addr", "journal", "claims", "key-out", "ledger", "goal", "owner",
+			"session", "session-state", "generation", "session-ttl", "credential", "provider",
+			"fail-after-apply", "synthetic-reconcile", "proof", "target", "plan", "grant",
+			"authority-config", "product-config", "read-config", "mocktimer-host-config"} {
+			if seen[option] {
+				log.Fatal("delegated release host mode cannot combine with gateway options")
+			}
+		}
+		runDelegatedReleaseHost(*delegatedHostConfig)
+		return
 	}
 	if *providerKind == "live" {
 		if err := effectgateway.AllowRealProvider("kc-gateway"); err != nil {
