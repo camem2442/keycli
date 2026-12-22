@@ -138,6 +138,102 @@ func releaseIPCCall(t *testing.T, path, id, method string, params any) map[strin
 	return fields
 }
 
+func releaseIPCRawCall(t *testing.T, path, raw string) map[string]json.RawMessage {
+	t.Helper()
+	conn, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	if _, err := conn.Write([]byte(raw)); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
+	responseRaw, err := readBoundedFrame(conn, releaseIPCMaxResponse)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields, err := strictObjectFields(responseRaw, false)
+	if err != nil {
+		t.Fatalf("response is not an exact object: %s", responseRaw)
+	}
+	return fields
+}
+
+func TestDelegatedReleaseIPCServerRejectsNestedNullsAndDuplicateKeys(t *testing.T) {
+	release, _ := newDelegatedReleaseFixture(t)
+	path, _ := startReleaseIPC(t, release)
+	subject := release.opts.SubjectSHA256
+	for name, raw := range map[string]string{
+		"nested-null": `{"v":1,"id":"req-nested-1","method":"inspectCredentialOwner","params":{"subjectSha256":"` + subject + `","plan":{"mode":null}}}`,
+		"null-other":  `{"v":1,"id":"req-null-001","method":"reconcileVersionEffect","params":{"operation":"x","outcome":"POSTACT","journalState":null,"resourceFenceCurrent":true}}`,
+		"duplicate":   `{"v":1,"id":"req-dup-001","method":"checkVersionAuthority","params":{"operation":"a","operation":"b"}}`,
+	} {
+		response := releaseIPCRawCall(t, path, raw)
+		if string(response["ok"]) != "false" || string(response["error"]) != `"REQUEST_INVALID"` {
+			t.Fatalf("%s accepted: %s", name, response)
+		}
+	}
+}
+
+func TestDelegatedReleaseIPCServerDoesNotRemoveReplacementSocket(t *testing.T) {
+	release, _ := newDelegatedReleaseFixture(t)
+	base := releaseTestTempDir(t, "relipc-")
+	dir := filepath.Join(base, "host")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "release.sock")
+	server, err := NewDelegatedReleaseIPCServer(DelegatedReleaseIPCOptions{
+		Release: release, Path: path, UID: uint32(os.Geteuid()),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- server.Serve(ctx) }()
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		if info, err := os.Lstat(path); err == nil && info.Mode() == os.ModeSocket|0600 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("release IPC socket did not appear")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	replacement, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	replacement.SetUnlinkOnClose(false)
+	t.Cleanup(func() {
+		_ = replacement.Close()
+		_ = os.Remove(path)
+	})
+	cancel()
+	server.Close()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("release IPC server did not stop")
+	}
+	info, err := os.Lstat(path)
+	if err != nil || info.Mode()&os.ModeSocket == 0 {
+		t.Fatalf("replacement socket was removed or changed: %v %v", info, err)
+	}
+}
+
 func TestDelegatedReleaseIPCServerServesFixedMethodsWithoutSecrets(t *testing.T) {
 	release, f := newDelegatedReleaseFixture(t)
 	path, _ := startReleaseIPC(t, release)

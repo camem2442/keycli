@@ -91,3 +91,80 @@ func strictObjectFields(raw []byte, allowNull bool) (map[string]json.RawMessage,
 	}
 	return fields, nil
 }
+
+// rejectJSONNulls rejects any null value anywhere inside one JSON value.
+func rejectJSONNulls(raw []byte) error {
+	if len(raw) == 0 || !utf8.Valid(raw) {
+		return errStrictJSON
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	var walk func() error
+	walk = func() error {
+		tok, err := dec.Token()
+		if err != nil {
+			return errStrictJSON
+		}
+		switch value := tok.(type) {
+		case nil:
+			return errStrictJSON
+		case json.Delim:
+			switch value {
+			case '{':
+				for dec.More() {
+					key, err := dec.Token()
+					if err != nil {
+						return errStrictJSON
+					}
+					if _, ok := key.(string); !ok {
+						return errStrictJSON
+					}
+					if err := walk(); err != nil {
+						return err
+					}
+				}
+				end, err := dec.Token()
+				if err != nil || end != json.Delim('}') {
+					return errStrictJSON
+				}
+			case '[':
+				for dec.More() {
+					if err := walk(); err != nil {
+						return err
+					}
+				}
+				end, err := dec.Token()
+				if err != nil || end != json.Delim(']') {
+					return errStrictJSON
+				}
+			default:
+				return errStrictJSON
+			}
+		}
+		return nil
+	}
+	if err := walk(); err != nil {
+		return err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return errStrictJSON
+	}
+	return nil
+}
+
+// strictObjectNoNullsExcept rejects top-level and nested null values, except
+// an explicit top-level null for the named keys.
+func strictObjectNoNullsExcept(raw []byte, allowed map[string]bool) error {
+	fields, err := strictObjectFields(raw, true)
+	if err != nil {
+		return err
+	}
+	for key, value := range fields {
+		if allowed[key] && bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+			continue
+		}
+		if err := rejectJSONNulls(value); err != nil {
+			return err
+		}
+	}
+	return nil
+}

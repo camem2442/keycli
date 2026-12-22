@@ -136,15 +136,37 @@ func (s *DelegatedReleaseIPCServer) Serve(ctx context.Context) error {
 	if err != nil {
 		return errReleaseIPC
 	}
+	// The server owns removal explicitly so a replacement at the same path is
+	// never unlinked by the listener or by our cleanup.
+	listener.SetUnlinkOnClose(false)
+	createdInfo, err := os.Lstat(s.path)
+	createdStat, createdOK := createdInfoSys(createdInfo)
+	if err != nil || !createdOK || createdInfo.Mode()&os.ModeSocket == 0 ||
+		createdInfo.Mode()&os.ModeSymlink != 0 || createdStat.Uid != s.uid {
+		_ = listener.Close()
+		return errReleaseIPC
+	}
+	removeCreated := func() {
+		info, err := os.Lstat(s.path)
+		stat, ok := createdInfoSys(info)
+		if err != nil || !ok || info.Mode()&os.ModeSocket == 0 ||
+			info.Mode()&os.ModeSymlink != 0 || stat.Uid != s.uid ||
+			stat.Dev != createdStat.Dev || stat.Ino != createdStat.Ino {
+			return
+		}
+		_ = os.Remove(s.path)
+	}
 	if err := os.Chmod(s.path, 0o600); err != nil {
 		_ = listener.Close()
-		_ = os.Remove(s.path)
+		removeCreated()
 		return errReleaseIPC
 	}
 	info, err := os.Lstat(s.path)
-	if err != nil || info.Mode() != os.ModeSocket|0600 || !socketOwnedBy(info, s.uid) {
+	stat, statOK := createdInfoSys(info)
+	if err != nil || !statOK || info.Mode() != os.ModeSocket|0600 || !socketOwnedBy(info, s.uid) ||
+		stat.Dev != createdStat.Dev || stat.Ino != createdStat.Ino {
 		_ = listener.Close()
-		_ = os.Remove(s.path)
+		removeCreated()
 		return errReleaseIPC
 	}
 	s.mu.Lock()
@@ -152,7 +174,7 @@ func (s *DelegatedReleaseIPCServer) Serve(ctx context.Context) error {
 	s.mu.Unlock()
 	defer func() {
 		_ = listener.Close()
-		_ = os.Remove(s.path)
+		removeCreated()
 	}()
 	go func() {
 		select {
@@ -290,6 +312,16 @@ func (s *DelegatedReleaseIPCServer) dispatch(ctx context.Context, method string,
 		result any
 		err    error
 	)
+	if !releaseIPCMethodAllowed(method) {
+		return nil, "METHOD_UNKNOWN"
+	}
+	if method == "reconcileVersionEffect" {
+		if strictObjectNoNullsExcept(params, map[string]bool{"observationSha256": true}) != nil {
+			return nil, "REQUEST_INVALID"
+		}
+	} else if strictObjectNoNullsExcept(params, nil) != nil {
+		return nil, "REQUEST_INVALID"
+	}
 	switch method {
 	case "inspectCredentialOwner":
 		var p struct {
@@ -437,4 +469,23 @@ func journalDigestValid(value string) bool {
 func socketOwnedBy(info os.FileInfo, uid uint32) bool {
 	stat, ok := info.Sys().(*syscall.Stat_t)
 	return ok && stat.Uid == uid
+}
+
+func releaseIPCMethodAllowed(method string) bool {
+	switch method {
+	case "inspectCredentialOwner", "issueReleaseCredential", "revokeReleaseCredential",
+		"checkVersionAuthority", "consumeReservedVersionEffect", "reconcileVersionEffect",
+		"recoverVersionEffect", "observeWorkerVersions", "observeDeployment":
+		return true
+	default:
+		return false
+	}
+}
+
+func createdInfoSys(info os.FileInfo) (*syscall.Stat_t, bool) {
+	if info == nil {
+		return nil, false
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	return stat, ok && stat != nil
 }
