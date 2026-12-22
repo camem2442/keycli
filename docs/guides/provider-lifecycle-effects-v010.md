@@ -107,6 +107,44 @@ The existing Wrangler primitives put the short-lived token in a child-process
 environment. The delegated in-process writer contract therefore reuses
 the pinned plan and upload/activation verification sequence while requiring an
 injected writer that keeps the token in Go. Source tests use synthetic trusted
-ports. **NOT VERIFIED** for owner-host provisioning, protected IPC, live
-Cloudflare token shape, provider writes, or traversal from a deployed MockTimer
-flow.
+ports.
+
+The installed owner-host composition is now implemented in source:
+
+- `cmd/kc-gateway -delegated-release-host-config <protected file>` loads one
+  owner-only host configuration through `internal/effectgateway/providers` and
+  serves `effectgateway.NewDelegatedReleaseIPCServer` on a pinned 0600 Unix
+  socket. One exact JSON request and response cross the socket; no token value
+  does. The fixed methods are `inspectCredentialOwner`,
+  `issueReleaseCredential`, `revokeReleaseCredential`,
+  `consumeReservedVersionEffect`, `checkVersionAuthority`,
+  `observeWorkerVersions`, `reconcileVersionEffect`, `observeDeployment` and
+  `recoverVersionEffect`. Peer UID, socket path, mode and identity are pinned.
+- The protected host configuration pins the socket path/UID, plan, subject,
+  holder, previous deployment, Worker/ID/permission group, distinct
+  read/issuer/revoker token files, journal and coordinator roots, custody file,
+  module/asset roots, explicit secret `inherit` names and a provider-shape
+  acceptance receipt bound to the exact credential plan digest. Missing,
+  overlapping, unsafe or unbound pins fail closed before any provider call.
+- `DelegatedReleaseCoordinator` is a separate durable local delegated-release
+  authority (owner-only root, flock, persisted identity file, stable journal ID,
+  refreshed reservation, one-shot consume and identity-only recovery). It is not
+  the workspace-infra Goal/Claim/Grant store.
+- `NewInProcessReleaseWriter` loads module and dist bytes from protected
+  owner-only roots, verifies them against the original module manifest and
+  build receipt `files` inventory, applies `.assetsignore` conservatively
+  (unsupported syntax fails closed), converts `_headers`/`_redirects` to
+  `text/plain` modules when absent from the manifest, emits every production
+  binding (plain vars, D1, service, assets and explicit inherited secrets) and
+  calls the documented Workers Versions/Deployments API directly. It does not
+  spawn a child process or pass the token through an environment.
+- `provideridentity.Reader` now supports unique issued-token lookup by exact
+  name/expiry/Worker policy and inactive-token proof, using the same pinned
+  origin and no-redirect transport.
+
+**NOT VERIFIED** for actual installed host provisioning or process start, live
+Cloudflare token shape or permission group, real credential issuance or
+revocation, provider upload/activation writes, full static-asset/full-config/
+provider-to-artifact binding evidence, or traversal from a deployed MockTimer
+flow. Tests use synthetic providers and sockets only. Production/Preview writes,
+`sourceBuild: UNVERIFIED`, `release: HOLD` and S5③ activation remain unchanged.

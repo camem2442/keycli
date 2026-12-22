@@ -76,8 +76,21 @@ A recovered `POSTACT` for a settled journal records a past effect. It does
 not establish which version is serving now. Confirm current traffic with a
 separate fresh deployment and version read. Missing evidence stays unresolved.
 
-The operator must still provide the authenticated transport, authoritative
-coordinator, in-process writer, exact token recovery observers and full original
-custody. Neither the synthetic tests nor the source constructor establish
-operational acceptance. Production and Preview writes, release and S5 activation
-remain held.
+The protected transport is a local Unix stream socket served by
+`cmd/kc-gateway -delegated-release-host-config` from a protected owner-only
+configuration. The host configuration binds the exact plan, subject, holder,
+previous deployment, Worker/ID/permission group, distinct read/issue/revoke
+token files, journal and coordinator roots, original custody, protected module
+and dist roots, explicit secret `inherit` names and a provider-shape receipt
+bound to the credential plan digest. The local coordinator persists its
+reservation identity under an owner-only root with a file lock; it is separate
+from the workspace-infra Goal/Claim/Grant store. The in-process writer verifies
+module and asset bytes against original custody and calls the documented Worker
+Versions/Deployments API directly without a child process or token environment.
+
+The operator must still provision the installed host, prove the live Worker
+token shape and permission group, authorize any real provider issuance,
+revocation, upload or activation, and supply the MockTimer installed
+harness/evidence providers. Neither the synthetic tests nor the source
+constructor establish operational acceptance. Production and Preview writes,
+release and S5 activation remain held.

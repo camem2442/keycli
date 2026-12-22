@@ -55,7 +55,20 @@ var (
 // tag/message pair come only from those protected receipts. The returned
 // verifier is explicitly bound to the pinned target; any missing, unsafe,
 // inconsistent or duplicate input fails closed before a verifier is returned.
-func LoadOriginalMockTimerVersionVerifier(path string) (MockTimerVersionEvidenceVerifier, error) {
+// loadedMockTimerOriginal is the in-package projection of one validated
+// original custody entry. It is used by the in-process writer to re-verify the
+// protected deployment config and receipt inventory bytes; it is never exposed
+// outside the trusted host.
+type loadedMockTimerOriginal struct {
+	Original      MockTimerVersionOriginal
+	Config        *mockTimerConfigValue
+	ConfigRaw     []byte
+	Files         map[string]string
+	ReceiptSHA256 string
+	ProfileSHA256 string
+}
+
+func loadMockTimerVersionCustody(path string) ([]loadedMockTimerOriginal, error) {
 	rawConfig, err := ReadPrivateFile(path, maxMockTimerCustodyConfig)
 	if err != nil {
 		return nil, errMockTimerVersionCustody
@@ -67,13 +80,25 @@ func LoadOriginalMockTimerVersionVerifier(path string) (MockTimerVersionEvidence
 	}, nil) || version != 1 || len(entries) == 0 || len(entries) > maxMockTimerCustodyOriginal {
 		return nil, errMockTimerVersionCustody
 	}
-	originals := make([]MockTimerVersionOriginal, 0, len(entries))
+	originals := make([]loadedMockTimerOriginal, 0, len(entries))
 	for _, raw := range entries {
 		original, err := loadMockTimerVersionOriginalCustody(raw)
 		if err != nil {
 			return nil, errMockTimerVersionCustody
 		}
 		originals = append(originals, original)
+	}
+	return originals, nil
+}
+
+func LoadOriginalMockTimerVersionVerifier(path string) (MockTimerVersionEvidenceVerifier, error) {
+	loaded, err := loadMockTimerVersionCustody(path)
+	if err != nil {
+		return nil, errMockTimerVersionCustody
+	}
+	originals := make([]MockTimerVersionOriginal, 0, len(loaded))
+	for _, item := range loaded {
+		originals = append(originals, item.Original)
 	}
 	verifier, err := NewOriginalMockTimerVersionVerifier(originals)
 	if err != nil {
@@ -82,8 +107,8 @@ func LoadOriginalMockTimerVersionVerifier(path string) (MockTimerVersionEvidence
 	return verifier, nil
 }
 
-func loadMockTimerVersionOriginalCustody(raw json.RawMessage) (MockTimerVersionOriginal, error) {
-	var result MockTimerVersionOriginal
+func loadMockTimerVersionOriginalCustody(raw json.RawMessage) (loadedMockTimerOriginal, error) {
+	var result loadedMockTimerOriginal
 	var receiptFile, receiptSHA256, configFile, configSHA256, configRoot string
 	var manifestFile, manifestSHA256 string
 	var custodyFile, custodySHA256 *string
@@ -129,12 +154,13 @@ func loadMockTimerVersionOriginalCustody(raw json.RawMessage) (MockTimerVersionO
 	}
 	var original MockTimerVersionOriginal
 	var receiptBinding mockTimerReceiptBinding
+	var files map[string]string
 	switch target {
 	case hostbridge.MockTimerProductionTarget:
 		if custodyFile != nil || identity.Environment != "production" {
 			return result, errMockTimerVersionCustody
 		}
-		original, receiptBinding, err = originalMockTimerVersionFromReceipt(receiptRaw)
+		original, receiptBinding, files, err = originalMockTimerVersionFromReceipt(receiptRaw)
 		if err != nil || normalizedConfigSHA256 != original.ConfigSHA256 {
 			return result, errMockTimerVersionCustody
 		}
@@ -167,7 +193,10 @@ func loadMockTimerVersionOriginalCustody(raw json.RawMessage) (MockTimerVersionO
 		return result, errMockTimerVersionCustody
 	}
 	original.MainModule, original.Modules = mainModule, modules
-	return original, nil
+	return loadedMockTimerOriginal{
+		Original: original, Config: configTree, ConfigRaw: bytes.Clone(configRaw),
+		Files: files, ReceiptSHA256: receiptSHA256, ProfileSHA256: receiptBinding.ProfileSHA256,
+	}, nil
 }
 
 // originalMockTimerR4VersionFromCustody binds the immutable preview candidate
@@ -255,7 +284,7 @@ type mockTimerReceiptBinding struct {
 	SourceRevision, ProfileSHA256 string
 }
 
-func originalMockTimerVersionFromReceipt(raw []byte) (MockTimerVersionOriginal, mockTimerReceiptBinding, error) {
+func originalMockTimerVersionFromReceipt(raw []byte) (MockTimerVersionOriginal, mockTimerReceiptBinding, map[string]string, error) {
 	var result MockTimerVersionOriginal
 	var binding mockTimerReceiptBinding
 	var kind, revision, fingerprint, artifacts, config string
@@ -275,14 +304,17 @@ func originalMockTimerVersionFromReceipt(raw []byte) (MockTimerVersionOriginal, 
 	}) || kind != "members-production-build-v1" || sourceDirty == nil || *sourceDirty ||
 		!mockTimerReceiptRevision.MatchString(revision) || !mockTimerReceiptDigest.MatchString(fingerprint) ||
 		!mockTimerReceiptDigest.MatchString(artifacts) || !mockTimerReceiptDigest.MatchString(config) ||
-		!mockTimerReceiptDigest.MatchString(profileSHA256) ||
-		verifyMockTimerReceiptFiles(filesRaw, artifacts) != nil {
-		return result, binding, errMockTimerVersionCustody
+		!mockTimerReceiptDigest.MatchString(profileSHA256) {
+		return result, binding, nil, errMockTimerVersionCustody
+	}
+	files, err := decodeMockTimerReceiptFiles(filesRaw, artifacts)
+	if err != nil {
+		return result, binding, nil, errMockTimerVersionCustody
 	}
 	return MockTimerVersionOriginal{
 		Tag: revision[:12], Message: fingerprint[:12] + " artifacts:" + artifacts[:12],
 		ArtifactsSHA256: artifacts, ConfigSHA256: config,
-	}, mockTimerReceiptBinding{SourceRevision: revision, ProfileSHA256: profileSHA256}, nil
+	}, mockTimerReceiptBinding{SourceRevision: revision, ProfileSHA256: profileSHA256}, files, nil
 }
 
 // verifyMockTimerReceiptFiles reproduces MockTimer's compact
@@ -290,31 +322,36 @@ func originalMockTimerVersionFromReceipt(raw []byte) (MockTimerVersionOriginal, 
 // the protected receipt. Keys are restricted to unescaped printable ASCII so
 // the Go projection and JavaScript serialization cannot diverge.
 func verifyMockTimerReceiptFiles(raw []byte, expected string) error {
+	_, err := decodeMockTimerReceiptFiles(raw, expected)
+	return err
+}
+
+func decodeMockTimerReceiptFiles(raw []byte, expected string) (map[string]string, error) {
 	if len(raw) == 0 {
-		return errMockTimerVersionCustody
+		return nil, errMockTimerVersionCustody
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	start, err := decoder.Token()
 	if err != nil || start != json.Delim('{') {
-		return errMockTimerVersionCustody
+		return nil, errMockTimerVersionCustody
 	}
 	hash := sha256.New()
 	_, _ = hash.Write([]byte("{"))
-	seen := make(map[string]bool)
+	files := make(map[string]string)
 	first := true
 	for decoder.More() {
 		token, err := decoder.Token()
 		key, ok := token.(string)
-		if err != nil || !ok || seen[key] || !validMockTimerReceiptFilePath(key) {
-			return errMockTimerVersionCustody
+		if err != nil || !ok || files[key] != "" || !validMockTimerReceiptFilePath(key) {
+			return nil, errMockTimerVersionCustody
 		}
-		seen[key] = true
 		var value string
 		var rawValue json.RawMessage
 		if decoder.Decode(&rawValue) != nil || bytes.Equal(rawValue, []byte("null")) ||
 			json.Unmarshal(rawValue, &value) != nil || !mockTimerReceiptDigest.MatchString(value) {
-			return errMockTimerVersionCustody
+			return nil, errMockTimerVersionCustody
 		}
+		files[key] = value
 		if !first {
 			_, _ = hash.Write([]byte(","))
 		}
@@ -322,17 +359,17 @@ func verifyMockTimerReceiptFiles(raw []byte, expected string) error {
 		_, _ = hash.Write([]byte(`"` + key + `":"` + value + `"`))
 	}
 	end, err := decoder.Token()
-	if err != nil || end != json.Delim('}') || len(seen) == 0 {
-		return errMockTimerVersionCustody
+	if err != nil || end != json.Delim('}') || len(files) == 0 {
+		return nil, errMockTimerVersionCustody
 	}
 	if _, err := decoder.Token(); err != io.EOF {
-		return errMockTimerVersionCustody
+		return nil, errMockTimerVersionCustody
 	}
 	_, _ = hash.Write([]byte("}"))
 	if hex.EncodeToString(hash.Sum(nil)) != expected {
-		return errMockTimerVersionCustody
+		return nil, errMockTimerVersionCustody
 	}
-	return nil
+	return files, nil
 }
 
 func validMockTimerReceiptFilePath(name string) bool {

@@ -57,6 +57,45 @@ func (r Reader) read(ctx context.Context, origin, path string, out any, headers 
 	return r.readWithResponseHeaders(ctx, origin, path, out, headers, nil)
 }
 
+// readRaw performs one fixed-host GET with an optional fixed query and returns
+// the HTTP status and bounded body. It never follows redirects and does not
+// require a 200 status; callers must interpret the status fail-closed.
+func (r Reader) readRaw(ctx context.Context, origin, path string, query url.Values) (int, []byte, error) {
+	if r.client == nil || r.auth == nil || ctx.Err() != nil || path == "" || !strings.HasPrefix(path, "/") ||
+		strings.ContainsAny(path, "?#") {
+		return 0, nil, errors.New("trusted provider reader unavailable")
+	}
+	u, err := url.Parse(origin + path)
+	if err != nil || u.Scheme != "https" || u.User != nil || u.Fragment != "" || u.Port() != "" || u.Host == "" {
+		return 0, nil, errors.New("invalid provider read target")
+	}
+	if query != nil {
+		u.RawQuery = query.Encode()
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return 0, nil, errors.New("invalid provider GET request")
+	}
+	req.Header.Set("Accept", "application/json")
+	if err := r.auth(req); err != nil {
+		return 0, nil, errors.New("provider authentication rejected")
+	}
+	if req.Method != http.MethodGet || req.URL.String() != u.String() ||
+		(req.Host != "" && req.Host != u.Host) || req.Body != nil {
+		return 0, nil, errors.New("authentication mutated provider GET target")
+	}
+	resp, err := r.client.Do(req)
+	if err != nil {
+		return 0, nil, errors.New("provider identity GET transport failure")
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxReadBytes+1))
+	if err != nil || len(body) > maxReadBytes {
+		return 0, nil, errors.New("unavailable or oversized provider metadata")
+	}
+	return resp.StatusCode, body, nil
+}
+
 func (r Reader) readWithResponseHeaders(ctx context.Context, origin, path string, out any, headers map[string]string, responseHeaders *http.Header) error {
 	if r.client == nil || r.auth == nil || ctx.Err() != nil {
 		return errors.New("trusted provider reader unavailable")

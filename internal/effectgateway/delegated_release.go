@@ -158,6 +158,25 @@ func newWorkerReleaseHost(opts WorkerReleaseHostOptions) (*WorkerReleaseHost, er
 	return &WorkerReleaseHost{opts: opts, up: up, activation: activation, store: journal.Store{Root: opts.JournalRoot}}, nil
 }
 
+// ExpectedWorkerReleaseCredentialPlan projects the fixed credential metadata
+// for one pinned production version plan and host Worker/permission-group pins.
+// It performs no provider access and grants no authority.
+func ExpectedWorkerReleaseCredentialPlan(plan []byte, workerID, permissionGroup string) (WorkerReleaseCredentialPlan, error) {
+	up, err := hostbridge.ReviewMockTimerVersionPlan(plan, hostbridge.MockTimerUpload)
+	if err != nil || up.Target != hostbridge.MockTimerProductionTarget ||
+		!validIssueTokenID(workerID) || !validIssueTokenID(permissionGroup) {
+		return WorkerReleaseCredentialPlan{}, errDelegatedRelease
+	}
+	return WorkerReleaseCredentialPlan{
+		Mode: "issue-use-revoke", AccountID: up.Target.AccountID, Worker: up.Target.WorkerName,
+		WorkerID: workerID, PermissionGroupID: permissionGroup,
+		ResourceType: "com.cloudflare.edge.worker.script", MaxLifetimeSeconds: int(delegatedReleaseLifetime.Seconds()),
+		MaxUploads: 1, MaxActivations: 1,
+		Operations:     []string{hostbridge.MockTimerUpload, hostbridge.MockTimerActivate},
+		TrafficPercent: 100,
+	}, nil
+}
+
 func (h *WorkerReleaseHost) credentialPlan() WorkerReleaseCredentialPlan {
 	return WorkerReleaseCredentialPlan{
 		Mode: "issue-use-revoke", AccountID: h.up.Target.AccountID, Worker: h.up.Target.WorkerName,
