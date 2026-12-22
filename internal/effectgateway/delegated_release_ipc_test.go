@@ -65,11 +65,7 @@ func newDelegatedReleaseFixture(t *testing.T) (*DelegatedRelease, *workerRelease
 
 func startReleaseIPC(t *testing.T, release *DelegatedRelease) (string, *DelegatedReleaseIPCServer) {
 	t.Helper()
-	base, err := os.MkdirTemp("/private/tmp", "relipc-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(base) })
+	base := releaseTestTempDir(t, "relipc-")
 	dir := filepath.Join(base, "host")
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -283,11 +279,7 @@ func TestDelegatedReleaseIPCServerServesFixedMethodsWithoutSecrets(t *testing.T)
 
 func TestDelegatedReleaseIPCServerRejectsUnsafeSocketPins(t *testing.T) {
 	release, _ := newDelegatedReleaseFixture(t)
-	base, err := os.MkdirTemp("/private/tmp", "relipc-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(base) })
+	base := releaseTestTempDir(t, "relipc-")
 	dir := filepath.Join(base, "host")
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -317,11 +309,7 @@ func TestDelegatedReleaseIPCServerRejectsUnsafeSocketPins(t *testing.T) {
 
 func TestDelegatedReleaseCoordinatorPersistsReservationIdentity(t *testing.T) {
 	h, _ := newWorkerReleaseFixture(t)
-	base, err := os.MkdirTemp("/private/tmp", "relcoord-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(base) })
+	base := releaseTestTempDir(t, "relcoord-")
 	root := filepath.Join(base, "coordinator")
 	now := time.Now().UTC().Truncate(time.Millisecond)
 	clock := now.Add(-20 * time.Second)

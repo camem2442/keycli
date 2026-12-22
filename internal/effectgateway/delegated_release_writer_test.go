@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -16,6 +17,26 @@ import (
 	"github.com/camem2442/keycli/internal/hostbridge"
 	"github.com/camem2442/keycli/internal/target/cloudflare"
 )
+
+// releaseTestTempDir returns a short owner-only base for Unix socket paths.
+// macOS needs /private/tmp because /var/folders ancestors are shared; Linux
+// uses the platform temp directory.
+func releaseTestTempDir(t *testing.T, prefix string) string {
+	t.Helper()
+	base := os.TempDir()
+	if runtime.GOOS == "darwin" {
+		base = "/private/tmp"
+	}
+	dir, err := os.MkdirTemp(base, prefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return dir
+}
 
 type releaseWriterFixture struct {
 	dir           string
@@ -84,14 +105,7 @@ func writeProtectedReleaseTree(t *testing.T, root string, files map[string][]byt
 
 func newReleaseWriterFixture(t *testing.T) *releaseWriterFixture {
 	t.Helper()
-	base, err := os.MkdirTemp("/private/tmp", "relwriter-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(base, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(base) })
+	base := releaseTestTempDir(t, "relwriter-")
 	root := filepath.Join(base, "checkout")
 	revision := strings.Repeat("a", 40)
 	fingerprint := strings.Repeat("c", 64)
@@ -436,11 +450,7 @@ func TestInProcessReleaseWriterFailsClosedOnTreeAndConfigDrift(t *testing.T) {
 }
 
 func TestReleaseWriterBindingsRejectUnsupportedConfigShapes(t *testing.T) {
-	base, err := os.MkdirTemp("/private/tmp", "relcfg-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(base) })
+	base := releaseTestTempDir(t, "relcfg-")
 	validRaw := releaseWriterConfigRaw(base, strings.Repeat("a", 40))
 	parse := func(t *testing.T, raw string) *mockTimerConfigValue {
 		t.Helper()

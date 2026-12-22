@@ -8,12 +8,30 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/camem2442/keycli/internal/effectgateway"
 	"github.com/camem2442/keycli/internal/hostbridge"
 )
+
+func delegatedHostTempDir(t *testing.T, prefix string) string {
+	t.Helper()
+	base := os.TempDir()
+	if runtime.GOOS == "darwin" {
+		base = "/private/tmp"
+	}
+	dir, err := os.MkdirTemp(base, prefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return dir
+}
 
 func delegatedTestHex(raw []byte) string {
 	sum := sha256.Sum256(raw)
@@ -71,14 +89,7 @@ const delegatedTestConfigRaw = `{"name":"mocktimer-members-production","account_
 
 func newDelegatedHostFixture(t *testing.T) *delegatedHostFixture {
 	t.Helper()
-	base, err := os.MkdirTemp("/private/tmp", "relhost-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(base, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(base) })
+	base := delegatedHostTempDir(t, "relhost-")
 	dir := filepath.Join(base, "host")
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
