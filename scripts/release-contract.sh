@@ -154,6 +154,7 @@ sys.exit(0 if valid else 1)' "$channel" "$1"
 }
 
 case "${1:-}" in
+  validate-version) validate_version ;;
   classify) classify ;;
   bind) bind_source ;;
   provenance)
