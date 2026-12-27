@@ -37,25 +37,18 @@ func DefaultPath(dir string, t Target) string {
 }
 
 // Block returns the instruction text (stable, no secrets).
-func Block(t Target) string {
-	agent := string(t)
-	if t == TargetAgents {
-		agent = "coding agents"
-	}
-	return fmt.Sprintf(`%s
-## keycli (kc) secrets
+func Block(_ Target) string {
+	return beginMarker + `
+## KeyCLI credentials
 
-When a token or API key is missing for %s:
+1. Use the existing approved authentication route for the target. For a command that needs credential environment variables, inject only the required names with ` + "`" + `kc exec --require --only NAME -- COMMAND...` + "`" + `. For HTTPS Git, use the configured credential helper.
+2. Check authentication using status or exit codes. Keep credential values out of stdout, command arguments, chat, logs, and commits.
+3. For missing credentials (exit 2), sandbox blocks (exit 3), locked storage (exit 4), or policy denial (exit 5), diagnose only the required credential. Use ` + "`" + `kc policy check NAME` + "`" + ` to investigate a policy denial without retrieving the value. Keep existing access and policy boundaries in force.
+4. Recover through the original credential owner or an already authorized route. If recovery is unavailable, hold the dependent command and continue independent work. Ask for a user decision only when the requested operation requires new access or an action reserved for the user.
+5. For browser login on an approved site, use ` + "`" + `kc login --site HOST --cdp ws://127.0.0.1:PORT/devtools/page/ID --json` + "`" + `. Hand off ` + "`" + `needs_user` + "`" + ` and ` + "`" + `needs_approval` + "`" + ` through the existing user flow. Keep passwords and one-time codes out of agent output.
 
-1. Run `+"`kc ls --json`"+` to list available secret **names** (never values).
-2. Prefer `+"`kc exec --require --only NAME -- COMMAND...`"+` to inject env for a subprocess; otherwise `+"`kc get NAME`"+` (stdout only, do not log).
-3. Never echo, paste, or commit secret values.
-4. Exit code **3** means sandbox-blocked (keychain/clipboard); ask the user to run outside the sandbox or use env-backed secrets.
-5. Exit code **5** means policy denied — ask the user to update the agent allowlist in kc config (`+"`kc policy check NAME`"+`).
-6. Browser login: for an approved site run `+"`kc login --site HOST --cdp ws://127.0.0.1:PORT/devtools/page/ID --json`"+`. Never ask for or print the password. `+"`needs_user`"+` (CAPTCHA/passkey/OTP) or `+"`needs_approval`"+` means hand off to the user.
-
-Docs: https://github.com/camem2442/keycli/blob/main/docs/contracts/cli.md and https://github.com/camem2442/keycli/blob/main/docs/guides/agents.md
-%s`, beginMarker, agent, endMarker)
+Docs: [KeyCLI command contract](https://github.com/camem2442/keycli/blob/main/docs/contracts/cli.md) and [agent guide](https://github.com/camem2442/keycli/blob/main/docs/guides/agents.md).
+` + endMarker
 }
 
 // WriteFile inserts or updates the block in path (idempotent).

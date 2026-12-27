@@ -3,7 +3,7 @@ status: implemented
 ---
 # Coding agent setup (Cursor / Claude Code / Codex / Antigravity)
 
-Goal: when a token is missing, the agent queries it directly with `kc` **without asking a person to approve or copy**.
+Use the existing approved authentication route to give a command the credentials it needs. Resolve technical issues within that scope and keep credential values out of the agent transcript.
 
 ## Separating real-device acceptance debt (Draft #67)
 
@@ -11,10 +11,10 @@ Goal: when a token is missing, the agent queries it directly with `kc` **without
 
 ## Common rules
 
-1. Confirm names only with `kc ls --json` (no values).
-2. Prefer `kc exec --require --only NAME -- COMMAND…` for execution (v0.8.0: missing exit 2, denied exit 5, child not executed in both cases). If only a simple lookup is needed, use `kc get NAME` (stdout only, no logs or commits).
-3. Exit code **3** is a sandbox/keychain block — ask the user to run outside the sandbox or to supply env secrets.
-4. Exit code **5** is a policy denial — check with `kc policy check NAME` and ask the user to fix the allowlist.
+1. Identify the credential required by the target. For commands that read credentials from the environment, use `kc exec --require --only NAME -- COMMAND...`. For HTTPS Git, use its configured credential helper.
+2. Verify with status or exit codes. Keep values out of stdout, command arguments, chat, logs, and commits.
+3. Diagnose missing credentials (exit 2), sandbox blocks (exit 3), locked storage (exit 4), and policy denial (exit 5) through the original credential owner. For a denial, `kc policy check NAME` checks the named credential without retrieving its value. With `--require`, a missing or denied credential prevents the child from starting.
+4. Recover through an already authorized path. If the route is unavailable, hold the dependent command and continue other work. Ask for a decision only if the effect requires new access or an action reserved for the user.
 5. ai-core keychain items (`local.study.ai.*`) are **read-only**.
 
 ## Agent identification (audit and policy)
@@ -157,7 +157,7 @@ Build, install, optional ai-core clone: [cloud-agent.md](./cloud-agent.md) (KC-4
 
 1. Mac: `kc set cursor-api-key --clip` for the Cursor API key (or the keychain).
 2. Mac: `kc push cursor --env-id <ENV_ID> OPENAI_API_KEY GITHUB_TOKEN` (you can narrow the scope with `--repos`, and check with `--dry-run`).
-3. Cloud: once the platform secrets are injected as env, `kc get` / `kc exec` alone is enough (no network needed).
+3. Cloud: once the platform supplies the approved secrets as environment variables, use them with the authorized command or inject the required names with `kc exec --require --only`.
 
 ### GitHub Codespaces / Actions
 
