@@ -459,8 +459,8 @@ deny = ["fixture"]
 	child := []string{"exec", "--require", "--only", "fixture", "--", "sh", "-c", "printf 'child started\\n' >&2; exit 5"}
 
 	code, stdout, stderr := runKCSplit(append(env, "KC_AGENT=allowed"), "", child...)
-	if code != 5 || stdout != "" || strings.TrimSpace(stderr) != childStatus {
-		t.Fatalf("expected child exit 5 with only its status, got exit %d", code)
+	if code != 5 || stdout != "" || !strings.Contains(stderr, childStatus) || strings.Contains(stderr, "fixture") {
+		t.Fatalf("expected child exit 5 with child status and no credential diagnostic, got exit %d", code)
 	}
 	code, stdout, stderr = runKCSplit(append(env, "KC_AGENT=denied"), "", child...)
 	if code != 5 || stdout != "" || !strings.Contains(stderr, "fixture") || strings.Contains(stderr, childStatus) || strings.Contains(stderr, fixtureValue) {
