@@ -211,8 +211,8 @@ account = "a1"
 	}
 
 	code, out = runKC(baseEnv, "rules", "--target", "cursor")
-	if code != 0 || !strings.Contains(out, "kc ls --json") {
-		t.Fatalf("rules: %d", code)
+	if code != 0 || !strings.Contains(out, "kc exec --require --only") || strings.Contains(out, "kc get NAME") {
+		t.Fatalf("rules: exit %d, unexpected generated credential guidance", code)
 	}
 
 	code, out = runKC(baseEnv, "setup-git", "--dry-run")
@@ -428,6 +428,43 @@ type = "env"
 	code, _, _ = runKCSplit(env, "", "exec", "--require", "--only", "demo", "--", sh, "-c", `printf ok`)
 	if code != 2 {
 		t.Fatalf("require alias missing name demo: exit %d want 2", code)
+	}
+}
+
+func TestExecRequireDistinguishesChildExitFromPolicyDenial(t *testing.T) {
+	home := t.TempDir()
+	configPath := filepath.Join(home, "config.toml")
+	config := `
+order = ["env"]
+middleware = ["policy"]
+
+[backend.env]
+type = "env"
+
+[alias]
+fixture = ["EXEC_FIXTURE"]
+
+[policy.agent.allowed]
+allow = ["fixture"]
+
+[policy.agent.denied]
+deny = ["fixture"]
+`
+	if err := os.WriteFile(configPath, []byte(config), 0600); err != nil {
+		t.Fatal(err)
+	}
+	const fixtureValue = "synthetic exec fixture"
+	const childStatus = "child started"
+	env := []string{"HOME=" + home, "KC_CONFIG=" + configPath, "EXEC_FIXTURE=" + fixtureValue}
+	child := []string{"exec", "--require", "--only", "fixture", "--", "sh", "-c", "printf 'child started\\n' >&2; exit 5"}
+
+	code, stdout, stderr := runKCSplit(append(env, "KC_AGENT=allowed"), "", child...)
+	if code != 5 || stdout != "" || !strings.Contains(stderr, childStatus) || strings.Contains(stderr, "fixture") {
+		t.Fatalf("expected child exit 5 with child status and no credential diagnostic, got exit %d", code)
+	}
+	code, stdout, stderr = runKCSplit(append(env, "KC_AGENT=denied"), "", child...)
+	if code != 5 || stdout != "" || !strings.Contains(stderr, "fixture") || strings.Contains(stderr, childStatus) || strings.Contains(stderr, fixtureValue) {
+		t.Fatalf("expected pre-launch exit 5 with a value-free policy diagnostic, got exit %d", code)
 	}
 }
 
