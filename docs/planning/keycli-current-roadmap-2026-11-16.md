@@ -105,6 +105,11 @@ G1  KEYCLI-ROADMAP-MAIN-RECONCILE-R1 (current docs/PR audit)
 | G5 | exactly one disposable provider, bounded authority/budget, before/after GET, UNKNOWN_EFFECT read-only reconcile, separate issuer/revoker grant |
 | G6 | pinned binary per consumer, allow/deny/missing, no child on reject, audit no-values, real single turn and host receipts |
 
+G4's [Host Provision CLI manifest candidate](../contracts/release-workflow-v1.md#host-provision-cli-manifest-candidate)
+uses the existing KeyCLI release build to describe the four `kc` executables. Carrying
+the manifest through G4 publication and retrieving it from a real release remain
+**NOT VERIFIED**.
+
 ### Rules prohibiting the next acceptance step
 
 1. This document/PR does not change product code, authority or CI/runtime configuration. A docs static check alone does not invalidate required owning CI/review.

@@ -2,17 +2,22 @@
 # keycli lifecycle — build, install to ~/.local/bin, release artifacts (no sudo).
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 cd "$ROOT"
 
 PREFIX="${PREFIX:-${HOME}/.local/bin}"
 DIST="${ROOT}/dist"
 VERSION="${KC_VERSION:-$(git -C "$ROOT" describe --tags --always --dirty 2>/dev/null || echo dev)}"
 COMMIT="${KC_COMMIT:-$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo none)}"
-LDFLAGS="-s -w -X github.com/camem2442/keycli/internal/version.Version=${VERSION} -X github.com/camem2442/keycli/internal/version.Commit=${COMMIT}"
+CLI_ASSETS=(kc-darwin-arm64 kc-darwin-amd64 kc-linux-arm64 kc-linux-amd64)
+
+build_ldflags() {
+  printf '%s' "-s -w -X github.com/camem2442/keycli/internal/version.Version=${VERSION} -X github.com/camem2442/keycli/internal/version.Commit=${COMMIT}"
+}
+LDFLAGS="$(build_ldflags)"
 
 usage() {
-  echo "usage: $0 {build-dev [--install]|install|uninstall|release}" >&2
+  echo "usage: $0 {build-dev [--install]|install|uninstall|release [--host-provision /absolute/path --candidate-dir /absolute/new-directory]}" >&2
   exit 64
 }
 
@@ -57,17 +62,12 @@ release_artifacts() {
     *) echo "release: unknown build channel" >&2; exit 1 ;;
   esac
   local gateway_ldflags="$LDFLAGS -X github.com/camem2442/keycli/internal/effectgateway.channel=$channel"
-  local assets=(kc-darwin-arm64 kc-darwin-amd64 kc-linux-arm64 kc-linux-amd64
+  local assets=("${CLI_ASSETS[@]}"
                 kc-gateway-linux-amd64 kc-gateway-linux-arm64
                 kc-effectclient-linux-amd64 kc-effectclient-linux-arm64 keycli-linux-amd64)
-  local pairs=(
-    "darwin arm64 kc-darwin-arm64"
-    "darwin amd64 kc-darwin-amd64"
-    "linux amd64 kc-linux-amd64"
-    "linux arm64 kc-linux-arm64"
-  )
-  for p in "${pairs[@]}"; do
-    read -r goos goarch out <<<"$p"
+  local out goos goarch
+  for out in "${CLI_ASSETS[@]}"; do
+    IFS=- read -r _ goos goarch <<<"$out"
     GOOS=$goos GOARCH=$goarch go build -trimpath -ldflags "$LDFLAGS" -o "$DIST/$out" ./cmd/kc
   done
   GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$LDFLAGS" -o "$DIST/keycli-linux-amd64" ./cmd/keycli
@@ -107,13 +107,55 @@ release_artifacts() {
   echo "release artifacts in $DIST (+ SHA256SUMS)"
 }
 
+release_manifest() {
+  local host_provision="$1" candidate="$2" revision status asset
+  [[ "$host_provision" == /* && -f "$host_provision/host_provision/__main__.py" ]] || {
+    echo "release: --host-provision requires an absolute Host Provision checkout path" >&2
+    exit 64
+  }
+  [[ "$candidate" == /* ]] || usage
+  local parent
+  parent="$(cd -P -- "$(dirname "$candidate")" && pwd)"
+  candidate="$parent/$(basename "$candidate")"
+  if [[ "$candidate" == "$ROOT"/* ]]; then
+    echo "release: candidate directory must be outside the KeyCLI checkout" >&2
+    exit 64
+  fi
+  RELEASE_VERSION="${KC_VERSION:-}" bash "$ROOT/scripts/release-contract.sh" validate-version
+  revision="$(git rev-parse HEAD)"
+  status="$(git status --porcelain)"
+  if [[ -n "$status" || "${KC_COMMIT:-$revision}" != "$revision" ]]; then
+    echo "release: manifest requires a clean checkout and KC_COMMIT matching HEAD" >&2
+    exit 1
+  fi
+
+  # Reserve a new directory so concurrent builds cannot supply each other's bytes.
+  mkdir -m 700 -- "$candidate"
+  local DIST="$candidate" COMMIT="$revision" LDFLAGS
+  LDFLAGS="$(build_ldflags)"
+  release_artifacts >&2
+  local assets=()
+  for asset in "${CLI_ASSETS[@]}"; do assets+=(--asset "$asset=$DIST/$asset"); done
+  cd -- "$host_provision"
+  python3 -B -m host_provision emit --product keycli --version "${VERSION#v}" \
+    --source-revision "$revision" "${assets[@]}"
+}
+
 cmd="${1:-}"
 shift || true
 case "$cmd" in
   build-dev) build_dev "$@" ;;
   install) install_bins ;;
   uninstall) uninstall_bins ;;
-  release) release_artifacts ;;
+  release)
+    if [[ $# -eq 0 ]]; then
+      release_artifacts
+    elif [[ $# -eq 4 && "$1" == --host-provision && "$3" == --candidate-dir ]]; then
+      release_manifest "$2" "$4"
+    else
+      usage
+    fi
+    ;;
   "" | -h | --help) usage ;;
   *) echo "unknown subcommand: $cmd" >&2; usage ;;
 esac
