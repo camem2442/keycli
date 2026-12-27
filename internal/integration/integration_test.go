@@ -431,6 +431,43 @@ type = "env"
 	}
 }
 
+func TestExecRequireDistinguishesChildExitFromPolicyDenial(t *testing.T) {
+	home := t.TempDir()
+	configPath := filepath.Join(home, "config.toml")
+	config := `
+order = ["env"]
+middleware = ["policy"]
+
+[backend.env]
+type = "env"
+
+[alias]
+fixture = ["EXEC_FIXTURE"]
+
+[policy.agent.allowed]
+allow = ["fixture"]
+
+[policy.agent.denied]
+deny = ["fixture"]
+`
+	if err := os.WriteFile(configPath, []byte(config), 0600); err != nil {
+		t.Fatal(err)
+	}
+	const fixtureValue = "synthetic exec fixture"
+	const childStatus = "child started"
+	env := []string{"HOME=" + home, "KC_CONFIG=" + configPath, "EXEC_FIXTURE=" + fixtureValue}
+	child := []string{"exec", "--require", "--only", "fixture", "--", "sh", "-c", "printf 'child started\\n' >&2; exit 5"}
+
+	code, stdout, stderr := runKCSplit(append(env, "KC_AGENT=allowed"), "", child...)
+	if code != 5 || stdout != "" || strings.TrimSpace(stderr) != childStatus {
+		t.Fatalf("expected child exit 5 with only its status, got exit %d", code)
+	}
+	code, stdout, stderr = runKCSplit(append(env, "KC_AGENT=denied"), "", child...)
+	if code != 5 || stdout != "" || !strings.Contains(stderr, "fixture") || strings.Contains(stderr, childStatus) || strings.Contains(stderr, fixtureValue) {
+		t.Fatalf("expected pre-launch exit 5 with a value-free policy diagnostic, got exit %d", code)
+	}
+}
+
 // TestExportDotenvAutoClear covers P0-4: `export --format dotenv` must schedule
 // clipboard clearing in a detached child that outlives the export process.
 func TestExportDotenvAutoClear(t *testing.T) {

@@ -12,8 +12,8 @@ Use the existing approved authentication route to give a command the credentials
 ## Common rules
 
 1. Identify the credential required by the target. For commands that read credentials from the environment, use `kc exec --require --only NAME -- COMMAND...`. For HTTPS Git, use its configured credential helper.
-2. Verify with status or exit codes. Keep values out of stdout, command arguments, chat, logs, and commits.
-3. Diagnose missing credentials (exit 2), sandbox blocks (exit 3), locked storage (exit 4), and policy denial (exit 5) through the original credential owner. For a denial, `kc policy check NAME` checks the named credential without retrieving its value. With `--require`, a missing or denied credential prevents the child from starting.
+2. Verify with value-free status or diagnostics. Keep values out of stdout, command arguments, chat, logs, and commits.
+3. KeyCLI pre-launch diagnostics can indicate a missing credential (exit 2), sandbox block (exit 3), locked storage (exit 4), or policy denial (exit 5). With `--require`, a missing or denied credential prevents the child from starting. If the child runs, `kc exec` returns its exit code unchanged. Use value-free diagnostics or child start status to distinguish the two. Diagnose a child failure through the command’s own diagnostics. For a confirmed KeyCLI policy denial, `kc policy check NAME` checks the named credential without retrieving its value. A diagnostic suggesting an allowlist change does not authorize it.
 4. Recover through an already authorized path. If the route is unavailable, hold the dependent command and continue other work. Ask for a decision only if the effect requires new access or an action reserved for the user.
 5. ai-core keychain items (`local.study.ai.*`) are **read-only**.
 

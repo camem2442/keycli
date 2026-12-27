@@ -28,9 +28,9 @@ func TestWriteFileIdempotent(t *testing.T) {
 
 func TestGeneratedRulesReplaceLegacyBlock(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "AGENTS.md")
-	prefix := "# Repository instructions"
-	suffix := "## Local verification"
-	legacy := prefix + "\n\n" + beginMarker + "\nRun kc get NAME and ask for an allowlist change.\n" + endMarker + "\n" + suffix + "\n"
+	prefix := "# Repository instructions  \r\n\r\n\r\n"
+	suffix := "\r\n## Local verification  \r\n\r\nRun the local verifier.\r\n"
+	legacy := prefix + beginMarker + "\nRun kc get NAME and ask for an allowlist change.\n" + endMarker + suffix
 	if err := os.WriteFile(path, []byte(legacy), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -53,13 +53,8 @@ func TestGeneratedRulesReplaceLegacyBlock(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	instructions := string(current)
-	for _, section := range []string{prefix, expected, suffix} {
-		if strings.Count(instructions, section) != 1 {
-			t.Errorf("expected one occurrence of %q", section)
-		}
-	}
-	if strings.Contains(instructions, "kc get NAME") || strings.Contains(instructions, "ask for an allowlist change") {
-		t.Fatal("legacy credential instructions survived regeneration")
+	want := prefix + expected + suffix
+	if string(current) != want {
+		t.Fatalf("regeneration did not replace only the marked block\ngot:  %q\nwant: %q", current, want)
 	}
 }
