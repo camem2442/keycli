@@ -211,8 +211,8 @@ account = "a1"
 	}
 
 	code, out = runKC(baseEnv, "rules", "--target", "cursor")
-	if code != 0 || !strings.Contains(out, "kc ls --json") {
-		t.Fatalf("rules: %d", code)
+	if code != 0 || !strings.Contains(out, "kc exec --require --only") || strings.Contains(out, "kc get NAME") {
+		t.Fatalf("rules: exit %d, unexpected generated credential guidance", code)
 	}
 
 	code, out = runKC(baseEnv, "setup-git", "--dry-run")
