@@ -206,7 +206,7 @@ reports what the page currently shows.
 | state | meaning |
 |---|---|
 | `signed_in` | no password field + session indicator (sign-out, etc.) |
-| `signed_out` | a visible password field is present |
+| `signed_out` | a visible password field is present, or a pinned origin shows an identifier next to one collapsed current-password field (`identifier_step`) |
 | `mfa_prompt` | requires a code entry instead of a password, or a WebAuthn, security key or passkey route |
 | `captcha` | CAPTCHA is shown |
 | `unknown` | neither a form nor a session indicator (including cross-origin iframes) |

@@ -233,7 +233,23 @@ const (
       passkey = /(webauthn|security-key|securitykey|challenge\/pk)/i.test(path);
     }
   }
-  return { user: !!user, pass: !!pass, otp: !!otp, captcha: captcha, passkey: passkey,
+  // A split sign-in can leave the next step collapsed. Require a unique
+  // current-password input nearby. A standalone email field is not evidence.
+  let split = false;
+  if (user && !pass && !otp && !captcha && !passkey) {
+    let group = user.parentElement;
+    for (let n = 0; group && n < 6 && group !== user.ownerDocument.body; n++, group = group.parentElement) {
+      if (!group.querySelectorAll) continue;
+      const candidates = group.querySelectorAll('input[type=password]');
+      if (!candidates.length) continue;
+      const candidate = candidates[0];
+      split = candidates.length === 1 && candidate.autocomplete === 'current-password' &&
+        candidate.tabIndex === -1 && !!candidate.closest('[aria-hidden="true"]') &&
+        !isVisible(candidate);
+      break;
+    }
+  }
+  return { split: split, user: !!user, pass: !!pass, otp: !!otp, captcha: captcha, passkey: passkey,
     // A cross-origin frame only explains a missing form when no field was found
     // anywhere script can reach. If a code field is visible, this is a code
     // step, not an opaque form.

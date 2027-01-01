@@ -1275,3 +1275,24 @@ func TestRunUsesOTPPathToRevealPasswordStep(t *testing.T) {
 		t.Fatalf("typed = %q", typed)
 	}
 }
+
+func TestObservePinnedIdentifierStep(t *testing.T) {
+	for _, tc := range []struct {
+		origin         string
+		split, session bool
+		want           SessionState
+	}{
+		{"https://github.com", true, false, SessionSignedOut},
+		{"", true, false, SessionUnknown},
+		{"https://github.com", false, false, SessionUnknown},
+		{"https://github.com", true, true, SessionSignedIn},
+	} {
+		f := fields(true, false, false, false, false)
+		f["split"] = tc.split
+		page := &fakePage{origin: "https://github.com/login", first: f, outcome: map[string]any{"session": tc.session}}
+		got, err := Observe(context.Background(), Options{Site: Site{Host: "github.com", Origin: tc.origin}, CDPURL: startFakePage(t, page)})
+		if err != nil || got.State != tc.want {
+			t.Errorf("got %s, %v, want %s", got.State, err, tc.want)
+		}
+	}
+}

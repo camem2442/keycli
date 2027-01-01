@@ -37,6 +37,7 @@ type Options struct {
 }
 
 type pageFields struct {
+	Split   bool `json:"split"`
 	User    bool `json:"user"`
 	Pass    bool `json:"pass"`
 	OTP     bool `json:"otp"`
