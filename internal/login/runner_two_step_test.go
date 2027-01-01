@@ -153,3 +153,24 @@ func TestIdentifierOnlyStopsBeforeSubmit(t *testing.T) {
 		page.mu.Unlock()
 	}
 }
+
+func TestPinnedSplitStepKeepsMatchingIdentifier(t *testing.T) {
+	for _, same := range []bool{true, false} {
+		page := &fakePage{sameIdentifier: same, origin: "https://github.com/login", detects: []map[string]any{
+			fields(true, false, false, false, false), fields(true, true, false, false, false), fields(false, false, false, false, false),
+		}}
+		_, err := Run(context.Background(), Options{Site: Site{Host: "github.com", Origin: "https://github.com"}, CDPURL: startFakePage(t, page), Username: "octocat", Password: []byte("synthetic-password"), OutcomeWait: 100 * time.Millisecond})
+		if err != nil {
+			t.Fatal(err)
+		}
+		page.mu.Lock()
+		want := 3
+		if same {
+			want = 2
+		}
+		if len(page.typed) != want || page.submits != 2 {
+			t.Errorf("same=%v: %d typed, %d submits", same, len(page.typed), page.submits)
+		}
+		page.mu.Unlock()
+	}
+}

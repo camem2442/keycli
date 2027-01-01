@@ -437,3 +437,20 @@ var (
 	exprChangePassword = changeExpr("password")
 	exprChangeOTP      = changeExpr("otp")
 )
+
+// Compare inside the approved page. Never return a field value to the caller.
+func sameIdentifierExpr(origin, username string) string {
+	expected, _ := json.Marshal(username)
+	pinned, _ := json.Marshal(origin)
+	return `/*KC_LOGIN_SAME_IDENTIFIER*/ (() => {
+  if (location.origin !== ` + string(pinned) + `) return false;
+` + jsFrames + `
+  for (const doc of DOCS) {
+    const user = doc.querySelector('[data-kc-login="username"]');
+    if (!user) continue;
+    const pass = doc.querySelector('[data-kc-login="password"]');
+    return !!pass && isVisible(user) && isVisible(pass) && user.value === ` + string(expected) + `;
+  }
+  return false;
+})()`
+}
