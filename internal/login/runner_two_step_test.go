@@ -136,3 +136,20 @@ func TestTwoStepHandsOffWhenPasswordStepNeverAppears(t *testing.T) {
 		t.Fatalf("typed = %v, the password must not be sent to a page without a password field", typed)
 	}
 }
+
+func TestIdentifierOnlyStopsBeforeSubmit(t *testing.T) {
+	for _, tc := range []struct{ user, pass, otp, allowed bool }{
+		{true, false, false, true}, {true, true, false, false}, {false, true, false, false}, {false, false, true, false},
+	} {
+		page := &fakePage{detects: []map[string]any{fields(tc.user, tc.pass, tc.otp, false, false)}}
+		res, err := Run(context.Background(), Options{Site: Site{Host: "github.com", Credential: "demo"}, CDPURL: startFakePage(t, page), Username: "octocat", IdentifierOnly: true, OTP: func(context.Context) (string, bool, error) { t.Fatal("OTP invoked"); return "", false, nil }})
+		if err != nil || (res.Status == StatusIdentifierEntered) != tc.allowed {
+			t.Fatalf("unexpected result %s, err %v", res.Status, err)
+		}
+		page.mu.Lock()
+		if page.submits != 0 || page.enters != 0 || len(page.typed) > 1 || (len(page.typed) == 1) != tc.allowed {
+			t.Error("unexpected interaction")
+		}
+		page.mu.Unlock()
+	}
+}

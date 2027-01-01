@@ -14,9 +14,10 @@ import (
 // Options is one fill request. Password and OTP are supplied by the caller;
 // the runner never reads the store itself and never prints a value.
 type Options struct {
-	Site     Site
-	CDPURL   string
-	Username string
+	Site           Site
+	CDPURL         string
+	Username       string
+	IdentifierOnly bool
 	// Password is overwritten with zeros by Run.
 	Password []byte
 	// OTP returns a current one-time code. ok=false means no seed is available.
@@ -111,6 +112,18 @@ func Run(ctx context.Context, opt Options) (Result, error) {
 	fields = waitForFields(ctx, client, fields, opt.FieldWait)
 	if fields.Captcha {
 		res.Status, res.Reason = StatusNeedsUser, ReasonCaptcha
+		return res, nil
+	}
+	if opt.IdentifierOnly {
+		if !fields.User || fields.Pass || fields.OTP || fields.Passkey || opt.Username == "" {
+			res.Status, res.Reason = StatusFailed, "identifier_step_unavailable"
+			return res, nil
+		}
+		if err := typeInto(ctx, client, "username", opt.Username); err != nil {
+			res.Status, res.Reason = StatusFailed, "username_failed"
+			return res, err
+		}
+		res.Status = StatusIdentifierEntered
 		return res, nil
 	}
 	// A second-factor page can be the entry point when the password step ran

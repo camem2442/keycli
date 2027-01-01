@@ -249,3 +249,11 @@ Invariants for this procedure:
 - 1Password integration: not done. keycli replaces 1Password. Migrate once with
   `kc import --format 1password-csv`
   ([guide](1password-migration.md)). No `op` service account, SDK or Connect backend is built.
+
+### Inspect an identifier step
+
+Use `kc login --identifier-only` with an approved site, account and exact page
+WebSocket target on a pinned HTTPS origin. The command uses only the approved
+identifier metadata. It rejects username and OTP overrides, password and code
+forms, and never invokes submit. The result `identifier_entered` confirms only
+typing. Inspect the original tab before continuing. Preserve uncertain submissions.
