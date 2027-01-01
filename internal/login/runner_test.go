@@ -14,6 +14,11 @@ import (
 )
 
 type fakePage struct {
+	loader            string
+	navigateOnFocus   bool
+	navigateOnOutcome bool
+	invalidComparison bool
+
 	sameIdentifier bool
 	mu             sync.Mutex
 	typed          []string
@@ -70,6 +75,10 @@ func (f *fakePage) handler(t *testing.T) http.HandlerFunc {
 					_ = conn.Close(websocket.StatusGoingAway, "")
 					return
 				}
+				if f.loader == "" {
+					f.loader = "initial"
+				}
+				loader := f.loader
 				u := f.origin
 				if len(f.frames) > 0 {
 					u = f.frames[0]
@@ -82,7 +91,7 @@ func (f *fakePage) handler(t *testing.T) http.HandlerFunc {
 					u = "https://github.com/login"
 				}
 				reply["result"] = map[string]any{
-					"frameTree": map[string]any{"frame": map[string]any{"url": u}},
+					"frameTree": map[string]any{"frame": map[string]any{"url": u, "id": "main", "loaderId": loader}},
 				}
 			case "Runtime.evaluate":
 				var p struct {
@@ -93,6 +102,9 @@ func (f *fakePage) handler(t *testing.T) http.HandlerFunc {
 				switch {
 				case strings.Contains(p.Expression, "KC_LOGIN_SAME_IDENTIFIER"):
 					value = f.sameIdentifier
+					if f.invalidComparison {
+						value = nil
+					}
 				case strings.Contains(p.Expression, "KC_LOGIN_LOCATION"):
 					f.mu.Lock()
 					value = f.origin
@@ -117,6 +129,9 @@ func (f *fakePage) handler(t *testing.T) http.HandlerFunc {
 						t.Error("unexpected session marker script for this operation")
 					}
 					f.mu.Lock()
+					if f.navigateOnOutcome {
+						f.loader = "other"
+					}
 					value = f.outcome
 					f.mu.Unlock()
 				case strings.Contains(p.Expression, "KC_LOGIN_CLICK"):
@@ -131,6 +146,9 @@ func (f *fakePage) handler(t *testing.T) http.HandlerFunc {
 					f.mu.Unlock()
 				case strings.Contains(p.Expression, "KC_LOGIN_FOCUS"):
 					f.mu.Lock()
+					if f.navigateOnFocus {
+						f.loader = "other"
+					}
 					miss := f.focusMisses > 0
 					if miss {
 						f.focusMisses--
@@ -174,6 +192,22 @@ func (f *fakePage) handler(t *testing.T) http.HandlerFunc {
 					}
 				}
 				reply["result"] = map[string]any{"result": map[string]any{"type": "object", "value": value}}
+				if strings.Contains(p.Expression, "KC_LOGIN_BOUND_FIELD") {
+					reply["result"] = map[string]any{"result": map[string]any{"objectId": "field"}}
+				}
+			case "Runtime.releaseObject":
+				reply["result"] = map[string]any{}
+			case "Runtime.callFunctionOn":
+				var p struct {
+					Args []struct {
+						Value string `json:"value"`
+					} `json:"arguments"`
+				}
+				_ = json.Unmarshal(req.Params, &p)
+				f.mu.Lock()
+				f.typed = append(f.typed, p.Args[1].Value)
+				f.mu.Unlock()
+				reply["result"] = map[string]any{"result": map[string]any{"value": true}}
 			case "Input.insertText":
 				var p struct {
 					Text string `json:"text"`
@@ -717,9 +751,6 @@ func TestRunRefusesPasswordAfterOriginChange(t *testing.T) {
 		typed := append([]string(nil), page.typed...)
 		page.mu.Unlock()
 		want := []string(nil)
-		if withUser {
-			want = []string{"octocat"}
-		}
 		if strings.Join(typed, "|") != strings.Join(want, "|") {
 			t.Fatalf("user=%v typed = %v, want %v", withUser, typed, want)
 		}
@@ -1293,6 +1324,45 @@ func TestObservePinnedIdentifierStep(t *testing.T) {
 		got, err := Observe(context.Background(), Options{Site: Site{Host: "github.com", Origin: tc.origin}, CDPURL: startFakePage(t, page)})
 		if err != nil || got.State != tc.want {
 			t.Errorf("got %s, %v, want %s", got.State, err, tc.want)
+		}
+	}
+}
+
+func TestBoundLoginRefusesNavigation(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		identifier bool
+		page       *fakePage
+	}{
+		{"identifier render", true, &fakePage{frames: []string{"https://github.com/login", "https://elsewhere.invalid/"}, detects: []map[string]any{fields(false, false, false, false, false), fields(true, false, false, false, false)}}},
+		{"identifier focus", true, &fakePage{navigateOnFocus: true, first: fields(true, false, false, false, false)}},
+		{"password focus", false, &fakePage{navigateOnFocus: true, first: fields(false, true, false, false, false)}},
+		{"unapproved comparison", false, &fakePage{invalidComparison: true, first: fields(true, true, false, false, false)}},
+		{"account focus", false, &fakePage{navigateOnFocus: true, first: fields(true, true, false, false, false)}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			page := tc.page
+			res, err := Run(context.Background(), Options{Site: Site{Host: "github.com", Origin: "https://github.com"}, CDPURL: startFakePage(t, page), Username: "octocat", Password: []byte("synthetic"), IdentifierOnly: tc.identifier})
+			page.mu.Lock()
+			defer page.mu.Unlock()
+			if err != nil || res.Reason != ReasonOriginChanged || len(page.typed) != 0 || page.keys != "" || page.submits != 0 || page.enters != 0 {
+				t.Fatalf("navigation must stop before input, got %s", res.Reason)
+			}
+		})
+	}
+}
+
+func TestBoundObservationRejectsStaleIdentifier(t *testing.T) {
+	split := fields(true, false, false, false, false)
+	split["split"] = true
+	for _, page := range []*fakePage{
+		{frames: []string{"https://github.com/login", "https://elsewhere.invalid/"}, detects: []map[string]any{fields(false, false, false, false, false), split}},
+		{navigateOnOutcome: true, first: split, outcome: map[string]any{"session": false}},
+		{navigateOnOutcome: true, first: split, outcome: map[string]any{"session": true}},
+	} {
+		got, _ := Observe(context.Background(), Options{Site: Site{Host: "github.com", Origin: "https://github.com"}, CDPURL: startFakePage(t, page)})
+		if got.State != SessionUnknown || got.Reason != ReasonOriginChanged {
+			t.Errorf("stale observation %s/%s", got.State, got.Reason)
 		}
 	}
 }

@@ -57,7 +57,7 @@ type pageOutcome struct {
 // It returns a Result for every ordinary outcome (ok / filled / rejected /
 // needs_user / failed with a reason) and an error only when the browser could
 // not be driven. A Result never contains a secret value, URL or page text.
-func Run(ctx context.Context, opt Options) (Result, error) {
+func Run(ctx context.Context, opt Options) (result Result, runErr error) {
 	defer Zero(opt.Password)
 	if opt.OTPWait <= 0 {
 		opt.OTPWait = 6 * time.Second
@@ -85,6 +85,12 @@ func Run(ctx context.Context, opt Options) (Result, error) {
 		return res, err
 	}
 	defer client.Close()
+	defer func() {
+		if client.changed {
+			result.Status, result.Reason = StatusNeedsUser, ReasonOriginChanged
+			runErr = nil
+		}
+	}()
 	opt.Step("connected")
 
 	origin, err := waitForDocument(ctx, client, opt.PageWait)
@@ -111,6 +117,9 @@ func Run(ctx context.Context, opt Options) (Result, error) {
 		return res, err
 	}
 	fields = waitForFields(ctx, client, fields, opt.FieldWait)
+	if err := client.guard(ctx); err != nil {
+		return res, err
+	}
 	if fields.Captcha {
 		res.Status, res.Reason = StatusNeedsUser, ReasonCaptcha
 		return res, nil
@@ -228,8 +237,16 @@ func Run(ctx context.Context, opt Options) (Result, error) {
 
 	// Re-entering the same identifier may reset a split form to its first step.
 	keepIdentifier := false
+	if err := client.guard(ctx); err != nil {
+		return res, err
+	}
 	if fields.User && opt.Site.Origin != "" {
-		keepIdentifier, err = callBool(ctx, client, sameIdentifierExpr(res.Origin, opt.Username))
+		comparison, err := callRaw(ctx, client, sameIdentifierExpr(res.Origin, opt.Username))
+		if string(comparison) != "true" && string(comparison) != "false" {
+			client.changed = true
+			return res, errChanged
+		}
+		keepIdentifier = string(comparison) == "true"
 		if err != nil {
 			res.Status, res.Reason = StatusFailed, "identifier_check_failed"
 			return res, err
@@ -312,6 +329,9 @@ func clickOTPPath(ctx context.Context, c *cdp, labels []string) error {
 		// page already passed, so it is skipped instead of failing the run.
 		if !waitForLabel(ctx, c, label, 15*time.Second) {
 			continue
+		}
+		if err := c.guard(ctx); err != nil {
+			return err
 		}
 		ok, err := callBool(ctx, c, clickLabelExpr(label))
 		if err != nil {
@@ -581,13 +601,20 @@ func waitForDocument(ctx context.Context, c *cdp, wait time.Duration) (string, e
 	deadline := time.Now().Add(wait)
 	var last string
 	for {
-		s, err := callFrameURL(ctx, c)
+		s, id, err := c.snapshot(ctx)
 		if errors.Is(err, cdpclient.ErrTargetClosed) {
 			return "", err
 		}
 		if err == nil {
 			last = s
 			if s != "" && s != "about:blank" && !strings.HasPrefix(s, "chrome-error:") {
+				if c.document == "" {
+					c.document = id
+				}
+				if c.document != id {
+					c.changed = true
+					return "", errChanged
+				}
 				return s, nil
 			}
 		}
@@ -721,6 +748,9 @@ func typeInto(ctx context.Context, c *cdp, field, value string) error {
 	// for it to be focusable instead of failing the whole run.
 	deadline := time.Now().Add(2 * time.Second)
 	for {
+		if err := c.guard(ctx); err != nil {
+			return err
+		}
 		ok, err := callBool(ctx, c, focus)
 		if err != nil {
 			return err
@@ -735,16 +765,25 @@ func typeInto(ctx context.Context, c *cdp, field, value string) error {
 			return err
 		}
 	}
+	if err := c.guard(ctx); err != nil {
+		return err
+	}
 	if field == "otp" {
 		// A code field can be a segmented input that drops Input.insertText.
 		if err := callType(ctx, c, value); err != nil {
 			return err
 		}
-	} else if err := callInput(ctx, c, value); err != nil {
+	} else if err := c.insertFocused(ctx, field, value); err != nil {
 		return err
 	}
-	_, _ = callBool(ctx, c, change)
-	return nil
+	if err := c.guard(ctx); err != nil {
+		return err
+	}
+	_, err := callBool(ctx, c, change)
+	if err != nil {
+		return err
+	}
+	return c.guard(ctx)
 }
 
 func otpCode(ctx context.Context, opt Options) (string, bool, error) {
@@ -779,28 +818,24 @@ func callString(ctx context.Context, c *cdp, expr string) (string, error) {
 	return c.EvalString(cctx, expr)
 }
 
-func callFrameURL(ctx context.Context, c *cdp) (string, error) {
-	cctx, cancel := context.WithTimeout(ctx, cdpCallTimeout)
-	defer cancel()
-	return c.FrameURL(cctx)
-}
-
 func callBool(ctx context.Context, c *cdp, expr string) (bool, error) {
 	cctx, cancel := context.WithTimeout(ctx, cdpCallTimeout)
 	defer cancel()
 	return c.EvalBool(cctx, expr)
 }
 
-func callInput(ctx context.Context, c *cdp, text string) error {
-	cctx, cancel := context.WithTimeout(ctx, cdpCallTimeout)
-	defer cancel()
-	return c.InsertText(cctx, text)
-}
-
 func callType(ctx context.Context, c *cdp, text string) error {
 	cctx, cancel := context.WithTimeout(ctx, cdpCallTimeout)
 	defer cancel()
-	return c.TypeText(cctx, text)
+	for _, r := range text {
+		if err := c.guard(cctx); err != nil {
+			return err
+		}
+		if err := c.TypeText(cctx, string(r)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func callEnter(ctx context.Context, c *cdp) error {
@@ -813,9 +848,18 @@ func callEnter(ctx context.Context, c *cdp) error {
 // focused top document, so Enter does not reliably submit a form inside a
 // same-origin frame. Enter stays as the fallback for pages without a form.
 func submit(ctx context.Context, c *cdp) error {
+	if err := c.guard(ctx); err != nil {
+		return err
+	}
 	ok, err := callBool(ctx, c, exprSubmit)
-	if err == nil && ok {
+	if err != nil {
+		return err
+	}
+	if ok {
 		return nil
+	}
+	if err := c.guard(ctx); err != nil {
+		return err
 	}
 	return callEnter(ctx, c)
 }
@@ -824,6 +868,9 @@ func submit(ctx context.Context, c *cdp) error {
 // found. It never falls back to Enter: on an identifier-only page a stray
 // Enter could submit an unrelated form such as a newsletter signup.
 func submitStep(ctx context.Context, c *cdp) (bool, error) {
+	if err := c.guard(ctx); err != nil {
+		return false, err
+	}
 	return callBool(ctx, c, exprSubmit)
 }
 

@@ -459,7 +459,7 @@ func sameIdentifierExpr(origin, username string) string {
 	expected, _ := json.Marshal(username)
 	pinned, _ := json.Marshal(origin)
 	return `/*KC_LOGIN_SAME_IDENTIFIER*/ (() => {
-  if (location.origin !== ` + string(pinned) + `) return false;
+  if (location.origin !== ` + string(pinned) + `) return null;
 ` + jsFrames + `
   for (const doc of DOCS) {
     const user = doc.querySelector('[data-kc-login="username"]');

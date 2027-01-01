@@ -125,7 +125,9 @@ actual `location.href` over CDP and checks the following.
    the settings file by hand to insert a different domain does not work).
 4. The **path** of the approved origin is not pinned. If the login page path
    changes, it still works as long as the origin is the same.
-5. It re-checks the origin **immediately before** entering the password
+5. Frame and loader identifiers bind observations and fills to the original document.
+   A navigation during rendering, focus or account comparison stops the operation.
+   The broker re-checks the origin **immediately before** entering the password
    (including forms without a username field). If it changed, it does not enter
    the password and ends with `needs_user:origin_changed`.
 
@@ -152,7 +154,7 @@ on the password and code steps, whose fields were in the top document.
    `needs_user:passkey`.
 4. If there is a username field but no name to fill in, end with
    `needs_user:no_username`.
-5. Enter the username, then the password, with `Input.insertText`. On an
+5. Enter the username, then the password, through the focused field object. On an
    approved, pinned origin, leave an exact matching username unchanged when
    the password step keeps both fields visible in the same document.
 6. Click the form's **submit control** (if absent, `requestSubmit`, then

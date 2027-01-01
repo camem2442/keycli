@@ -255,5 +255,12 @@ Invariants for this procedure:
 Use `kc login --identifier-only` with an approved site, account and exact page
 WebSocket target on a pinned HTTPS origin. The command uses only the approved
 identifier metadata. It rejects username and OTP overrides, password and code
-forms, and never invokes submit. The result `identifier_entered` confirms only
+forms. The broker does not click submit or send Enter. The page may itself
+submit on input or change events. The result `identifier_entered` confirms only
 typing. Inspect the original tab before continuing. Preserve uncertain submissions.
+
+
+After a rejected submission, read-only challenges and signed-out checks do not
+authorize another fill. The current challenge remains visible. Correct the
+stored entry with `kc set NAME` or confirm a signed-in session on the original
+account. The guard uses the retained login history (up to 4,000 events).

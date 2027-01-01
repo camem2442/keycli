@@ -10,9 +10,13 @@ import (
 	"github.com/camem2442/keycli/internal/site"
 )
 
-// cdp is the shared page-target client. The alias keeps the existing login
-// call sites readable while `internal/cdp` is reused by the passkey broker.
-type cdp = cdpclient.Client
+// One browser target can serve many documents. Scope each invocation to
+// the first available document, including its same-origin subframes.
+type cdp struct {
+	*cdpclient.Client
+	document string
+	changed  bool
+}
 
 // ValidateCDPURL rejects anything that is not a loopback page target.
 func ValidateCDPURL(raw string) error {
@@ -50,5 +54,9 @@ func ResolveCDP(ctx context.Context, raw, siteHost string, allowHTTP bool) (stri
 }
 
 func dialCDP(ctx context.Context, raw string) (*cdp, error) {
-	return cdpclient.Dial(ctx, raw)
+	client, err := cdpclient.Dial(ctx, raw)
+	if err != nil {
+		return nil, err
+	}
+	return &cdp{Client: client}, nil
 }

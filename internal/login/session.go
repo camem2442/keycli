@@ -83,6 +83,9 @@ func Observe(ctx context.Context, opt Options) (Session, error) {
 		return res, err
 	}
 	fields = waitForFields(ctx, client, fields, opt.FieldWait)
+	if err := client.guard(ctx); err != nil {
+		return Session{Site: res.Site, Account: res.Account, State: SessionUnknown, Reason: ReasonOriginChanged}, err
+	}
 	switch {
 	case fields.Captcha:
 		res.State = SessionCaptcha
@@ -101,6 +104,9 @@ func Observe(ctx context.Context, opt Options) (Session, error) {
 	outcome, err := observePage(ctx, client, exprSessionOutcome)
 	if err != nil {
 		return res, err
+	}
+	if err := client.guard(ctx); err != nil {
+		return Session{Site: res.Site, Account: res.Account, State: SessionUnknown, Reason: ReasonOriginChanged}, err
 	}
 	if outcome.Session {
 		res.State = SessionSignedIn

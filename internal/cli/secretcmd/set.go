@@ -12,6 +12,7 @@ import (
 	"github.com/camem2442/keycli/internal/clip"
 	"github.com/camem2442/keycli/internal/interactive"
 	"github.com/camem2442/keycli/internal/kcerrors"
+	"github.com/camem2442/keycli/internal/login"
 	"github.com/camem2442/keycli/internal/secret"
 	"github.com/camem2442/keycli/internal/secretmeta"
 	"github.com/camem2442/keycli/internal/totp"
@@ -154,6 +155,14 @@ func NewSetCmd(a *app.App) *cobra.Command {
 			}, cmd.Flags().Changed("kind"), cmd.Flags().Changed("url"), cmd.Flags().Changed("username"))
 			if err := a.Resolver.Set(cmd.Context(), name, value, meta); err != nil {
 				return err
+			}
+			// Only a successful explicit save affects the matching approval.
+			for key, site := range a.Config.Login {
+				if site.Credential != "" && a.Resolver.CanonicalName(site.Credential) == a.Resolver.CanonicalName(name) {
+					if err := login.AppendEvent(a.Home, login.Event{Event: "login.credential_saved", Site: key, Credential: site.Credential, Status: "updated", Agent: a.Resolver.CurrentAgent(), PID: os.Getpid()}); err != nil {
+						fmt.Fprintln(cmd.ErrOrStderr(), "credential stored; login history update failed")
+					}
+				}
 			}
 			// Clear the clipboard only after the value was stored, so a failed
 			// save does not destroy the user's only copy.
