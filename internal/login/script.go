@@ -33,6 +33,15 @@ const jsFrames = `
     if (el.disabled || el.readOnly) return false;
     const s = el.ownerDocument.defaultView.getComputedStyle(el);
     if (s.display === 'none' || s.visibility === 'hidden' || Number(s.opacity) === 0) return false;
+    // Split forms may keep a full-size input in a collapsed field group.
+    // The input's own bounding box does not account for ancestor clipping.
+    for (let p = el.parentElement; p; p = p.parentElement) {
+      if (p.inert || (p.getAttribute && p.getAttribute('aria-hidden') === 'true')) return false;
+      const a = el.ownerDocument.defaultView.getComputedStyle(p);
+      if (a.display === 'none' || Number(a.opacity) === 0) return false;
+      if ((p.clientHeight === 0 && /^(hidden|clip)$/.test(a.overflowY)) ||
+          (p.clientWidth === 0 && /^(hidden|clip)$/.test(a.overflowX))) return false;
+    }
     const r = el.getBoundingClientRect();
     return r.width > 0 && r.height > 0;
   };
@@ -162,7 +171,13 @@ const (
   const perDoc = [];
   for (let d = 0; d < DOCS.length; d++) {
     let inputs = [];
-    try { inputs = Array.prototype.slice.call(DOCS[d].querySelectorAll('input')).filter(isVisible); } catch (e) { inputs = []; }
+    try {
+      inputs = Array.prototype.slice.call(DOCS[d].querySelectorAll('input'));
+      for (const input of inputs) {
+        if (input.removeAttribute && input.hasAttribute('data-kc-login')) input.removeAttribute('data-kc-login');
+      }
+      inputs = inputs.filter(isVisible);
+    } catch (e) { inputs = []; }
     const local = { pass: null, user: null, otp: null };
     for (let i = 0; i < inputs.length; i++) {
       const el = inputs[i];

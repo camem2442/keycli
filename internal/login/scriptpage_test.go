@@ -889,3 +889,28 @@ globalThis.document = {
 		t.Fatalf("passkey = %v pass = %v", passkey, pass)
 	}
 }
+
+func TestDetectCollapsedPassword(t *testing.T) {
+	const body = `
+const style = e => ({display:'block',visibility:'visible',opacity:'1',overflowY:'hidden'});
+const doc = {defaultView:{getComputedStyle:style},querySelector:()=>null,
+ querySelectorAll:sel=>sel==='input'?[user,pass]:[]};
+const base = {ownerDocument:doc, getBoundingClientRect:()=>({width:460,height:19}),
+ getAttribute:()=>'', setAttribute:()=>{}};
+const user = {...base,type:'text',id:'account_name'};
+const pass = {...base,type:'password',id:'password',parentElement:{clientHeight:0,getAttribute:()=>''}};
+globalThis.document=doc;
+`
+	for _, c := range []struct {
+		setup string
+		want  bool
+	}{
+		{"", false}, {"pass.parentElement.clientHeight=56;", true},
+		{"pass.parentElement.clientHeight=56; pass.parentElement.getAttribute=()=>'true';", false},
+	} {
+		got := runDetectScript(t, body+c.setup)
+		if !got.User || got.Pass != c.want {
+			t.Fatalf("unexpected split-form detection %+v", got)
+		}
+	}
+}
