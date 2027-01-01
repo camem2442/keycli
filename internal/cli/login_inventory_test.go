@@ -206,3 +206,31 @@ func TestApprovalSiteCarriesEveryObservationField(t *testing.T) {
 		t.Fatalf("session hosts = %v, want the approved host", got.SessionHosts)
 	}
 }
+
+func TestRejectedFillSurvivesStatusReads(t *testing.T) {
+	const rejection = `{"event":"login.fill","site":"example.com","credential":"example","status":"rejected","reason":"login_error"}`
+	const observation = `{"event":"login.status","site":"example.com","credential":"example","status":"signed_out"}`
+	for _, tc := range []struct{ middle, want string }{
+		{`{"event":"login.status","site":"other.com","status":"signed_in"}`, "rejected"},
+		{`{"event":"login.identifier","site":"example.com","status":"identifier_entered"}`, "rejected"},
+		{`{"event":"login.status","site":"example.com","status":"signed_in"}`, "expired"},
+		{`{"event":"login.fill","site":"example.com","credential":"different","status":"rejected"}`, "expired"},
+	} {
+		a := inventoryApp(t, map[string][]byte{"example": []byte("synthetic")}, []string{rejection, tc.middle, observation})
+		a.Config.Login = map[string]config.LoginSite{"example.com": {Credential: "example", Origin: "https://example.com"}}
+		code, out, _ := runCaptured(t, a, "login", "inventory", "--json")
+		var payload struct {
+			Sites []inventoryRow `json:"sites"`
+		}
+		if code != 0 || json.Unmarshal([]byte(out), &payload) != nil || len(payload.Sites) != 1 {
+			t.Fatal("missing inventory")
+		}
+		row := payload.Sites[0]
+		if row.State != tc.want || row.Last == nil || row.Last.Status != "signed_out" {
+			t.Fatalf("got %+v, want %s and raw signed_out", row, tc.want)
+		}
+		if tc.want == "rejected" && strings.Contains(strings.Join(row.Needs, " "), "run 'kc login' once") {
+			t.Fatal("recommended resend after rejection")
+		}
+	}
+}
