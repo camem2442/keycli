@@ -152,7 +152,9 @@ on the password and code steps, whose fields were in the top document.
    `needs_user:passkey`.
 4. If there is a username field but no name to fill in, end with
    `needs_user:no_username`.
-5. Enter the username, then the password, with `Input.insertText`.
+5. Enter the username, then the password, with `Input.insertText`. On an
+   approved, pinned origin, leave an exact matching username unchanged when
+   the password step keeps both fields visible in the same document.
 6. Click the form's **submit control** (if absent, `requestSubmit`, then
    `Enter`). For pages without a `<form>`, click only the visible button with an
    exact submit label (`submit`/`sign in`/`log in`/`continue`/`next`/`verify`,

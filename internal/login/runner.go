@@ -225,7 +225,16 @@ func Run(ctx context.Context, opt Options) (Result, error) {
 		return res, nil
 	}
 
-	if fields.User {
+	// Re-entering the same identifier may reset a split form to its first step.
+	keepIdentifier := false
+	if fields.User && opt.Site.Origin != "" {
+		keepIdentifier, err = callBool(ctx, client, sameIdentifierExpr(res.Origin, opt.Username))
+		if err != nil {
+			res.Status, res.Reason = StatusFailed, "identifier_check_failed"
+			return res, err
+		}
+	}
+	if fields.User && !keepIdentifier {
 		if err := typeInto(ctx, client, "username", opt.Username); err != nil {
 			res.Status, res.Reason = StatusFailed, "username_failed"
 			return res, err

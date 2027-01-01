@@ -14,29 +14,30 @@ import (
 )
 
 type fakePage struct {
-	mu          sync.Mutex
-	typed       []string
-	enters      int
-	submits     int
-	noSubmit    bool
-	detectCalls int
-	origin      string
-	origins     []string
-	afterOrigin string
-	frames      []string
-	staleJS     bool
-	detached    bool
-	cross       bool
-	outcome     map[string]any
-	wantExpr    string
-	first       map[string]any
-	afterSubmit map[string]any
-	detects     []map[string]any
-	clicks      int
-	clickFail   bool
-	keys        string
-	detectFails int
-	focusMisses int
+	sameIdentifier bool
+	mu             sync.Mutex
+	typed          []string
+	enters         int
+	submits        int
+	noSubmit       bool
+	detectCalls    int
+	origin         string
+	origins        []string
+	afterOrigin    string
+	frames         []string
+	staleJS        bool
+	detached       bool
+	cross          bool
+	outcome        map[string]any
+	wantExpr       string
+	first          map[string]any
+	afterSubmit    map[string]any
+	detects        []map[string]any
+	clicks         int
+	clickFail      bool
+	keys           string
+	detectFails    int
+	focusMisses    int
 }
 
 func (f *fakePage) handler(t *testing.T) http.HandlerFunc {
@@ -90,6 +91,8 @@ func (f *fakePage) handler(t *testing.T) http.HandlerFunc {
 				_ = json.Unmarshal(req.Params, &p)
 				var value any = true
 				switch {
+				case strings.Contains(p.Expression, "KC_LOGIN_SAME_IDENTIFIER"):
+					value = f.sameIdentifier
 				case strings.Contains(p.Expression, "KC_LOGIN_LOCATION"):
 					f.mu.Lock()
 					value = f.origin
