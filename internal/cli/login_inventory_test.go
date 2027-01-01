@@ -234,3 +234,30 @@ func TestRejectedFillSurvivesStatusReads(t *testing.T) {
 		}
 	}
 }
+
+func TestChallengeDoesNotClearRejectedFill(t *testing.T) {
+	for _, step := range []string{"captcha", "mfa_prompt"} {
+		for _, last := range []string{"", "signed_out", "unknown"} {
+			lines := []string{`{"event":"login.fill","site":"example.com","credential":"example","status":"rejected"}`,
+				`{"event":"login.status","site":"example.com","credential":"example","status":"` + step + `"}`}
+			want := "blocked"
+			if last != "" {
+				lines = append(lines, `{"event":"login.status","site":"example.com","credential":"example","status":"`+last+`"}`)
+				want = "rejected"
+			}
+			a := inventoryApp(t, map[string][]byte{"example": []byte("synthetic")}, lines)
+			a.Config.Login = map[string]config.LoginSite{"example.com": {Credential: "example", Origin: "https://example.com"}}
+			_, out, _ := runCaptured(t, a, "login", "inventory", "--json")
+			var payload struct {
+				Sites []inventoryRow `json:"sites"`
+			}
+			if json.Unmarshal([]byte(out), &payload) != nil || len(payload.Sites) != 1 || payload.Sites[0].State != want || strings.Contains(out, "run 'kc login' once") {
+				t.Fatalf("bad recovery after %s/%s", step, last)
+			}
+			code, out, _ := runCaptured(t, a, "login", "--site", "example.com", "--cdp", "ws://127.0.0.1:1/devtools/page/test", "--json")
+			if code == 0 || !strings.Contains(out, "previous_rejection") {
+				t.Errorf("did not block rejected fill before connection: %s", out)
+			}
+		}
+	}
+}

@@ -59,13 +59,19 @@ func rejectedBeforeObservation(events []login.Event, key, credential string) boo
 		if ev.Site != key {
 			continue
 		}
+		if ev.Event == "login.otp" {
+			continue
+		}
 		if ev.Credential != "" && ev.Credential != credential {
 			return false
 		}
-		if ev.Event == "login.status" && (ev.Status == "signed_out" || ev.Status == "unknown") {
+		switch ev.Event {
+		case "login.status":
+			if ev.Status == "signed_in" {
+				return false
+			}
 			continue
-		}
-		if ev.Event == "login.identifier" {
+		case "login.identifier", "login.approve":
 			continue
 		}
 		return ev.Event == "login.fill" && ev.Status == "rejected" && ev.Credential == credential
@@ -153,7 +159,7 @@ func newLoginInventoryCmd(a *app.App) *cobra.Command {
 
 				last := login.LastEvent(events, key)
 				row.State = login.Classify(last, now, staleAfter)
-				if rejectedBeforeObservation(events, key, s.Credential) {
+				if row.State != login.StateBlocked && rejectedBeforeObservation(events, key, s.Credential) {
 					row.State = login.StateRejected
 				}
 				if last != nil {
@@ -205,15 +211,34 @@ func newLoginInventoryCmd(a *app.App) *cobra.Command {
 						Agent:      a.Resolver.CurrentAgent(),
 						PID:        os.Getpid(),
 					})
+					previous := rows[0].State
 					switch session.State {
 					case login.SessionSignedIn:
 						rows[0].State = login.StateSignedIn
-					case login.SessionSignedOut:
-						if rows[0].State != login.StateRejected && rows[0].CredentialState == "ok" {
-							rows[0].State = login.StateExpired
+					case login.SessionSignedOut, login.SessionUnknown:
+						if rows[0].CredentialState == "ok" {
+							if rejectedBeforeObservation(events, keys[0], s.Credential) {
+								rows[0].State = login.StateRejected
+							} else if session.State == login.SessionSignedOut {
+								rows[0].State = login.StateExpired
+							}
 						}
 					case login.SessionCaptcha, login.SessionMFAPrompt:
 						rows[0].State = login.StateBlocked
+					}
+					if previous != rows[0].State {
+						counts[previous]--
+						counts[rows[0].State]++
+						if len(rows[0].Needs) > 0 {
+							needCount--
+						}
+						rows[0].Needs = login.NeedsAction(rows[0].State, session.Reason)
+						for _, it := range issues[keys[0]] {
+							rows[0].Needs = append(rows[0].Needs, login.IntegrityNeedsAction(it.Kind)...)
+						}
+						if len(rows[0].Needs) > 0 {
+							needCount++
+						}
 					}
 				}
 			}

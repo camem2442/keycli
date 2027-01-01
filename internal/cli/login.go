@@ -122,6 +122,16 @@ func newLoginCmd(a *app.App) *cobra.Command {
 			if cdpURL == "" {
 				return fmt.Errorf("--cdp is required unless --dry-run is set: %w", kcerrors.ErrUsage)
 			}
+			if !identifierOnly {
+				events, err := login.ReadEvents(a.Home, 4000)
+				if err != nil {
+					return kcerrors.ErrBlocked
+				}
+				if rejectedBeforeObservation(events, key, entry.Credential) {
+					printLoginResult(cmd, login.Result{Site: host, Account: account, Status: login.StatusDenied, Reason: "previous_rejection"}, asJSON)
+					return fmt.Errorf("the stored login was rejected; correct it before retrying: %w", kcerrors.ErrBlocked)
+				}
+			}
 			target, err := login.ResolveCDP(ctx, cdpURL, host, allowHTTP)
 			if err != nil {
 				return err

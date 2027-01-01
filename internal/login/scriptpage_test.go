@@ -462,6 +462,7 @@ globalThis.document = doc;
 // detectedFields mirrors the booleans exprDetect returns. Only the values a
 // test asserts on are kept.
 type detectedFields struct {
+	Split   bool `json:"split"`
 	User    bool `json:"user"`
 	Pass    bool `json:"pass"`
 	OTP     bool `json:"otp"`
@@ -911,6 +912,28 @@ globalThis.document=doc;
 		got := runDetectScript(t, body+c.setup)
 		if !got.User || got.Pass != c.want {
 			t.Fatalf("unexpected split-form detection %+v", got)
+		}
+	}
+}
+
+func TestDetectPinnedIdentifierEvidence(t *testing.T) {
+	const body = `
+const doc = {defaultView:{getComputedStyle:e=>({display:'block',visibility:'visible',opacity:'1'})},
+ querySelectorAll:s=>s==='input'?[user,pass]:[],querySelector:()=>null};
+const group={querySelectorAll:s=>[pass]};
+const base = {ownerDocument:doc, getBoundingClientRect:()=>({width:200,height:30}),
+ getAttribute:()=>'',setAttribute:()=>{}};
+const user = {...base,type:'email',parentElement:group};
+const pass = {...base,type:'password',tabIndex:-1,autocomplete:'current-password',
+ parentElement:{getAttribute:()=> 'true'},closest:s=>group};
+globalThis.document=doc;
+`
+	if !runDetectScript(t, body).Split {
+		t.Error("missed pinned split-form evidence")
+	}
+	for _, setup := range []string{"pass.autocomplete='new-password'", "group.querySelectorAll=()=>[pass,pass]", "pass.tabIndex=0", "pass.closest=()=>null"} {
+		if runDetectScript(t, body+setup).Split {
+			t.Error("accepted ambiguous or unrelated input")
 		}
 	}
 }

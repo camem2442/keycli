@@ -16,7 +16,7 @@ const (
 	// SessionSignedIn means no visible login form and a session marker such as
 	// a sign-out control was found.
 	SessionSignedIn SessionState = "signed_in"
-	// SessionSignedOut means a visible password field is on the page.
+	// SessionSignedOut means a password form or its pinned identifier step is visible.
 	SessionSignedOut SessionState = "signed_out"
 	// SessionMFAPrompt means the page asks for a code instead of a password.
 	SessionMFAPrompt SessionState = "mfa_prompt"
@@ -83,6 +83,9 @@ func Observe(ctx context.Context, opt Options) (Session, error) {
 		return res, err
 	}
 	fields = waitForFields(ctx, client, fields, opt.FieldWait)
+	if err := client.guard(ctx); err != nil {
+		return Session{Site: res.Site, Account: res.Account, State: SessionUnknown, Reason: ReasonOriginChanged}, err
+	}
 	switch {
 	case fields.Captcha:
 		res.State = SessionCaptcha
@@ -102,8 +105,15 @@ func Observe(ctx context.Context, opt Options) (Session, error) {
 	if err != nil {
 		return res, err
 	}
+	if err := client.guard(ctx); err != nil {
+		return Session{Site: res.Site, Account: res.Account, State: SessionUnknown, Reason: ReasonOriginChanged}, err
+	}
 	if outcome.Session {
 		res.State = SessionSignedIn
+		return res, nil
+	}
+	if fields.User && fields.Split && observed == "" && opt.Site.Origin != "" && verifyOrigin(opt, origin) == nil {
+		res.State, res.Reason = SessionSignedOut, "identifier_step"
 		return res, nil
 	}
 	if fields.Cross {
