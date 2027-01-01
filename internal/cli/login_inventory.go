@@ -51,6 +51,28 @@ type inventoryRow struct {
 	Needs           []string       `json:"needs,omitempty"`
 }
 
+// A read-only signed-out check cannot turn a rejected submission into
+// an expired session. Keep the raw last event visible for troubleshooting.
+func rejectedBeforeObservation(events []login.Event, key, credential string) bool {
+	for i := len(events) - 1; i >= 0; i-- {
+		ev := events[i]
+		if ev.Site != key {
+			continue
+		}
+		if ev.Credential != "" && ev.Credential != credential {
+			return false
+		}
+		if ev.Event == "login.status" && (ev.Status == "signed_out" || ev.Status == "unknown") {
+			continue
+		}
+		if ev.Event == "login.identifier" {
+			continue
+		}
+		return ev.Event == "login.fill" && ev.Status == "rejected" && ev.Credential == credential
+	}
+	return false
+}
+
 // newLoginInventoryCmd answers "what is approved, what is still stored, and how
 // did the last run end" from local state only. The session itself lives in the
 // browser, so a live read is optional and named as such.
@@ -131,6 +153,9 @@ func newLoginInventoryCmd(a *app.App) *cobra.Command {
 
 				last := login.LastEvent(events, key)
 				row.State = login.Classify(last, now, staleAfter)
+				if rejectedBeforeObservation(events, key, s.Credential) {
+					row.State = login.StateRejected
+				}
 				if last != nil {
 					row.Last = &inventoryLast{TS: last.TS, Event: last.Event, Status: last.Status, Reason: last.Reason}
 					if age, ok := login.EventAge(last, now); ok {
@@ -184,7 +209,9 @@ func newLoginInventoryCmd(a *app.App) *cobra.Command {
 					case login.SessionSignedIn:
 						rows[0].State = login.StateSignedIn
 					case login.SessionSignedOut:
-						rows[0].State = login.StateExpired
+						if rows[0].State != login.StateRejected && rows[0].CredentialState == "ok" {
+							rows[0].State = login.StateExpired
+						}
 					case login.SessionCaptcha, login.SessionMFAPrompt:
 						rows[0].State = login.StateBlocked
 					}
