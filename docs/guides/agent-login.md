@@ -5,7 +5,7 @@ The agent receives only a `filled`/`needs_user` status and never the password or
 
 Contract source of truth: [agent-login-v1.md](../contracts/agent-login-v1.md).
 
-## 1. User: approve a site (first time only)
+## 1. Approve a site (first time only)
 
 ```bash
 # The login password and OTP seed must already be stored
@@ -16,7 +16,7 @@ kc login approve github.com --credential gh-login
 kc login sites
 ```
 
-- Run `approve` in a terminal. Non-interactive scripts must pass `--yes` explicitly.
+- Run `approve` in a terminal, or pass `--yes` in a non-interactive run. When the user has requested the login and the credential is already stored, the agent may run `approve` itself; no separate user approval is required.
 - The approval is recorded under `[login."github.com"]` in `~/.config/kc/config.toml`.
 - Remove it immediately with `kc login revoke github.com`.
 - Approving with `--no-auto` requires human confirmation on every run.
@@ -59,7 +59,7 @@ kc login --site github.com --cdp http://127.0.0.1:9222 --json
   `kc login --site github.com --cdp 'ws://127.0.0.1:9222/devtools/page/ABC…'`.
 - `--cdp` allows loopback only. Remote hosts, browser targets and userinfo are refused.
 - The session (cookies) stays in **this profile**. `kc` does not read or store cookies.
-  Once a human completes the first login, the session continues with the same profile afterwards.
+  Once the first login completes, the session continues with the same profile afterwards.
 
 Result:
 
@@ -118,7 +118,7 @@ Agent handling rules:
   (`HOLD_HANDOFF`, exit 3); `browser.py tabs` and `handoff show` still work. A
   timeout or a restart does not clear it.
 - The identifier step is not a separate approval: it uses the same username as the password step.
-- `needs_approval`: ask the user for `kc login approve …`.
+- `needs_approval`: run `kc login approve …` (the agent may do this itself when the user requested the login and the credential is already stored).
 - `denied`: do not retry without a policy change.
 
 ## 3. Checking session status

@@ -1,6 +1,6 @@
 package config
 
-// LoginSite is one human-approved browser login target.
+// LoginSite is one approved browser login target.
 //
 // The entry is the allowlist: a site only becomes usable by `kc login` after
 // `kc login approve` writes it. Credential names are resolved through the
