@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/camem2442/keycli/internal/app"
@@ -339,5 +340,21 @@ func TestLoginStatusRequiresCDP(t *testing.T) {
 	code, out := run("login", "status", "--site", "example.com")
 	if code != 64 {
 		t.Fatalf("code = %d, want 64; output = %s", code, out)
+	}
+}
+
+func TestIdentifierOnlyRequiresApprovedTargetAndNoOverrides(t *testing.T) {
+	run := loginCLI(t, t.TempDir())
+	if c, _ := run("login", "approve", "example.com", "--credential", "demo", "--origin", "https://example.com", "--username", "octocat", "--yes"); c != 0 {
+		t.Fatal("approval failed")
+	}
+	base := []string{"login", "--identifier-only", "--site", "example.com", "--json"}
+	if c, out := run(append(base, "--dry-run")...); c != 0 || strings.Contains(out, "octocat") {
+		t.Fatal("plan failure or identifier disclosure")
+	}
+	for _, flags := range [][]string{{"--cdp", "http://127.0.0.1:9222"}, {"--dry-run", "--username", "other"}, {"--dry-run", "--otp", "other"}, {"--dry-run", "--allow-http"}} {
+		if c, _ := run(append(base, flags...)...); c == 0 {
+			t.Error("accepted override or missing page binding")
+		}
 	}
 }

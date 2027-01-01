@@ -6,6 +6,8 @@ package login
 type Status string
 
 const (
+	// StatusIdentifierEntered means only the identifier was entered. No submit.
+	StatusIdentifierEntered Status = "identifier_entered"
 	// StatusFilled means the password (and OTP when present) was typed and the
 	// form was submitted, but no verdict could be confirmed.
 	StatusFilled Status = "filled"

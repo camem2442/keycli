@@ -25,7 +25,7 @@ import (
 
 func newLoginCmd(a *app.App) *cobra.Command {
 	var siteFlag, cdpURL, username, otpName, account string
-	var asJSON, dryRun, allowHTTP bool
+	var asJSON, dryRun, allowHTTP, identifierOnly bool
 	var otpWait, outcomeWait time.Duration
 
 	cmd := &cobra.Command{
@@ -89,6 +89,14 @@ func newLoginCmd(a *app.App) *cobra.Command {
 				return fmt.Errorf("approved site %s has no credential; re-approve it: %w", host, kcerrors.ErrUsage)
 			}
 
+			if identifierOnly {
+				if cmd.Flags().Changed("username") || cmd.Flags().Changed("otp") || allowHTTP || !strings.HasPrefix(entry.Origin, "https://") || (!dryRun && login.PageTargetID(cdpURL) == "") {
+					return fmt.Errorf("identifier-only requires a pinned HTTPS origin and page target without overrides: %w", kcerrors.ErrUsage)
+				}
+				if !a.Resolver.PolicyAllowed(a.Resolver.CanonicalName(entry.Credential)) {
+					return kcerrors.ErrDenied
+				}
+			}
 			resolvedUser := strings.TrimSpace(username)
 			if resolvedUser == "" {
 				resolvedUser = entry.Username
@@ -119,6 +127,20 @@ func newLoginCmd(a *app.App) *cobra.Command {
 				return err
 			}
 
+			if identifierOnly {
+				res, runErr := login.Run(ctx, login.Options{Site: entry, CDPURL: target, Username: resolvedUser, IdentifierOnly: true})
+				res.Account = account
+				printLoginResult(cmd, res, asJSON)
+				_ = login.AppendEvent(a.Home, login.Event{Event: "login.identifier", Site: key, Credential: entry.Credential,
+					Status: string(res.Status), Reason: res.Reason, Agent: a.Resolver.CurrentAgent(), PID: os.Getpid()})
+				if runErr != nil {
+					return runErr
+				}
+				if res.Status != login.StatusIdentifierEntered {
+					return kcerrors.ErrBlocked
+				}
+				return nil
+			}
 			value, _, err := a.Resolver.Get(ctx, entry.Credential)
 			if err != nil {
 				res := login.Result{Status: login.StatusFailed, Site: host, Reason: "credential_unavailable"}
@@ -216,6 +238,7 @@ func newLoginCmd(a *app.App) *cobra.Command {
 	cmd.Flags().StringVar(&username, "username", "", "Username override for this fill")
 	cmd.Flags().StringVar(&otpName, "otp", "", "One-time-code entry override for this fill")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Print a versioned JSON result")
+	cmd.Flags().BoolVar(&identifierOnly, "identifier-only", false, "Enter the approved identifier only, without submitting or resolving the password or OTP")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Show the plan without reading the secret or connecting")
 	cmd.Flags().BoolVar(&allowHTTP, "allow-http", false, "Allow http for localhost development sites")
 	cmd.Flags().DurationVar(&otpWait, "otp-wait", 6*time.Second, "How long to wait for a second-step code field")
