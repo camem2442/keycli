@@ -50,7 +50,7 @@ func newLoginCmd(a *app.App) *cobra.Command {
 			if !approved {
 				res := login.Result{Status: login.StatusNeedsApproval, Site: host, Account: account, Reason: "not_approved"}
 				printLoginResult(cmd, res, asJSON)
-				return fmt.Errorf("%s is not approved; run 'kc login approve %s --credential NAME' as the user: %w", key, host, kcerrors.ErrBlocked)
+				return fmt.Errorf("%s is not approved; run 'kc login approve %s --credential NAME': %w", key, host, kcerrors.ErrBlocked)
 			}
 			if !site.AutoEnabled() {
 				if !interactive.IsTerminal(os.Stdin) {
@@ -231,7 +231,7 @@ func newLoginApproveCmd(a *app.App) *cobra.Command {
 	var noAuto, yes, allowHTTP, force bool
 	cmd := &cobra.Command{
 		Use:   "approve HOST",
-		Short: "Approve one site for agent logins (human action)",
+		Short: "Approve one site for agent logins",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			host, err := login.NormalizeHost(args[0])
@@ -301,7 +301,7 @@ func newLoginApproveCmd(a *app.App) *cobra.Command {
 					return fmt.Errorf("%s is already approved with a different credential or origin; pass --force to change it: %w", key, kcerrors.ErrUsage)
 				}
 				if !yes && !interactive.IsTerminal(os.Stdin) {
-					return fmt.Errorf("approval must be run by the user in a terminal (or pass --yes explicitly): %w", kcerrors.ErrUsage)
+					return fmt.Errorf("run approval in a terminal (or pass --yes explicitly): %w", kcerrors.ErrUsage)
 				}
 				auto := true
 				if exists && existing.Auto != nil {
@@ -485,7 +485,7 @@ func newLoginSitesCmd(a *app.App) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "sites",
 		Short: "List approved login sites (never values)",
-		Long: "List the sites a human approved, with the stored entry names they\n" +
+		Long: "List the approved login sites, with the stored entry names they\n" +
 			"point at. --check also resolves each name against the store and reports\n" +
 			"references that no longer exist. It prints no values.",
 		Args: cobra.NoArgs,
@@ -665,7 +665,7 @@ func newLoginStatusCmd(a *app.App) *cobra.Command {
 			site, approved := a.Config.Login[key]
 			if !approved {
 				printSession(cmd, login.Session{State: login.SessionNeedsApproval, Site: host, Account: account}, asJSON)
-				return fmt.Errorf("%s is not approved; run 'kc login approve %s --credential NAME' as the user: %w", key, host, kcerrors.ErrBlocked)
+				return fmt.Errorf("%s is not approved; run 'kc login approve %s --credential NAME': %w", key, host, kcerrors.ErrBlocked)
 			}
 			if site.Origin != "" {
 				if err := login.MatchOrigin(host, site.Origin, true); err != nil {

@@ -14,7 +14,7 @@ const (
 	StatusOK Status = "ok"
 	// StatusRejected means the page showed a visible authentication error.
 	StatusRejected Status = "rejected"
-	// StatusNeedsApproval means the site is not in the human-approved list.
+	// StatusNeedsApproval means the site is not in the approved login allowlist.
 	StatusNeedsApproval Status = "needs_approval"
 	// StatusNeedsUser means a human must finish (CAPTCHA, passkey, 2FA push).
 	StatusNeedsUser Status = "needs_user"

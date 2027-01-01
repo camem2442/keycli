@@ -20,7 +20,10 @@ while validation against real 1Password export files is **NOT VERIFIED**.
 ## Allowlist
 
 The `[login."HOST"]` entries in `~/.config/kc/config.toml` are the allowlist.
-Only `kc login approve` writes these entries.
+Only `kc login approve` writes these entries. When the user has requested the
+login and the credential is already stored, the agent may run `kc login
+approve` itself (with `--yes` in non-interactive runs) instead of asking the
+user to approve the site separately.
 
 ```toml
 [login."github.com"]
@@ -100,10 +103,12 @@ With `middleware = ["audit", "policy"]`, policy is evaluated against the
 allow = ["gh-login", "gh-login.otp"]
 ```
 
-`kc login approve`/`revoke` are human commands that write config and are not a
-policy read path. Policy is a **read guardrail**, not write or approval
-authority. The decision rationale is in
-[ADR 0009](../decisions/0009-derived-secret-policy.md).
+`kc login approve`/`revoke` write config and are not a policy read path. The
+agent may run `kc login approve` itself for a user-requested login using an
+existing stored credential; an approval that widens the scope (new site,
+account, origin or credential) still needs the user's request or confirmation.
+Policy is a **read guardrail**, not write or approval authority. The decision
+rationale is in [ADR 0009](../decisions/0009-derived-secret-policy.md).
 
 ## origin verification
 
