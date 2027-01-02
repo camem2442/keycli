@@ -161,10 +161,14 @@ approved path applies.
   registration is not documented.
 - **Colab**: `google-colab-cli` OAuth2 stores its refresh token in the OS keyring
   (`service_name="google-colab-cli"`, `username="oauth_token"`) or uses ADC (`--auth=adc`);
-  `colab logout` clears the keyring and legacy `~/.config/colab-cli/token.json`. `colab-mcp` is a
-  local server authenticated by a random WebSocket token and a localhost loopback bridge; no
-  separate persistent credential file is documented. Portable native OAuth R0 does not yet
-  implement discovery/token exchange/refresh/revoke for these apps.
+  in OAuth2 mode, `colab logout` clears the keyring and legacy `~/.config/colab-cli/token.json`;
+  in ADC mode, it leaves ADC credentials untouched. See the [CLI auth contract](https://github.com/googlecolab/google-colab-cli/blob/main/docs/04_automation_and_utility.md).
+  The local [`colab-mcp`](https://github.com/googlecolab/colab-mcp) package bridges a local client
+  to a browser session using a random WebSocket token and loopback. Separately, the
+  [Colab API MCP server](https://developers.google.com/colab/api/reference/mcp) is hosted at
+  `https://colaboratory.googleapis.com/mcp` and requires service enablement and authentication;
+  hosted agent compatibility, account eligibility and unattended authentication are NOT VERIFIED.
+  Portable native OAuth R0 does not yet implement discovery/token exchange/refresh/revoke for these apps.
 
 `kc delivery plan` validates a configured target/scope locally only:
 `remote_verification` is `NOT VERIFIED` and `authorizes_execution` is always false. `Expires`

@@ -7,7 +7,8 @@
   Environment variables vs HTTP secret placeholders (HTTPS 443 proxy substitution only, not for
   local signing; setup-phase Secrets removed before agent phase), Antigravity Remote proxy-injected
   Network secrets vs direct Environment variables and interactive `/credentials`, and Colab CLI
-  OS keyring/ADC plus local Colab MCP random-token loopback bridge.
+  OS keyring/ADC (logout does not revoke ADC), local Colab MCP random-token loopback bridge,
+  and the separately authenticated hosted Colab API MCP endpoint (NOT VERIFIED).
 - Clarified that `kc delivery plan` is local static validation only (`remote_verification=NOT VERIFIED`,
   `authorizes_execution=false`), `Expires` is not enforced by `kc exec`/`kc get`, `kc status`/`--stale`
   track value changes only, and `kc export` is not recorded in the push ledger.
