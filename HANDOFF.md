@@ -10,8 +10,10 @@
   OS keyring/ADC (logout does not revoke ADC), local Colab MCP random-token loopback bridge,
   and the separately authenticated hosted Colab API MCP endpoint (NOT VERIFIED).
 - Clarified that `kc delivery plan` is local static validation only (`remote_verification=NOT VERIFIED`,
-  `authorizes_execution=false`), `Expires` is not enforced by `kc exec`/`kc get`, `kc status`/`--stale`
-  track value changes only, and `kc export` is not recorded in the push ledger.
+  `authorizes_execution=false`) while approved-host delivery executors perform real writes under the
+  journaled effect contract; `Expires` is not enforced by `kc exec`/`kc get`, `kc status`/`--stale`
+  track value changes only, and `kc export` is not recorded in the push ledger. A successful
+  `kc push` can also skip ledger recording when the file store is locked.
 - No Go code, command, target, provider or credential store changed. Public registration API/CLI
   for Codex Cloud and noninteractive Antigravity credential registration remain undocumented;
   Colab and other unsupported targets are not added to `kc push`. Portable native OAuth R0

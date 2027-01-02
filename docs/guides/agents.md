@@ -143,10 +143,12 @@ For a host with no mapping the helper prints nothing silently, so it does not in
 
 When the Mac has the token and the cloud VM does not ([transfer.md](../contracts/transfer.md)):
 
-Only `kc push cursor|gh|cloudflare` writes secrets to a cloud provider. Other platforms use their
-existing managed secret/OAuth path (or the limited `.env`/age flow below) and must not be treated
-as supported push targets. Do not ask the user which host or method to use when an existing
-approved path applies.
+`kc push` targets are `cursor`/`gh`/`cloudflare`. Approved-host delivery executors also perform real
+writes for configured delivery profiles (GitHub Actions secret/WIF, Cloudflare Workers, OCI instance
+WIF) behind the journaled effect contract; that host execution is an API, not a CLI grant. Other
+platforms use their existing managed secret/OAuth path (or the limited `.env`/age flow below) and
+must not be treated as supported push targets. Do not ask the user which host or method to use when
+an existing approved path applies.
 
 - **Codex Cloud**: Environment variables are passed directly to programs; HTTP secrets deliver a
   placeholder that the proxy substitutes only for allowed HTTPS (443) destinations, so they cannot
@@ -159,21 +161,27 @@ approved path applies.
   reads. Configure under Settings > Environments or Project Settings > Environment in the
   App/web; CLI access is the interactive `/credentials` flow in `--remote-agent`. Noninteractive
   registration is not documented.
-- **Colab**: `google-colab-cli` OAuth2 stores its refresh token in the OS keyring
-  (`service_name="google-colab-cli"`, `username="oauth_token"`) or uses ADC (`--auth=adc`);
-  in OAuth2 mode, `colab logout` clears the keyring and legacy `~/.config/colab-cli/token.json`;
-  in ADC mode, it leaves ADC credentials untouched. See the [CLI auth contract](https://github.com/googlecolab/google-colab-cli/blob/main/docs/04_automation_and_utility.md).
+- **Colab** (official README/source checked 2027-01): `google-colab-cli` OAuth2 stores its refresh
+  token in the OS keyring (`service_name="google-colab-cli"`, `username="oauth_token"`) or uses
+  ADC (`--auth=adc`); in OAuth2 mode, `colab logout` clears the keyring and legacy
+  `~/.config/colab-cli/token.json`; in ADC mode, it leaves ADC credentials untouched. See the
+  [CLI auth contract](https://github.com/googlecolab/google-colab-cli/blob/main/docs/04_automation_and_utility.md).
   The local [`colab-mcp`](https://github.com/googlecolab/colab-mcp) package bridges a local client
-  to a browser session using a random WebSocket token and loopback. Separately, the
+  to a browser session using a random WebSocket token and loopback; no separate persistent
+  credential file is documented. Separately, the
   [Colab API MCP server](https://developers.google.com/colab/api/reference/mcp) is hosted at
   `https://colaboratory.googleapis.com/mcp` and requires service enablement and authentication;
   hosted agent compatibility, account eligibility and unattended authentication are NOT VERIFIED.
   Portable native OAuth R0 does not yet implement discovery/token exchange/refresh/revoke for these apps.
 
 `kc delivery plan` validates a configured target/scope locally only:
-`remote_verification` is `NOT VERIFIED` and `authorizes_execution` is always false. `Expires`
-metadata is not enforced by `kc exec`/`kc get`; `kc status`/`kc ls --stale` track only value
-changes after a successful `kc push`, and `kc export` is not recorded in the push ledger.
+`remote_verification` is `NOT VERIFIED` and `authorizes_execution` is always false; real writes are
+performed only by an approved host executor under the journal contract (a lost response stays
+`UNKNOWN_EFFECT` and blocks new operations on the same target). `Expires` metadata is not enforced
+by `kc exec`/`kc get`; `kc status`/`kc ls --stale` track only value changes after a successful
+`kc push`, and `kc export` is not recorded in the push ledger. A successful `kc push` skips ledger
+recording (with a warning) when the file store is locked, so ledger presence alone does not prove
+delivery either.
 
 ### Install
 
