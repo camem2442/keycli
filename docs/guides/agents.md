@@ -139,9 +139,37 @@ For a host with no mapping the helper prints nothing silently, so it does not in
 - Check backend status with `kc doctor --json`.
 - External stores only use the `kc-backend-<name>` plugin plus config `type = "external"` ([plugin-protocol.md](../contracts/plugin-protocol.md)). Check enabled and capabilities with `kc plugin list --json`.
 
-## Cloud agent environments (Cursor / GitHub)
+## Cloud agent environments (Cursor / GitHub / Codex / Antigravity / Colab)
 
 When the Mac has the token and the cloud VM does not ([transfer.md](../contracts/transfer.md)):
+
+Only `kc push cursor|gh|cloudflare` writes secrets to a cloud provider. Other platforms use their
+existing managed secret/OAuth path (or the limited `.env`/age flow below) and must not be treated
+as supported push targets. Do not ask the user which host or method to use when an existing
+approved path applies.
+
+- **Codex Cloud**: Environment variables are passed directly to programs; HTTP secrets deliver a
+  placeholder that the proxy substitutes only for allowed HTTPS (443) destinations, so they cannot
+  be used for local signing or direct raw-value reads. Secrets available only in the setup phase
+  are removed before the agent phase. Public registration/update API/CLI is not documented; use the
+  documented environment settings UI. `kc export --format dotenv NAME...` (clipboard, named items
+  only) is the limited paste path where the platform supports `.env` paste.
+- **Antigravity Remote**: Network secrets are injected by the proxy for allowed hosts and are not
+  exposed as raw values in the remote environment; use Environment variables for direct program
+  reads. Configure under Settings > Environments or Project Settings > Environment in the
+  App/web; CLI access is the interactive `/credentials` flow in `--remote-agent`. Noninteractive
+  registration is not documented.
+- **Colab**: `google-colab-cli` OAuth2 stores its refresh token in the OS keyring
+  (`service_name="google-colab-cli"`, `username="oauth_token"`) or uses ADC (`--auth=adc`);
+  `colab logout` clears the keyring and legacy `~/.config/colab-cli/token.json`. `colab-mcp` is a
+  local server authenticated by a random WebSocket token and a localhost loopback bridge; no
+  separate persistent credential file is documented. Portable native OAuth R0 does not yet
+  implement discovery/token exchange/refresh/revoke for these apps.
+
+`kc delivery plan` validates a configured target/scope locally only:
+`remote_verification` is `NOT VERIFIED` and `authorizes_execution` is always false. `Expires`
+metadata is not enforced by `kc exec`/`kc get`; `kc status`/`kc ls --stale` track only value
+changes after a successful `kc push`, and `kc export` is not recorded in the push ledger.
 
 ### Install
 
